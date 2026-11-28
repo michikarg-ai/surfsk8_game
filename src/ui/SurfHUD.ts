@@ -92,6 +92,7 @@ export class SurfHUD {
   private crewDialogueSpeakerEl: HTMLElement | null = null;
   private crewDialogueTextEl: HTMLElement | null = null;
   private crewDialogueTimeout: number | null = null;
+  private isCrewDialogueVisible = false;
   private crewQuestPillEl: HTMLElement | null = null;
   private crewQuestPillTextEl: HTMLElement | null = null;
   private wantedBarEl: HTMLElement | null = null;
@@ -687,15 +688,8 @@ export class SurfHUD {
       this.landingOverlayEl ?? (this.landingOverlayEl = document.getElementById('landing-overlay'));
     const isLandingOpen = Boolean(landingOverlay && !landingOverlay.classList.contains('hidden'));
 
-    if (isLandingOpen || this.sessionEnded) {
-      this.activeHintChannel = 'none';
-      this.activeHintPriority = 0;
-      this.activeHintDwell = 0;
-      this.activeHintAge = 0;
-      this.activeHintIsFail = false;
-      this.activeHintText = '';
-      this.activeHintClass = '';
-      this.applyArbiterDOM();
+    if (isLandingOpen || this.sessionEnded || this.isCrewDialogueVisible) {
+      this.clearActiveHint();
       return;
     }
 
@@ -968,6 +962,17 @@ export class SurfHUD {
       this.activeHintAge = 0;
     }
 
+    this.applyArbiterDOM();
+  }
+
+  private clearActiveHint(): void {
+    this.activeHintChannel = 'none';
+    this.activeHintPriority = 0;
+    this.activeHintDwell = 0;
+    this.activeHintAge = 0;
+    this.activeHintIsFail = false;
+    this.activeHintText = '';
+    this.activeHintClass = '';
     this.applyArbiterDOM();
   }
 
@@ -1338,6 +1343,18 @@ export class SurfHUD {
     this.closeSessionSummary();
   }
 
+  private syncCrewInteractVisibility(): void {
+    if (this.lastCrewInteract) {
+      this.updateCrewInteract(
+        this.lastCrewInteract.canInteract,
+        this.lastCrewInteract.npcId,
+        this.lastCrewInteract.isTouch
+      );
+    } else {
+      this.crewInteractBtnEl?.classList.add('hidden');
+    }
+  }
+
   public updateCrewInteract(
     canInteract: boolean,
     npcId: 'sepp' | 'michi',
@@ -1345,13 +1362,14 @@ export class SurfHUD {
   ): void {
     this.lastCrewInteract = { canInteract, npcId, isTouch };
     if (!this.crewInteractBtnEl || !this.crewInteractTextEl) return;
-    const stateKey = canInteract ? `1:${npcId}:${isTouch ? 1 : 0}` : `0:${npcId}`;
+    const effectiveCanInteract = canInteract && !this.isCrewDialogueVisible;
+    const stateKey = effectiveCanInteract ? `1:${npcId}:${isTouch ? 1 : 0}` : `0:${npcId}`;
     if (stateKey === this.lastCrewInteractKey) return;
     this.lastCrewInteractKey = stateKey;
 
-    this.crewInteractBtnEl.classList.toggle('hidden', !canInteract);
+    this.crewInteractBtnEl.classList.toggle('hidden', !effectiveCanInteract);
     this.crewInteractBtnEl.classList.toggle('michi', npcId === 'michi');
-    if (canInteract) {
+    if (effectiveCanInteract) {
       const key =
         npcId === 'sepp'
           ? isTouch
@@ -1375,11 +1393,17 @@ export class SurfHUD {
     this.crewDialogueTextEl.textContent = quote;
     this.crewDialogueEl.classList.toggle('michi', icon === '📸');
     this.crewDialogueEl.classList.add('visible');
+    this.isCrewDialogueVisible = true;
+    this.clearActiveHint();
+    this.syncCrewInteractVisibility();
     if (this.crewDialogueTimeout !== null) {
       window.clearTimeout(this.crewDialogueTimeout);
     }
     this.crewDialogueTimeout = window.setTimeout(() => {
+      this.crewDialogueTimeout = null;
+      this.isCrewDialogueVisible = false;
       this.crewDialogueEl?.classList.remove('visible');
+      this.syncCrewInteractVisibility();
     }, durationMs);
   }
 
@@ -1388,7 +1412,9 @@ export class SurfHUD {
       window.clearTimeout(this.crewDialogueTimeout);
       this.crewDialogueTimeout = null;
     }
+    this.isCrewDialogueVisible = false;
     this.crewDialogueEl?.classList.remove('visible');
+    this.syncCrewInteractVisibility();
   }
 
   public updateCrewQuestPill(

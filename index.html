@@ -2887,11 +2887,11 @@
       body.has-touch-controls #hud-bottom-left,
       body.has-touch-controls .bottom-left-cluster {
         position: absolute;
-        top: calc(52px + env(safe-area-inset-top, 0px));
+        top: calc(96px + env(safe-area-inset-top, 0px));
         left: max(16px, env(safe-area-inset-left, 16px));
         bottom: auto;
         margin-bottom: 0;
-        transform: scale(0.75);
+        transform: scale(0.72);
         transform-origin: top left;
         z-index: 25;
         gap: 16px;
@@ -2946,7 +2946,7 @@
       }
       body.reel-mode.has-touch-controls #hud-bottom-left,
       body.reel-mode.has-touch-controls .bottom-left-cluster {
-        top: calc(48px + env(safe-area-inset-top, 0px));
+        top: calc(88px + env(safe-area-inset-top, 0px));
         left: max(12px, env(safe-area-inset-left, 12px));
         transform: scale(0.68);
         transform-origin: top left;
@@ -3119,7 +3119,7 @@
         bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 12px));
         display: flex;
         flex-direction: column;
-        align-items: flex-end;
+        align-items: stretch;
         gap: 10px;
         pointer-events: auto;
         touch-action: none;
@@ -3128,30 +3128,34 @@
       .touch-tricks-cluster {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 12px;
+        gap: 10px;
       }
       .touch-trick-btn {
-        width: 86px;
-        height: 58px;
-        border-radius: 6px;
-        background: rgba(18, 16, 14, 0.76);
-        border: 1px solid rgba(255, 255, 255, 0.28);
-        color: #f5f4f0;
+        min-width: 106px;
+        width: 108px;
+        height: 70px;
+        border-radius: 8px;
+        background: rgba(12, 16, 22, 0.28);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        border: 1.5px solid rgba(255, 255, 255, 0.45);
+        color: #f7f6f2;
         font-family: var(--font-hud);
-        font-size: 16.5px;
+        font-size: 19px;
         font-weight: 900;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.09em;
         text-transform: uppercase;
+        text-shadow: 0 1px 5px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.65);
         cursor: pointer;
         transform: skewX(var(--skew));
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         padding: 0;
         line-height: 1;
-        transition: transform 0.1s ease, background 0.1s ease, border-color 0.1s ease;
+        transition: transform 0.1s ease, background 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
       }
       .touch-trick-btn > span {
         display: block;
@@ -3159,48 +3163,75 @@
         line-height: 1;
       }
       .touch-trick-btn .trick-sub {
-        font-size: 9px;
+        font-size: 10px;
         font-weight: 800;
-        letter-spacing: 0.06em;
-        opacity: 0.8;
-        margin-top: 2px;
+        letter-spacing: 0.07em;
+        opacity: 0.92;
+        margin-top: 3px;
       }
-      .touch-trick-btn.active,
-      .touch-trick-btn:active {
-        background: rgba(242, 85, 20, 0.45);
+      .touch-surf-trick-btn {
+        border-color: rgba(250, 164, 26, 0.78);
+        color: #fff8e7;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 0 10px rgba(250, 164, 26, 0.14);
+      }
+      .touch-surf-trick-btn .trick-sub {
+        color: #fcd34d;
+      }
+      .touch-surf-trick-btn:active,
+      .touch-surf-trick-btn.active,
+      .touch-surf-trick-btn.pressed {
+        background: linear-gradient(135deg, rgba(242, 85, 20, 0.64), rgba(250, 164, 26, 0.64));
         border-color: var(--yellow);
-        color: var(--yellow);
-        box-shadow: 0 0 16px rgba(242, 204, 38, 0.7);
-        transform: skewX(var(--skew)) scale(0.94);
+        color: #ffffff;
+        box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.35), 0 0 18px rgba(250, 164, 26, 0.68);
+        transform: skewX(var(--skew)) scale(0.95);
       }
       .touch-ollie-btn {
-        letter-spacing: 0.08em;
+        border-color: rgba(34, 211, 238, 0.78);
+        color: #ecfeff;
+        letter-spacing: 0.09em;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 0 10px rgba(34, 211, 238, 0.14);
+      }
+      .touch-ollie-btn .trick-sub {
+        color: #67e8f9;
+      }
+      .touch-ollie-btn:active,
+      .touch-ollie-btn.active,
+      .touch-ollie-btn.pressed {
+        background: linear-gradient(135deg, rgba(6, 182, 212, 0.64), rgba(34, 211, 238, 0.6));
+        border-color: #67e8f9;
+        color: #ffffff;
+        box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.35), 0 0 18px rgba(34, 211, 238, 0.7);
+        transform: skewX(var(--skew)) scale(0.95);
       }
 
       /* Large Primary Action Button: Compress / Bowl Pump */
       .touch-action-primary {
-        width: 184px;
+        width: 100%;
         height: 66px;
-        border-radius: 6px;
-        background: linear-gradient(135deg, #f5f5f5, #e0e0e0);
-        color: #121212;
-        border: 2px solid #ffffff;
+        border-radius: 8px;
+        background: rgba(12, 16, 22, 0.3);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        color: #ffffff;
+        border: 2px solid rgba(255, 255, 255, 0.68);
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.7);
         cursor: pointer;
         transform: skewX(var(--skew));
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 0 12px rgba(255, 255, 255, 0.12);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         padding: 4px 10px;
-        transition: transform 0.1s ease, background 0.1s ease, box-shadow 0.1s ease;
+        transition: transform 0.1s ease, background 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
       }
       .touch-action-primary .primary-main,
       .touch-action-primary .ollie-main {
         font-family: var(--font-hud);
-        font-size: 22px;
+        font-size: 23px;
         font-weight: 900;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.09em;
         line-height: 1;
         display: block;
         transform: skewX(calc(var(--skew) * -1));
@@ -3208,21 +3239,23 @@
       .touch-action-primary .primary-sub,
       .touch-action-primary .ollie-sub {
         font-family: var(--font-hud);
-        font-size: 10px;
+        font-size: 10.5px;
         font-weight: 800;
         letter-spacing: 0.08em;
-        opacity: 0.82;
+        color: rgba(255, 255, 255, 0.88);
+        opacity: 0.92;
         margin-top: 3px;
         display: block;
         transform: skewX(calc(var(--skew) * -1));
       }
       .touch-action-primary.active,
+      .touch-action-primary.pressed,
       .touch-action-primary:active {
-        background: linear-gradient(135deg, #faa41a, #f25514);
+        background: linear-gradient(135deg, rgba(250, 164, 26, 0.68), rgba(242, 85, 20, 0.68));
         color: #ffffff;
-        border-color: var(--yellow);
-        transform: skewX(var(--skew)) scale(0.95);
-        box-shadow: 0 0 22px rgba(242, 85, 20, 0.85);
+        border-color: #ffffff;
+        transform: skewX(var(--skew)) scale(0.96);
+        box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.4), 0 0 22px rgba(250, 164, 26, 0.75);
       }
 
       /* Reel-mode (Vertical 9:16) sizing adjustments */
@@ -3230,7 +3263,7 @@
       body.reel-mode #touch-left {
         left: max(10px, env(safe-area-inset-left, 10px));
         bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 10px));
-        width: 184px;
+        width: min(44vw, 184px);
         gap: 6px;
       }
       body.reel-mode .touch-carve-rocker {
@@ -3251,40 +3284,56 @@
       body.reel-mode #touch-right {
         right: max(10px, env(safe-area-inset-right, 10px));
         bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+        align-items: stretch;
+        gap: 8px;
+      }
+      body.reel-mode .touch-tricks-cluster {
         gap: 8px;
       }
       body.reel-mode .touch-trick-btn {
-        width: 74px;
-        height: 52px;
-        font-size: 15px;
+        min-width: 82px;
+        width: clamp(82px, 21.5vw, 100px);
+        height: 64px;
+        font-size: 17px;
       }
       body.reel-mode .touch-trick-btn .trick-sub {
-        font-size: 8px;
+        font-size: 9px;
       }
       body.reel-mode .touch-action-primary {
-        width: 160px;
-        height: 58px;
+        width: 100%;
+        height: 64px;
       }
       body.reel-mode .touch-action-primary .primary-main,
       body.reel-mode .touch-action-primary .ollie-main {
-        font-size: 19px;
+        font-size: 21px;
       }
       body.reel-mode .touch-action-primary .primary-sub,
       body.reel-mode .touch-action-primary .ollie-sub {
-        font-size: 8.5px;
+        font-size: 9.5px;
       }
 
       /* Compact landscape (Phones held in landscape) */
-      @media (max-width: 960px), (max-height: 520px) {
+      @media (max-width: 960px), (max-height: 540px) {
         body.has-touch-controls #hud-bottom-left,
         body.has-touch-controls .bottom-left-cluster {
           position: absolute !important;
-          top: calc(48px + env(safe-area-inset-top, 0px)) !important;
+          top: calc(84px + env(safe-area-inset-top, 0px)) !important;
           left: max(12px, env(safe-area-inset-left, 12px)) !important;
           bottom: auto !important;
           margin-bottom: 0 !important;
-          transform: scale(0.68) !important;
+          transform: scale(0.62) !important;
           transform-origin: top left !important;
+          gap: 14px !important;
+        }
+        body.reel-mode.has-touch-controls #hud-bottom-left,
+        body.reel-mode.has-touch-controls .bottom-left-cluster {
+          top: calc(88px + env(safe-area-inset-top, 0px)) !important;
+        }
+        body.has-touch-controls #hud-speed {
+          font-size: 76px;
+        }
+        body.has-touch-controls .flow-card {
+          width: 184px;
         }
         .dock {
           position: absolute !important;
@@ -3298,6 +3347,11 @@
           flex-direction: column-reverse !important;
           align-items: center !important;
           z-index: 60 !important;
+        }
+        body.has-touch-controls .dock-toggle .toggle-label {
+          padding: 7px 14px;
+          font-size: 12px;
+          letter-spacing: 0.08em;
         }
         .dock-toggle .key-cap {
           display: none !important;
@@ -3324,7 +3378,7 @@
           pointer-events: none !important;
         }
       }
-      @media (max-height: 500px) {
+      @media (max-height: 540px) {
         #touch-carve-zone,
         #touch-left {
           bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
@@ -3348,44 +3402,85 @@
         }
         #touch-actions-zone,
         #touch-right {
-          bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
-          right: max(10px, env(safe-area-inset-right, 10px)) !important;
-          gap: 6px !important;
-        }
-        .touch-tricks-cluster {
+          bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) + 8px)) !important;
+          right: max(12px, env(safe-area-inset-right, 12px)) !important;
+          align-items: stretch !important;
           gap: 8px !important;
         }
+        .touch-tricks-cluster {
+          gap: 10px !important;
+        }
         .touch-trick-btn {
-          width: 78px !important;
-          height: 48px !important;
-          font-size: 14px !important;
+          min-width: 98px !important;
+          width: clamp(98px, 13.5vw, 112px) !important;
+          height: 64px !important;
+          font-size: 17.5px !important;
         }
         .touch-trick-btn .trick-sub {
-          font-size: 7.5px !important;
+          font-size: 9.5px !important;
         }
         .touch-action-primary {
-          width: 164px !important;
-          height: 54px !important;
-          padding: 2px 6px !important;
+          width: 100% !important;
+          height: 62px !important;
+          padding: 2px 8px !important;
         }
         .touch-action-primary .primary-main,
         .touch-action-primary .ollie-main {
-          font-size: 19px !important;
+          font-size: 21px !important;
         }
         .touch-action-primary .primary-sub,
         .touch-action-primary .ollie-sub {
-          font-size: 8px !important;
+          font-size: 9.5px !important;
         }
         .hud-layer {
           padding: 8px 12px !important;
         }
+        .hud-top-left-stack {
+          gap: 4px;
+        }
+        .hud-status-pills {
+          gap: 5px;
+        }
         .score-card {
-          transform: skewX(var(--skew)) scale(0.85);
-          transform-origin: top left;
+          transform: skewX(var(--skew));
+        }
+        .stat-block {
+          padding: 4px 12px 5px;
+          min-width: 72px;
+        }
+        .stat-label {
+          font-size: 9.5px;
+        }
+        .stat-value {
+          font-size: 22px;
+        }
+        .stat-value.pretzel-value {
+          font-size: 19px;
+        }
+        .stat-block.session-block.zen-mode .stat-value {
+          font-size: 16px;
+          white-space: nowrap;
         }
         .hud-top-right-stack {
           transform: scale(0.85);
           transform-origin: top right;
+        }
+      }
+      @media (max-height: 430px) {
+        .touch-carve-rocker {
+          height: 122px !important;
+        }
+        .touch-aux-pill {
+          height: 28px !important;
+        }
+        .touch-trick-btn {
+          min-width: 96px !important;
+          width: clamp(96px, 13vw, 108px) !important;
+          height: 60px !important;
+          font-size: 16.5px !important;
+        }
+        .touch-action-primary {
+          height: 58px !important;
         }
       }
 
@@ -3394,7 +3489,7 @@
         #hud-combo-box {
           min-width: 0;
           width: auto;
-          max-width: min(44vw, 300px);
+          max-width: min(34vw, 250px);
           padding: 3px 10px 4px;
           border-left-width: 3px;
           pointer-events: none;
@@ -3711,7 +3806,7 @@
         left: 50%;
         transform: translateX(-50%);
         z-index: 75;
-        width: min(92vw, 410px);
+        width: min(92vw, 480px);
         pointer-events: none;
         opacity: 1;
         visibility: visible;
@@ -3729,12 +3824,12 @@
         -webkit-backdrop-filter: blur(8px);
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-top: 2.5px solid var(--orange);
-        border-radius: 9px;
-        padding: 8px 13px 9px;
+        border-radius: 10px;
+        padding: 11px 16px 12px;
         box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 6px;
         color: #f5f4f0;
         transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
       }
@@ -3762,7 +3857,7 @@
       }
       .tut-hud-count {
         font-family: var(--font-hud);
-        font-size: 12px;
+        font-size: 14.5px;
         font-weight: 900;
         letter-spacing: 0.08em;
         color: var(--yellow);
@@ -3774,8 +3869,8 @@
         gap: 4px;
       }
       .tut-hud-dot {
-        width: 7px;
-        height: 7px;
+        width: 8px;
+        height: 8px;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.22);
         transition: all 0.16s ease;
@@ -3785,7 +3880,7 @@
         box-shadow: 0 0 6px rgba(52, 211, 153, 0.6);
       }
       .tut-hud-dot.active {
-        width: 18px;
+        width: 20px;
         background: var(--yellow);
       }
       .tut-hud-top-right {
@@ -3797,13 +3892,13 @@
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        padding: 1px 7px;
+        padding: 2px 9px;
         border-radius: 999px;
         background: rgba(52, 211, 153, 0.22);
         border: 1px solid #34d399;
         color: #6ee7b7;
         font-family: var(--font-hud);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 900;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -3818,11 +3913,11 @@
         border: 1px solid rgba(255, 255, 255, 0.24);
         color: rgba(245, 244, 240, 0.88);
         font-family: var(--font-hud);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 800;
         letter-spacing: 0.07em;
         text-transform: uppercase;
-        padding: 2px 9px;
+        padding: 4px 12px;
         border-radius: 999px;
         transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
       }
@@ -3833,7 +3928,7 @@
       }
       .tut-hud-prompt {
         font-family: var(--font-hud);
-        font-size: clamp(16px, 2.2vw, 19px);
+        font-size: clamp(21px, 2.6vw, 25px);
         font-weight: 900;
         letter-spacing: 0.04em;
         line-height: 1.18;
@@ -3842,39 +3937,39 @@
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 5px;
+        gap: 6px;
       }
       .tut-hud-card.is-step-done .tut-hud-prompt {
         color: #6ee7b7;
       }
       .tut-hud-card.is-celebrating .tut-hud-prompt {
         color: var(--yellow);
-        font-size: clamp(18px, 2.5vw, 22px);
+        font-size: clamp(23px, 2.9vw, 28px);
       }
       .tut-hud-hint {
         font-family: var(--font-hud);
-        font-size: 12.5px;
+        font-size: 15.5px;
         font-weight: 600;
-        line-height: 1.25;
-        color: rgba(243, 242, 238, 0.8);
+        line-height: 1.32;
+        color: rgba(243, 242, 238, 0.88);
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 5px;
+        gap: 6px;
       }
       .tut-kbd {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 22px;
-        padding: 1px 6px;
+        min-width: 26px;
+        padding: 2px 8px;
         background: #1d1a17;
         border: 1px solid rgba(242, 204, 38, 0.72);
         border-bottom-width: 2px;
         border-radius: 4px;
         color: var(--yellow);
         font-family: var(--font-hud);
-        font-size: 12px;
+        font-size: 14.5px;
         font-weight: 900;
         letter-spacing: 0.04em;
         line-height: 1.2;
@@ -3883,13 +3978,13 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        padding: 1px 7px;
+        padding: 2px 9px;
         background: rgba(242, 116, 31, 0.24);
         border: 1px solid var(--orange);
         border-radius: 999px;
         color: var(--yellow);
         font-family: var(--font-hud);
-        font-size: 11.5px;
+        font-size: 14px;
         font-weight: 900;
         letter-spacing: 0.05em;
         line-height: 1.2;
@@ -3897,13 +3992,13 @@
       .tut-dir-chip {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-        padding: 0 6px;
+        gap: 3px;
+        padding: 1px 8px;
         border-radius: 4px;
         border: 1px solid rgba(255, 255, 255, 0.22);
         background: rgba(255, 255, 255, 0.06);
-        color: rgba(255, 255, 255, 0.72);
-        font-size: 11px;
+        color: rgba(255, 255, 255, 0.78);
+        font-size: 13.5px;
         font-weight: 900;
         line-height: 1.35;
       }
@@ -4010,14 +4105,20 @@
         top: calc(64px + env(safe-area-inset-top, 0px));
         left: 50%;
         transform: translateX(-50%);
-        width: min(92%, 376px);
+        width: min(94%, 440px);
       }
       @media (max-width: 960px) and (orientation: portrait) {
         .tutorial-hud {
           top: calc(64px + env(safe-area-inset-top, 0px));
           left: 50%;
           transform: translateX(-50%);
-          width: min(92vw, 376px);
+          width: min(94vw, 440px);
+        }
+        .tut-hud-prompt {
+          font-size: clamp(19px, 4.6vw, 22px);
+        }
+        .tut-hud-hint {
+          font-size: 14.5px;
         }
       }
       @media (max-height: 540px), (max-width: 960px) and (orientation: landscape) {
@@ -4025,30 +4126,37 @@
           top: calc(48px + env(safe-area-inset-top, 0px));
           left: 50%;
           transform: translateX(-50%);
-          width: min(62vw, 344px);
+          width: min(64vw, 410px);
         }
         body.has-touch-controls .tutorial-hud {
           left: auto;
           right: max(12px, env(safe-area-inset-right, 12px));
           transform: none;
-          width: min(55vw, 336px);
+          width: min(58vw, 390px);
         }
         body.has-touch-controls .tutorial-hud.hidden {
           transform: translateY(-10px);
         }
         .tut-hud-card {
-          padding: 6px 10px 7px;
-          gap: 3px;
+          padding: 8px 12px 9px;
+          gap: 4px;
+        }
+        .tut-hud-count {
+          font-size: 13px;
+        }
+        .tut-hud-skip-btn {
+          font-size: 12px;
+          padding: 3px 10px;
         }
         .tut-hud-prompt {
-          font-size: 14.5px;
+          font-size: 18px;
         }
         .tut-hud-hint {
-          font-size: 11.5px;
+          font-size: 13.5px;
         }
         .tut-kbd,
         .tut-pill {
-          font-size: 10.5px;
+          font-size: 12.5px;
         }
       }
 
@@ -4082,21 +4190,21 @@
         top: 22px;
         left: 50%;
         transform: translateX(-50%);
-        width: min(92vw, 520px);
+        width: min(92vw, 600px);
       }
       body.tutorial-focus-mode .tutorial-hud.hidden {
         transform: translateX(-50%) translateY(-10px);
       }
       body.tutorial-focus-mode .tut-hud-card {
-        padding: 14px 20px 15px;
-        gap: 7px;
+        padding: 16px 24px 17px;
+        gap: 8px;
         border-top-width: 3.5px;
         border-radius: 12px;
         background: rgba(14, 12, 10, 0.88);
         box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
       }
       body.tutorial-focus-mode .tut-hud-count {
-        font-size: 14px;
+        font-size: 16px;
       }
       body.tutorial-focus-mode .tut-hud-dot {
         width: 9px;
@@ -4105,33 +4213,42 @@
       body.tutorial-focus-mode .tut-hud-dot.active {
         width: 24px;
       }
+      body.tutorial-focus-mode .tut-hud-done-badge {
+        font-size: 14px;
+        padding: 2px 10px;
+      }
       body.tutorial-focus-mode .tut-hud-skip-btn {
-        font-size: 12.5px;
-        padding: 5px 13px;
+        font-size: 14.5px;
+        padding: 6px 15px;
         background: rgba(255, 255, 255, 0.14);
         border-color: rgba(255, 255, 255, 0.38);
         color: #ffffff;
       }
       body.tutorial-focus-mode .tut-hud-prompt {
-        font-size: clamp(20px, 2.7vw, 25px);
-        gap: 7px;
+        font-size: clamp(25px, 3vw, 30px);
+        gap: 8px;
       }
       body.tutorial-focus-mode .tut-hud-card.is-celebrating .tut-hud-prompt {
-        font-size: clamp(22px, 3vw, 27px);
+        font-size: clamp(27px, 3.3vw, 32px);
       }
       body.tutorial-focus-mode .tut-hud-hint {
-        font-size: 14.5px;
-        color: rgba(245, 244, 240, 0.9);
+        font-size: 17px;
+        line-height: 1.32;
+        color: rgba(245, 244, 240, 0.92);
       }
       body.tutorial-focus-mode .tut-kbd {
-        min-width: 28px;
-        padding: 3px 9px;
-        font-size: 14px;
+        min-width: 32px;
+        padding: 3px 10px;
+        font-size: 16px;
         border-radius: 5px;
       }
       body.tutorial-focus-mode .tut-pill {
-        padding: 3px 10px;
-        font-size: 13.5px;
+        padding: 3px 11px;
+        font-size: 15.5px;
+      }
+      body.tutorial-focus-mode .tut-dir-chip {
+        padding: 2px 9px;
+        font-size: 15px;
       }
       body.tutorial-focus-mode .tut-hud-bar-track {
         height: 6px;
@@ -4141,24 +4258,36 @@
         top: calc(58px + env(safe-area-inset-top, 0px));
         left: 50%;
         transform: translateX(-50%);
-        width: min(94%, 440px);
+        width: min(94%, 460px);
       }
       @media (max-width: 960px) and (orientation: portrait) {
         body.tutorial-focus-mode .tutorial-hud {
           top: calc(58px + env(safe-area-inset-top, 0px));
           left: 50%;
           transform: translateX(-50%);
-          width: min(94vw, 440px);
+          width: min(94vw, 460px);
         }
         body.tutorial-focus-mode .tut-hud-card {
-          padding: 12px 15px 13px;
-          gap: 6px;
+          padding: 14px 16px 15px;
+          gap: 7px;
+        }
+        body.tutorial-focus-mode .tut-hud-count {
+          font-size: 15px;
+        }
+        body.tutorial-focus-mode .tut-hud-skip-btn {
+          font-size: 13.5px;
+          padding: 5px 13px;
         }
         body.tutorial-focus-mode .tut-hud-prompt {
-          font-size: clamp(18px, 4.6vw, 22px);
+          font-size: clamp(21px, 5.2vw, 26px);
         }
         body.tutorial-focus-mode .tut-hud-hint {
-          font-size: 13.5px;
+          font-size: 15.5px;
+        }
+        body.tutorial-focus-mode .tut-kbd,
+        body.tutorial-focus-mode .tut-pill {
+          font-size: 14.5px;
+          padding: 3px 9px;
         }
       }
       @media (max-height: 540px), (max-width: 960px) and (orientation: landscape) {
@@ -4167,30 +4296,41 @@
           left: max(12px, env(safe-area-inset-left, 12px));
           right: auto;
           transform: none;
-          width: min(62vw, 420px);
-          max-width: calc(100vw - 184px);
+          width: min(68vw, 480px);
+          max-width: calc(100vw - 172px);
         }
         body.tutorial-focus-mode .tutorial-hud.hidden {
           transform: translateY(-10px);
         }
         body.tutorial-focus-mode .tut-hud-card {
-          padding: 9px 13px 10px;
-          gap: 4px;
+          padding: 10px 15px 11px;
+          gap: 5px;
+        }
+        body.tutorial-focus-mode .tut-hud-count {
+          font-size: 14px;
         }
         body.tutorial-focus-mode .tut-hud-prompt {
-          font-size: clamp(16px, 2.8vw, 19px);
+          font-size: clamp(20px, 3.2vw, 24px);
+        }
+        body.tutorial-focus-mode .tut-hud-card.is-celebrating .tut-hud-prompt {
+          font-size: clamp(21px, 3.4vw, 25px);
         }
         body.tutorial-focus-mode .tut-hud-hint {
-          font-size: 12.5px;
+          font-size: 14.5px;
+          line-height: 1.28;
         }
         body.tutorial-focus-mode .tut-kbd,
         body.tutorial-focus-mode .tut-pill {
-          font-size: 12px;
-          padding: 2px 7px;
+          font-size: 13.5px;
+          padding: 2px 8px;
+        }
+        body.tutorial-focus-mode .tut-dir-chip {
+          font-size: 13px;
+          padding: 1px 7px;
         }
         body.tutorial-focus-mode .tut-hud-skip-btn {
-          font-size: 11.5px;
-          padding: 3px 10px;
+          font-size: 13px;
+          padding: 4px 12px;
         }
       }
       .hud-help-btn {
@@ -4280,6 +4420,10 @@
       .stat-block.session-block.zen-mode .stat-label,
       .stat-block.session-block.zen-mode .stat-value {
         color: #f8fafc;
+      }
+      .stat-block.session-block.zen-mode .stat-value {
+        font-size: clamp(19px, 2.2vw, 25px);
+        white-space: nowrap;
       }
 
       /* Surf-Zone 1.5X (>= 80% Flow) */
@@ -4504,50 +4648,74 @@
       #hud-crew-dialogue {
         position: absolute;
         left: 50%;
-        top: 10.5%;
-        transform: translateX(-50%) translateY(-10px);
-        max-width: min(88vw, 480px);
+        top: 96px;
+        transform: translateX(-50%) translateY(-10px) scale(0.97);
+        max-width: min(86vw, 460px);
         width: max-content;
-        background: rgba(14, 15, 19, 0.93);
-        border-left: 4px solid #fbbf24;
-        border-top: 1px solid rgba(255, 255, 255, 0.16);
-        border-right: 1px solid rgba(255, 255, 255, 0.12);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 6px;
-        padding: 9px 15px;
+        background: rgba(10, 16, 28, 0.9);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border: 2px solid rgba(251, 191, 36, 0.88);
+        border-radius: 16px;
+        padding: 10px 16px 11px;
         color: #f8fafc;
         z-index: 62;
         pointer-events: none;
         opacity: 0;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 18px rgba(251, 191, 36, 0.22);
         transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 1.3, 0.4, 1);
       }
+      #hud-crew-dialogue::before,
+      #hud-crew-dialogue::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 0;
+        height: 0;
+        border-style: solid;
+        pointer-events: none;
+      }
+      #hud-crew-dialogue::before {
+        top: 100%;
+        border-width: 10px 10px 0 10px;
+        border-color: rgba(251, 191, 36, 0.88) transparent transparent transparent;
+      }
+      #hud-crew-dialogue::after {
+        top: calc(100% - 2px);
+        border-width: 8px 8px 0 8px;
+        border-color: rgba(10, 16, 28, 0.94) transparent transparent transparent;
+      }
       #hud-crew-dialogue.michi {
-        border-left-color: #22d3ee;
+        border-color: rgba(34, 211, 238, 0.88);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 18px rgba(34, 211, 238, 0.24);
+      }
+      #hud-crew-dialogue.michi::before {
+        border-color: rgba(34, 211, 238, 0.88) transparent transparent transparent;
       }
       #hud-crew-dialogue.visible {
         opacity: 1;
-        transform: translateX(-50%) translateY(0);
+        transform: translateX(-50%) translateY(0) scale(1);
       }
       .crew-dialogue-speaker {
         display: flex;
         align-items: center;
         gap: 6px;
         font-family: var(--font-hud);
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 900;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: #fbbf24;
-        margin-bottom: 2px;
+        margin-bottom: 3px;
       }
       #hud-crew-dialogue.michi .crew-dialogue-speaker {
         color: #22d3ee;
       }
       .crew-dialogue-text {
-        font-size: 13.5px;
+        font-size: 14px;
         font-weight: 600;
-        line-height: 1.32;
+        line-height: 1.34;
         color: #f1f5f9;
       }
 
@@ -4665,15 +4833,17 @@
           text-overflow: ellipsis;
         }
         #hud-crew-dialogue {
-          top: 9.5%;
-          max-width: min(82vw, 390px);
-          padding: 6px 11px;
+          top: calc(76px + env(safe-area-inset-top, 0px));
+          max-width: min(54vw, 420px);
+          padding: 8px 13px 9px;
+          border-radius: 14px;
         }
         .crew-dialogue-speaker {
-          font-size: 10.5px;
+          font-size: 11px;
         }
         .crew-dialogue-text {
-          font-size: 11.5px;
+          font-size: 12.5px;
+          line-height: 1.3;
         }
         #hud-wanted-stars {
           font-size: 15px;
@@ -4689,7 +4859,15 @@
           width: 120px;
         }
       }
+      body.reel-mode #hud-crew-dialogue {
+        top: calc(138px + env(safe-area-inset-top, 0px));
+        max-width: min(88vw, 380px);
+      }
       @media (max-width: 900px) and (orientation: portrait) {
+        #hud-crew-dialogue {
+          top: calc(138px + env(safe-area-inset-top, 0px));
+          max-width: min(88vw, 380px);
+        }
         body.has-touch-controls #hud-crew-interact,
         body.reel-mode.has-touch-controls #hud-crew-interact {
           bottom: calc(330px + env(safe-area-inset-bottom, 0px));
