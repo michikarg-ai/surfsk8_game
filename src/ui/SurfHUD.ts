@@ -454,7 +454,7 @@ export class SurfHUD {
       this.comboTimerBarEl.style.transform = 'scaleX(1)';
     }
 
-    this.comboContainerEl.classList.add('active');
+    this.setComboBoxActive(true);
     if (ev.isSpecial || ev.isSnap) {
       this.comboContainerEl.classList.add('special-flash');
       setTimeout(() => this.comboContainerEl.classList.remove('special-flash'), 800);
@@ -1084,13 +1084,18 @@ export class SurfHUD {
     );
   }
 
+  private setComboBoxActive(active: boolean): void {
+    this.comboContainerEl.classList.toggle('active', active);
+    document.body.classList.toggle('combo-active', active);
+  }
+
   /** Wipe out the active combo without banking it to the session score. */
   public breakCombo(): void {
     this.activeComboBase = 0;
     this.comboMultiplier = 0;
     this.comboManeuvers = [];
     this.comboTimeout = 0;
-    this.comboContainerEl.classList.remove('active');
+    this.setComboBoxActive(false);
   }
 
   /** Backwards-compatible wrapper for the SNAP banner. */
@@ -1144,11 +1149,26 @@ export class SurfHUD {
       #hud-coach-hint.idle { color: #f5f5f5; }
       #hud-coach-hint.bail { color: #ff4d4d; border: 1px solid rgba(255, 77, 77, 0.45); }
       #hud-snap-hint {
-        position: absolute; left: 50%; bottom: max(180px, 23%); transform: translateX(-50%) skewX(-11deg);
+        position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%) skewX(-11deg);
         font: 800 16px 'Barlow Condensed', sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
         pointer-events: none; z-index: 55;
         background: rgba(20, 18, 16, 0.82); padding: 5px 16px;
-        opacity: 0; transition: opacity 0.15s ease;
+        opacity: 0; transition: opacity 0.15s ease, bottom 0.15s ease;
+      }
+      body.combo-active #hud-snap-hint {
+        bottom: 106px;
+      }
+      body.reel-mode #hud-snap-hint {
+        bottom: 72px;
+      }
+      body.reel-mode.combo-active #hud-snap-hint {
+        bottom: 106px;
+      }
+      body.has-touch-controls #hud-snap-hint {
+        bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+      }
+      body.combo-active.has-touch-controls #hud-snap-hint {
+        bottom: calc(128px + env(safe-area-inset-bottom, 0px));
       }
       #hud-snap-hint.visible { opacity: 1; }
       #hud-snap-hint.ready { color: #f2cc26; border-left: 3px solid #f2cc26; }
@@ -1168,8 +1188,11 @@ export class SurfHUD {
           font-size: 12px;
           padding: 4px 12px;
         }
-        #hud-snap-hint {
-          bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+        #hud-snap-hint,
+        body.reel-mode #hud-snap-hint,
+        body.has-touch-controls #hud-snap-hint,
+        body.reel-mode.has-touch-controls #hud-snap-hint {
+          bottom: calc(46px + env(safe-area-inset-bottom, 0px));
           font-size: 12px;
           padding: 3px 10px;
           max-width: min(44vw, 280px);
@@ -1178,12 +1201,22 @@ export class SurfHUD {
           text-overflow: ellipsis;
           pointer-events: none;
         }
+        body.combo-active #hud-snap-hint,
+        body.combo-active.reel-mode #hud-snap-hint,
+        body.combo-active.has-touch-controls #hud-snap-hint,
+        body.combo-active.reel-mode.has-touch-controls #hud-snap-hint {
+          bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+        }
       }
       @media (max-width: 900px) and (orientation: portrait) {
         body.has-touch-controls #hud-snap-hint,
         body.reel-mode.has-touch-controls #hud-snap-hint {
-          bottom: calc(296px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(214px + env(safe-area-inset-bottom, 0px));
           max-width: min(86vw, 300px);
+        }
+        body.combo-active.has-touch-controls #hud-snap-hint,
+        body.combo-active.reel-mode.has-touch-controls #hud-snap-hint {
+          bottom: calc(296px + env(safe-area-inset-bottom, 0px));
         }
       }
     `;
@@ -1307,7 +1340,7 @@ export class SurfHUD {
     this.lastSessionBlockOvertime = false;
     this.lastTimerText = '';
     this.lastComboBarScale = -1;
-    this.comboContainerEl.classList.remove('active');
+    this.setComboBoxActive(false);
     this.speedoEl.classList.remove('pump-rail', 'pump-wall');
     if (this.pumpPulseTimeout !== null) {
       window.clearTimeout(this.pumpPulseTimeout);
@@ -2031,6 +2064,6 @@ export class SurfHUD {
     this.comboMultiplier = 0;
     this.comboManeuvers = [];
     this.comboTimeout = 0;
-    this.comboContainerEl.classList.remove('active');
+    this.setComboBoxActive(false);
   }
 }

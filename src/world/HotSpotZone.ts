@@ -45,7 +45,7 @@ export class HotSpotZone {
 
   private outerRingMat: THREE.MeshBasicMaterial;
   private innerRingMat: THREE.MeshBasicMaterial;
-  private cylinderMat: THREE.MeshBasicMaterial;
+  private cylinderMat: THREE.ShaderMaterial;
   private spriteMat: THREE.SpriteMaterial;
   private labelCanvas: HTMLCanvasElement;
   private labelCtx: CanvasRenderingContext2D;
@@ -61,14 +61,14 @@ export class HotSpotZone {
     this.group.name = 'HotSpotZoneGroup';
     this.group.visible = false;
 
-    // 1. Terrain-projected Outer & Inner Glowing Rings
+    // 1. Terrain-projected Outer & Inner Glowing Rings (subtle warm-gold translucency)
     const outerGeo = new THREE.RingGeometry(4.85, 5.5, 48, 1);
     outerGeo.rotateX(-Math.PI / 2);
     this.outerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff6b1a,
+      color: 0xd99b38,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -78,23 +78,43 @@ export class HotSpotZone {
     const innerGeo = new THREE.RingGeometry(3.8, 4.15, 48, 1);
     innerGeo.rotateX(-Math.PI / 2);
     this.innerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+      color: 0xe8c76b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.18,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.innerRingMesh = new THREE.Mesh(innerGeo, this.innerRingMat);
     this.group.add(this.innerRingMesh);
 
-    // 2. Transparent Light Cylinder Beacon
+    // 2. Transparent Light Cylinder Beacon with smooth upward alpha fade (zero sharp top rim)
     const cylGeo = new THREE.CylinderGeometry(5.35, 5.35, 3.2, 40, 1, true);
-    this.cylinderMat = new THREE.MeshBasicMaterial({
-      color: 0xff8c1a,
+    this.cylinderMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0xd99b38) },
+        uOpacity: { value: 0.22 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          // Fade smoothly from ground (vUv.y = 0) to 0.0 before reaching the top edge
+          float h = clamp(vUv.y / 0.88, 0.0, 1.0);
+          float fade = pow(1.0 - h, 2.0);
+          gl_FragColor = vec4(uColor, uOpacity * fade);
+        }
+      `,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.18,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -111,11 +131,12 @@ export class HotSpotZone {
     this.spriteMat = new THREE.SpriteMaterial({
       map: this.labelTexture,
       transparent: true,
+      opacity: 0.65,
       depthTest: false,
       depthWrite: false,
     });
     this.labelSprite = new THREE.Sprite(this.spriteMat);
-    this.labelSprite.scale.set(5.4, 1.68, 1);
+    this.labelSprite.scale.set(4.4, 1.37, 1);
     this.group.add(this.labelSprite);
 
     this.renderSpriteText('🔥 2X HOT SPOT!', 'DOUBLE TRICK POINTS');
@@ -194,26 +215,28 @@ export class HotSpotZone {
 
     this.isSkaterInZone = this.isSkaterInside(skaterPos);
 
-    // Pulse animation
+    // Pulse animation (soft, translucent warm-gold glow)
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5);
-    const urgentBlink = this.activeTimer < 4.0 ? (Math.sin(timeSec * 18.0) > 0 ? 1.0 : 0.35) : 1.0;
+    const urgentBlink = this.activeTimer < 4.0 ? (Math.sin(timeSec * 18.0) > 0 ? 1.0 : 0.45) : 1.0;
 
-    this.outerRingMat.color.setHex(this.isSkaterInZone ? 0x00f5d4 : 0xff6b1a);
-    this.innerRingMat.color.setHex(this.isSkaterInZone ? 0xfef08a : 0xfacc15);
-    this.cylinderMat.color.setHex(this.isSkaterInZone ? 0x00f5d4 : 0xff7b1a);
+    this.outerRingMat.color.setHex(this.isSkaterInZone ? 0x2dd4bf : 0xd99b38);
+    this.innerRingMat.color.setHex(this.isSkaterInZone ? 0x99f6e4 : 0xe8c76b);
+    this.cylinderMat.uniforms.uColor.value.setHex(this.isSkaterInZone ? 0x2dd4bf : 0xd99b38);
 
-    this.outerRingMat.opacity = (0.65 + 0.3 * pulse) * urgentBlink;
-    this.innerRingMat.opacity = (0.45 + 0.35 * (1 - pulse)) * urgentBlink;
-    this.cylinderMat.opacity = (this.isSkaterInZone ? 0.26 : 0.14 + 0.08 * pulse) * urgentBlink;
+    this.outerRingMat.opacity = (0.3 + 0.1 * pulse) * urgentBlink;
+    this.innerRingMat.opacity = (0.15 + 0.07 * (1 - pulse)) * urgentBlink;
+    this.cylinderMat.uniforms.uOpacity.value =
+      (this.isSkaterInZone ? 0.26 : 0.18 + 0.06 * pulse) * urgentBlink;
+    this.spriteMat.opacity = 0.65 * urgentBlink;
 
     const baseH = this.parkSurface.evaluateHeight(this.activeSpot.x, this.activeSpot.z);
     this.labelSprite.position.set(
       this.activeSpot.x,
-      baseH + 2.85 + Math.sin(timeSec * 3.2) * 0.22,
+      baseH + 2.75 + Math.sin(timeSec * 3.2) * 0.18,
       this.activeSpot.z
     );
-    const scaleBoost = this.isSkaterInZone ? 1.12 : 1.0 + 0.04 * pulse;
-    this.labelSprite.scale.set(5.4 * scaleBoost, 1.68 * scaleBoost, 1);
+    const scaleBoost = this.isSkaterInZone ? 1.08 : 1.0 + 0.03 * pulse;
+    this.labelSprite.scale.set(4.4 * scaleBoost, 1.37 * scaleBoost, 1);
   }
 
   private spawnRandomHotSpot(): void {
@@ -288,11 +311,11 @@ export class HotSpotZone {
     ctx.transform(1, 0, -0.18, 1, 24, 0);
 
     const grad = ctx.createLinearGradient(0, 16, 0, h - 16);
-    grad.addColorStop(0, 'rgba(24, 18, 14, 0.92)');
-    grad.addColorStop(1, 'rgba(45, 22, 10, 0.92)');
+    grad.addColorStop(0, 'rgba(24, 18, 14, 0.78)');
+    grad.addColorStop(1, 'rgba(45, 22, 10, 0.78)');
     ctx.fillStyle = grad;
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.82)';
+    ctx.lineWidth = 3.5;
 
     ctx.beginPath();
     ctx.roundRect(24, 18, w - 76, h - 36, 10);

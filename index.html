@@ -584,13 +584,13 @@
         pointer-events: none;
         z-index: 54;
         opacity: 0;
-        transition: opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+        transition: opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease, bottom 0.15s ease;
       }
       .hud-action-pill.visible {
         opacity: 1;
       }
       #hud-wall-cue {
-        bottom: 108px;
+        bottom: 38px;
         background: rgba(14, 18, 24, 0.86);
         color: #67e8f9;
         border-left: 3px solid #22d3ee;
@@ -604,12 +604,32 @@
         box-shadow: 0 0 18px rgba(242, 204, 38, 0.52), 0 4px 14px rgba(0, 0, 0, 0.55);
       }
       #hud-context-trick {
-        bottom: 142px;
+        bottom: 38px;
         background: rgba(16, 14, 12, 0.86);
         color: #f8fafc;
         border: 1px solid rgba(242, 116, 31, 0.55);
         border-left: 3px solid var(--orange);
         box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      }
+      body.combo-active #hud-wall-cue,
+      body.combo-active #hud-context-trick {
+        bottom: 106px;
+      }
+      body.reel-mode #hud-wall-cue,
+      body.reel-mode #hud-context-trick {
+        bottom: 72px;
+      }
+      body.reel-mode.combo-active #hud-wall-cue,
+      body.reel-mode.combo-active #hud-context-trick {
+        bottom: 106px;
+      }
+      body.has-touch-controls #hud-wall-cue,
+      body.has-touch-controls #hud-context-trick {
+        bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+      }
+      body.combo-active.has-touch-controls #hud-wall-cue,
+      body.combo-active.has-touch-controls #hud-context-trick {
+        bottom: calc(128px + env(safe-area-inset-bottom, 0px));
       }
       #hud-context-trick.is-snap,
       #hud-context-trick.is-reverse360 {
@@ -3526,11 +3546,25 @@
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        #hud-wall-cue {
-          bottom: calc(126px + env(safe-area-inset-bottom, 0px));
+        #hud-wall-cue,
+        #hud-context-trick,
+        body.reel-mode #hud-wall-cue,
+        body.reel-mode #hud-context-trick,
+        body.has-touch-controls #hud-wall-cue,
+        body.has-touch-controls #hud-context-trick,
+        body.reel-mode.has-touch-controls #hud-wall-cue,
+        body.reel-mode.has-touch-controls #hud-context-trick {
+          bottom: calc(46px + env(safe-area-inset-bottom, 0px));
         }
-        #hud-context-trick {
-          bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+        body.combo-active #hud-wall-cue,
+        body.combo-active #hud-context-trick,
+        body.combo-active.reel-mode #hud-wall-cue,
+        body.combo-active.reel-mode #hud-context-trick,
+        body.combo-active.has-touch-controls #hud-wall-cue,
+        body.combo-active.has-touch-controls #hud-context-trick,
+        body.combo-active.reel-mode.has-touch-controls #hud-wall-cue,
+        body.combo-active.reel-mode.has-touch-controls #hud-context-trick {
+          bottom: calc(92px + env(safe-area-inset-bottom, 0px));
         }
       }
       @media (max-width: 900px) and (orientation: portrait) {
@@ -3542,14 +3576,17 @@
           bottom: calc(246px + env(safe-area-inset-bottom, 0px));
         }
         body.has-touch-controls #hud-wall-cue,
-        body.reel-mode.has-touch-controls #hud-wall-cue {
-          bottom: calc(326px + env(safe-area-inset-bottom, 0px));
-          max-width: min(86vw, 300px);
-        }
+        body.reel-mode.has-touch-controls #hud-wall-cue,
         body.has-touch-controls #hud-context-trick,
         body.reel-mode.has-touch-controls #hud-context-trick {
-          bottom: calc(356px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(214px + env(safe-area-inset-bottom, 0px));
           max-width: min(86vw, 300px);
+        }
+        body.combo-active.has-touch-controls #hud-wall-cue,
+        body.combo-active.reel-mode.has-touch-controls #hud-wall-cue,
+        body.combo-active.has-touch-controls #hud-context-trick,
+        body.combo-active.reel-mode.has-touch-controls #hud-context-trick {
+          bottom: calc(296px + env(safe-area-inset-bottom, 0px));
         }
       }
 

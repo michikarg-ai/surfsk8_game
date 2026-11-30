@@ -194,11 +194,6 @@ class SurfskateMunichGame {
     };
 
     this.hotSpotZone = new HotSpotZone(this.scene, this.parkSurface);
-    this.hotSpotZone.onHotSpotActivated = (spot, durationSec) => {
-      this.hud.showMissionToast(
-        t('hud.hotSpotToast', { spot: spot.name, sec: Math.round(durationSec) })
-      );
-    };
 
     this.airportFlyover = new AirportFlyover(this.scene, this.audio);
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
