@@ -13,13 +13,33 @@ const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
     return vec2(u, v);
   }
 
+  vec3 sampleSeamlessEquirect(sampler2D tex, float u, float v) {
+    // Exact C1-continuous periodic wrap across the u=0 / u=1 seam using a 9% overlap fade band:
+    // - u01 shifts by -W * 0.5 so the sun & LA skyline stay aligned at their original azimuth.
+    // - uMain maps [0, 1] -> [W, 1.0], so at u01 = 0 it samples tex(W, v).
+    // - On the blend zone u01 in [1.0 - W, 1.0], t goes 0 -> 1, sampling uWrap = t * W (0 -> W).
+    // - At u01 = 1.0 - W (t=0): smoothstep=0 -> tex(uMain, v) (C1 continuous).
+    // - At u01 = 1.0 (t=1):     smoothstep=1 -> tex(W, v) == sample at u01 = 0.0 (100% seamless!).
+    const float W = 0.09;
+    float u01 = fract(u - W * 0.5);
+    float uMain = W + u01 * (1.0 - W);
+    vec3 colMain = texture2D(tex, vec2(uMain, v)).rgb;
+    if (u01 > 1.0 - W) {
+      float t = (u01 - (1.0 - W)) / W;
+      float blend = smoothstep(0.0, 1.0, t);
+      vec3 colWrap = texture2D(tex, vec2(t * W, v)).rgb;
+      return mix(colMain, colWrap, blend);
+    }
+    return colMain;
+  }
+
   vec3 samplePacificaSky(sampler2D skyTex, vec3 dir, float nightFactor, vec3 moonDir, float includeStars) {
     vec3 d = normalize(dir);
     vec2 uv = pacificaEquirectUv(d);
     vec2 horUv = vec2(uv.x, max(uv.y, 0.501));
-    vec3 goldenCol = texture2D(skyTex, uv).rgb;
+    vec3 goldenCol = sampleSeamlessEquirect(skyTex, uv.x, uv.y);
     if (d.y < -0.002) {
-      vec3 horCol = texture2D(skyTex, horUv).rgb;
+      vec3 horCol = sampleSeamlessEquirect(skyTex, horUv.x, horUv.y);
       goldenCol = mix(goldenCol, horCol * 0.90, smoothstep(-0.002, -0.06, d.y));
     }
     // Cinematic Golden Hour contrast & slight darkening for richer sunset clouds & LA skyline
@@ -30,7 +50,7 @@ const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
       return goldenCol;
     }
 
-    vec3 skySample = texture2D(skyTex, horUv).rgb;
+    vec3 skySample = sampleSeamlessEquirect(skyTex, horUv.x, horUv.y);
     float lum = dot(skySample, vec3(0.2126, 0.7152, 0.0722));
     // Grounded silhouette detection: above d.y=0.28 is always pure sky; below, dark terrain/buildings/palms silhouette cleanly
     float rawSkyMask = smoothstep(0.16, 0.32, lum);
@@ -392,9 +412,11 @@ export class ImGefildeScene {
   private ensurePacificaSkyAssets(tex: THREE.Texture): void {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
 
     this.pacificaSkyTex = tex;
