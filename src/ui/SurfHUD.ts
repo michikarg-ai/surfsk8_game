@@ -51,6 +51,11 @@ export class SurfHUD {
   private bestComboEl: HTMLElement;
   private pretzelCountEl: HTMLElement | null = null;
   private pretzelBlockEl: HTMLElement | null = null;
+  private pretzelLabelEl: HTMLElement | null = null;
+  private summaryPretzelsLabelEl: HTMLElement | null = null;
+  private isTacoTheme = false;
+  private lastCollectedCount = 0;
+  private lastTotalCount = 5;
   private timerEl: HTMLElement;
   private sessionBlockEl: HTMLElement | null = null;
   private sessionLabelEl: HTMLElement | null = null;
@@ -224,6 +229,8 @@ export class SurfHUD {
     this.bestComboEl = document.getElementById('hud-best-combo')!;
     this.pretzelCountEl = document.getElementById('hud-pretzel-count');
     this.pretzelBlockEl = document.getElementById('hud-pretzel-block');
+    this.pretzelLabelEl = document.getElementById('hud-pretzel-label');
+    this.summaryPretzelsLabelEl = document.getElementById('summary-pretzels-label');
     this.timerEl = document.getElementById('hud-timer')!;
     this.sessionBlockEl = document.getElementById('hud-session-block');
     this.sessionLabelEl = document.getElementById('hud-session-label');
@@ -438,6 +445,8 @@ export class SurfHUD {
       const span = this.wantedOutlawEl.querySelector('span');
       if (span) span.textContent = t('wanted.outlawBadge');
     }
+    this.applyCollectibleLabels();
+    this.updatePretzelCount(this.lastCollectedCount, this.lastTotalCount);
   }
 
   public onManeuver(ev: ManeuverEvent): void {
@@ -1304,9 +1313,37 @@ export class SurfHUD {
     this.flowLineHint = hint;
   }
 
+  public setParkTheme(parkId: string): void {
+    this.isTacoTheme = parkId === 'pacifica_bowl';
+    this.applyCollectibleLabels();
+    this.updatePretzelCount(this.lastCollectedCount, this.lastTotalCount);
+  }
+
+  private applyCollectibleLabels(): void {
+    const labelKey: TranslationKey = this.isTacoTheme ? 'hud.tacos' : 'hud.pretzels';
+    const titleKey: TranslationKey = this.isTacoTheme ? 'hud.tacoTitle' : 'hud.pretzelTitle';
+    const summaryKey: TranslationKey = this.isTacoTheme ? 'summary.tacos' : 'summary.pretzels';
+
+    if (this.pretzelLabelEl) {
+      this.pretzelLabelEl.setAttribute('data-i18n', labelKey);
+      this.pretzelLabelEl.textContent = t(labelKey);
+    }
+    if (this.pretzelBlockEl) {
+      this.pretzelBlockEl.setAttribute('data-i18n-title', titleKey);
+      this.pretzelBlockEl.setAttribute('title', t(titleKey));
+    }
+    if (this.summaryPretzelsLabelEl) {
+      this.summaryPretzelsLabelEl.setAttribute('data-i18n', summaryKey);
+      this.summaryPretzelsLabelEl.textContent = t(summaryKey);
+    }
+  }
+
   public updatePretzelCount(collected: number, total: number): void {
+    this.lastCollectedCount = collected;
+    this.lastTotalCount = total;
+    const icon = this.isTacoTheme ? '🌮' : '🥨';
     if (this.pretzelCountEl) {
-      this.pretzelCountEl.textContent = `🥨 ${collected}/${total}`;
+      this.pretzelCountEl.textContent = `${icon} ${collected}/${total}`;
       if (collected > 0) {
         this.pretzelCountEl.style.transform = 'scale3d(1.25, 1.25, 1)';
         setTimeout(() => {
@@ -1318,7 +1355,7 @@ export class SurfHUD {
       const isComplete = collected >= total && total > 0;
       this.pretzelBlockEl.classList.toggle('complete', isComplete);
       if (isComplete && this.pretzelCountEl) {
-        this.pretzelCountEl.textContent = `🥨 ${collected}/${total} ⭐`;
+        this.pretzelCountEl.textContent = `${icon} ${collected}/${total} ⭐`;
       }
     }
   }
@@ -1639,7 +1676,13 @@ export class SurfHUD {
     if (hsBadgeEl) hsBadgeEl.classList.toggle('hidden', !summary.isNewHighScore);
     if (scoreEl) scoreEl.textContent = formatNum(summary.score);
     if (comboEl) comboEl.textContent = formatNum(summary.bestCombo);
-    if (pretzelsEl) pretzelsEl.textContent = `🥨 ${summary.pretzels}/5`;
+    const isTacoSummary = parkId === 'pacifica_bowl';
+    if (this.summaryPretzelsLabelEl) {
+      const summaryKey: TranslationKey = isTacoSummary ? 'summary.tacos' : 'summary.pretzels';
+      this.summaryPretzelsLabelEl.setAttribute('data-i18n', summaryKey);
+      this.summaryPretzelsLabelEl.textContent = t(summaryKey);
+    }
+    if (pretzelsEl) pretzelsEl.textContent = `${isTacoSummary ? '🌮' : '🥨'} ${summary.pretzels}/5`;
     if (nearMissEl) nearMissEl.textContent = summary.nearMissHint;
     if (rankEl) rankEl.textContent = summary.rank.fullLabel;
 
@@ -2025,7 +2068,7 @@ export class SurfHUD {
 
   private shortenComboTrickName(rawName: string): string {
     const clean = rawName
-      .replace(/[⚡🔥⭐🥨]/gu, '')
+      .replace(/[⚡🔥⭐🥨🌮]/gu, '')
       .replace(/!+$/g, '')
       .trim()
       .toUpperCase();

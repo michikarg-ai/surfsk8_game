@@ -230,7 +230,9 @@ export class LandingPage {
         return t('mode.zenDesc');
       case 'jam':
       default:
-        return t('mode.jamDesc');
+        return this.getSelectedPark().id === 'pacifica_bowl'
+          ? t('mode.jamDescPacifica')
+          : t('mode.jamDesc');
     }
   }
 
@@ -417,6 +419,9 @@ export class LandingPage {
     if (this.parkThumbImgEl) {
       this.parkThumbImgEl.src = resolveAssetUrl(park.thumbUrl);
       this.parkThumbImgEl.alt = park.name;
+    }
+    if (this.modeDescEl) {
+      this.modeDescEl.textContent = this.getModeDesc(this.selectedGameMode);
     }
     this.updateLandingBackground(park.id);
   }

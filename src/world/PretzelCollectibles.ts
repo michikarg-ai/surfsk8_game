@@ -25,12 +25,28 @@ interface PretzelItem {
   name: string;
   basePos: THREE.Vector3;
   container: THREE.Group;
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   glowRing: THREE.Mesh;
   ringMaterial: THREE.MeshBasicMaterial;
   collected: boolean;
   popping: boolean;
   popTimer: number;
+}
+
+interface TacoAssets {
+  shellGeo: THREE.BufferGeometry;
+  shellMat: THREE.MeshStandardMaterial;
+  beefGeo: THREE.BufferGeometry;
+  beefMat: THREE.MeshStandardMaterial;
+  lettuceGeo: THREE.BufferGeometry;
+  lettuceDarkMat: THREE.MeshStandardMaterial;
+  lettuceBrightMat: THREE.MeshStandardMaterial;
+  tomatoGeo: THREE.BufferGeometry;
+  tomatoMat: THREE.MeshStandardMaterial;
+  cheeseGeo: THREE.BufferGeometry;
+  cheeseMat: THREE.MeshStandardMaterial;
+  cremaGeo: THREE.BufferGeometry;
+  cremaMat: THREE.MeshStandardMaterial;
 }
 
 export class PretzelCollectibles {
@@ -47,6 +63,8 @@ export class PretzelCollectibles {
   private pretzelMaterial: THREE.MeshStandardMaterial;
   private saltGeometry: THREE.BoxGeometry;
   private saltMaterial: THREE.MeshStandardMaterial;
+  private tacoAssets: TacoAssets | null = null;
+  private isTacoTheme = false;
   private ringGeometry: THREE.TorusGeometry;
   private particleGeometry: THREE.IcosahedronGeometry;
   private particleMaterial: THREE.MeshBasicMaterial;
@@ -181,6 +199,343 @@ export class PretzelCollectibles {
     return geo;
   }
 
+  private buildPretzelMesh(): THREE.Mesh {
+    const mesh = new THREE.Mesh(this.pretzelGeometry, this.pretzelMaterial);
+    mesh.scale.set(
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE
+    );
+    mesh.castShadow = true;
+
+    // Scatter coarse salt crystals on the top arch
+    const saltGroup = new THREE.Group();
+    const saltPositions = [
+      new THREE.Vector3(-0.18, 0.28, 0.04),
+      new THREE.Vector3(0.18, 0.28, -0.04),
+      new THREE.Vector3(-0.32, 0.22, 0.03),
+      new THREE.Vector3(0.32, 0.22, -0.03),
+      new THREE.Vector3(0, -0.28, 0.04),
+      new THREE.Vector3(-0.16, -0.26, 0.04),
+      new THREE.Vector3(0.16, -0.26, 0.04),
+      new THREE.Vector3(-0.25, -0.22, 0.03),
+      new THREE.Vector3(0.25, -0.22, 0.03),
+    ];
+    for (const sp of saltPositions) {
+      const salt = new THREE.Mesh(this.saltGeometry, this.saltMaterial);
+      salt.position.copy(sp);
+      salt.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      saltGroup.add(salt);
+    }
+    mesh.add(saltGroup);
+    return mesh;
+  }
+
+  /**
+   * Generates a thick, watertight folded U-shaped golden corn tortilla shell geometry.
+   */
+  private buildTacoShellGeometry(): THREE.BufferGeometry {
+    const nu = 22;
+    const ns = 14;
+    const maxAngle = Math.PI * 0.44;
+    const denom = 1 - Math.cos(maxAngle);
+    const halfThickness = 0.019;
+
+    const evalMidPoint = (u: number, s: number, target: THREE.Vector3): THREE.Vector3 => {
+      const arch = Math.sqrt(Math.max(0.0025, 1 - u * u * 0.995));
+      const x = u * 0.58;
+      const ySpine = -0.30 + 0.14 * u * u;
+      const shellHeight = 0.46 * arch;
+      const shellHalfWidth = 0.27 * arch;
+      const angle = s * maxAngle;
+      const y = ySpine + shellHeight * ((1 - Math.cos(angle)) / denom);
+      const z = shellHalfWidth * Math.sin(angle);
+      return target.set(x, y, z);
+    };
+
+    const cols = ns + 1;
+    const rows = nu + 1;
+    const surfaceCount = rows * cols;
+    const positions = new Float32Array(surfaceCount * 2 * 3);
+
+    const p0 = new THREE.Vector3();
+    const pu = new THREE.Vector3();
+    const ps = new THREE.Vector3();
+    const du = new THREE.Vector3();
+    const ds = new THREE.Vector3();
+    const norm = new THREE.Vector3();
+    const eps = 0.004;
+
+    for (let i = 0; i <= nu; i++) {
+      const u = -1 + 2 * (i / nu);
+      const uPlus = Math.min(1, u + eps);
+      const uMinus = Math.max(-1, u - eps);
+      for (let j = 0; j <= ns; j++) {
+        const s = -1 + 2 * (j / ns);
+        const sPlus = Math.min(1, s + eps);
+        const sMinus = Math.max(-1, s - eps);
+
+        evalMidPoint(u, s, p0);
+        evalMidPoint(uPlus, s, pu);
+        evalMidPoint(uMinus, s, du);
+        du.subVectors(pu, du);
+
+        evalMidPoint(u, sPlus, ps);
+        evalMidPoint(u, sMinus, ds);
+        ds.subVectors(ps, ds);
+
+        norm.crossVectors(du, ds);
+        if (norm.lengthSq() < 1e-10) {
+          norm.set(0, -1, 0);
+        } else {
+          norm.normalize();
+        }
+
+        const idx = i * cols + j;
+        const outBase = idx * 3;
+        positions[outBase] = p0.x + norm.x * halfThickness;
+        positions[outBase + 1] = p0.y + norm.y * halfThickness;
+        positions[outBase + 2] = p0.z + norm.z * halfThickness;
+
+        const inBase = (surfaceCount + idx) * 3;
+        positions[inBase] = p0.x - norm.x * halfThickness;
+        positions[inBase + 1] = p0.y - norm.y * halfThickness;
+        positions[inBase + 2] = p0.z - norm.z * halfThickness;
+      }
+    }
+
+    const indices: number[] = [];
+    const outerIdx = (i: number, j: number) => i * cols + j;
+    const innerIdx = (i: number, j: number) => surfaceCount + i * cols + j;
+
+    for (let i = 0; i < nu; i++) {
+      for (let j = 0; j < ns; j++) {
+        // Outer shell faces
+        const o00 = outerIdx(i, j);
+        const o10 = outerIdx(i + 1, j);
+        const o11 = outerIdx(i + 1, j + 1);
+        const o01 = outerIdx(i, j + 1);
+        indices.push(o00, o10, o11, o00, o11, o01);
+
+        // Inner shell faces
+        const i00 = innerIdx(i, j);
+        const i10 = innerIdx(i + 1, j);
+        const i11 = innerIdx(i + 1, j + 1);
+        const i01 = innerIdx(i, j + 1);
+        indices.push(i00, i11, i10, i00, i01, i11);
+      }
+    }
+
+    // Stitch top rims (j = ns and j = 0)
+    for (let i = 0; i < nu; i++) {
+      const oA = outerIdx(i, ns);
+      const oB = outerIdx(i + 1, ns);
+      const iB = innerIdx(i + 1, ns);
+      const iA = innerIdx(i, ns);
+      indices.push(oA, oB, iB, oA, iB, iA);
+
+      const o0A = outerIdx(i, 0);
+      const o0B = outerIdx(i + 1, 0);
+      const i0B = innerIdx(i + 1, 0);
+      const i0A = innerIdx(i, 0);
+      indices.push(o0A, i0B, o0B, o0A, i0A, i0B);
+    }
+
+    // Stitch end rims (i = nu and i = 0)
+    for (let j = 0; j < ns; j++) {
+      const oEA = outerIdx(nu, j);
+      const oEB = outerIdx(nu, j + 1);
+      const iEA = innerIdx(nu, j);
+      const iEB = innerIdx(nu, j + 1);
+      indices.push(oEA, iEA, iEB, oEA, iEB, oEB);
+
+      const oSA = outerIdx(0, j);
+      const oSB = outerIdx(0, j + 1);
+      const iSA = innerIdx(0, j);
+      const iSB = innerIdx(0, j + 1);
+      indices.push(oSA, iSB, iSA, oSA, oSB, iSB);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  private ensureTacoAssets(): TacoAssets {
+    if (this.tacoAssets) return this.tacoAssets;
+
+    this.tacoAssets = {
+      shellGeo: this.buildTacoShellGeometry(),
+      shellMat: new THREE.MeshStandardMaterial({
+        color: 0xe8b343,
+        roughness: 0.75,
+        metalness: 0.04,
+        emissive: 0x4d3006,
+        emissiveIntensity: 0.25,
+      }),
+      beefGeo: new THREE.DodecahedronGeometry(0.088, 1),
+      beefMat: new THREE.MeshStandardMaterial({
+        color: 0x6e3b1f,
+        roughness: 0.78,
+        metalness: 0.03,
+        emissive: 0x221006,
+        emissiveIntensity: 0.18,
+      }),
+      lettuceGeo: new THREE.TorusGeometry(0.062, 0.017, 5, 10, Math.PI * 1.18),
+      lettuceDarkMat: new THREE.MeshStandardMaterial({
+        color: 0x4ca832,
+        roughness: 0.55,
+        metalness: 0.02,
+        emissive: 0x12300a,
+        emissiveIntensity: 0.16,
+      }),
+      lettuceBrightMat: new THREE.MeshStandardMaterial({
+        color: 0x62bd44,
+        roughness: 0.55,
+        metalness: 0.02,
+        emissive: 0x16380c,
+        emissiveIntensity: 0.16,
+      }),
+      tomatoGeo: new THREE.BoxGeometry(0.066, 0.062, 0.066),
+      tomatoMat: new THREE.MeshStandardMaterial({
+        color: 0xd9342b,
+        roughness: 0.35,
+        metalness: 0.04,
+        emissive: 0x3a0906,
+        emissiveIntensity: 0.18,
+      }),
+      cheeseGeo: new THREE.BoxGeometry(0.115, 0.020, 0.024),
+      cheeseMat: new THREE.MeshStandardMaterial({
+        color: 0xf5be2c,
+        roughness: 0.45,
+        metalness: 0.04,
+        emissive: 0x453205,
+        emissiveIntensity: 0.18,
+      }),
+      cremaGeo: new THREE.SphereGeometry(0.046, 8, 6),
+      cremaMat: new THREE.MeshStandardMaterial({
+        color: 0xf5f2e6,
+        roughness: 0.35,
+        metalness: 0.02,
+        emissive: 0x38362e,
+        emissiveIntensity: 0.14,
+      }),
+    };
+    return this.tacoAssets;
+  }
+
+  /**
+   * Builds an appetizing 3D Golden-Crispy California Street Taco Group
+   * (folded corn tortilla shell + carne asada, lettuce curls, salsa tomatoes, cheddar & crema).
+   */
+  private buildTacoMesh(): THREE.Group {
+    const assets = this.ensureTacoAssets();
+    const taco = new THREE.Group();
+    taco.scale.set(
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE
+    );
+
+    // 1. Crispy golden corn tortilla U-shell
+    const shell = new THREE.Mesh(assets.shellGeo, assets.shellMat);
+    shell.castShadow = true;
+    taco.add(shell);
+
+    // 2. Seasoned carne asada / beef base nestled inside the shell
+    const beefSpots: ReadonlyArray<[number, number, number, number]> = [
+      [-0.36, -0.02, 0.01, 0.92],
+      [-0.24, -0.04, -0.04, 1.05],
+      [-0.12, -0.01, 0.04, 1.12],
+      [0.0, -0.03, -0.02, 1.15],
+      [0.13, -0.01, 0.03, 1.1],
+      [0.25, -0.04, -0.03, 1.02],
+      [0.37, -0.02, 0.01, 0.9],
+    ];
+    beefSpots.forEach(([x, y, z, s], idx) => {
+      const beef = new THREE.Mesh(assets.beefGeo, assets.beefMat);
+      beef.position.set(x, y, z);
+      beef.scale.set(s * 1.15, s * 0.85, s);
+      beef.rotation.set(idx * 0.7, idx * 1.1, idx * 0.5);
+      taco.add(beef);
+    });
+
+    // 3. Vibrant shredded green lettuce curls peeking over the shell rim
+    const lettuceSpots: ReadonlyArray<[number, number, number, number, number, number]> = [
+      [-0.36, 0.10, -0.05, 0.4, 0.3, 0.2],
+      [-0.28, 0.14, 0.08, -0.5, 1.1, -0.3],
+      [-0.20, 0.13, -0.09, 0.6, -0.4, 0.4],
+      [-0.12, 0.16, 0.06, -0.3, 0.8, 0.1],
+      [-0.04, 0.15, -0.08, 0.5, 1.9, -0.2],
+      [0.04, 0.17, 0.07, -0.4, 0.2, 0.5],
+      [0.12, 0.15, -0.06, 0.3, -0.9, -0.3],
+      [0.20, 0.16, 0.08, -0.6, 1.4, 0.2],
+      [0.28, 0.13, -0.07, 0.4, 0.6, -0.4],
+      [0.36, 0.10, 0.04, -0.3, -0.5, 0.3],
+      [-0.08, 0.19, 0.0, 0.2, 1.2, 0.6],
+      [0.10, 0.19, -0.01, -0.2, 2.2, -0.5],
+    ];
+    lettuceSpots.forEach(([x, y, z, rx, ry, rz], idx) => {
+      const mat = idx % 2 === 0 ? assets.lettuceDarkMat : assets.lettuceBrightMat;
+      const curl = new THREE.Mesh(assets.lettuceGeo, mat);
+      curl.position.set(x, y, z);
+      curl.rotation.set(rx, ry, rz);
+      taco.add(curl);
+    });
+
+    // 4. Diced bright red salsa tomatoes
+    const tomatoSpots: ReadonlyArray<[number, number, number, number]> = [
+      [-0.29, 0.18, 0.04, 0.4],
+      [-0.17, 0.21, -0.05, 1.1],
+      [-0.06, 0.23, 0.07, 0.7],
+      [0.05, 0.22, -0.06, 1.5],
+      [0.16, 0.22, 0.05, 0.2],
+      [0.27, 0.19, -0.03, 0.9],
+      [0.0, 0.24, 0.01, 1.3],
+    ];
+    tomatoSpots.forEach(([x, y, z, rot], idx) => {
+      const tomato = new THREE.Mesh(assets.tomatoGeo, assets.tomatoMat);
+      tomato.position.set(x, y, z);
+      tomato.rotation.set(rot, idx * 0.8, rot * 0.6);
+      taco.add(tomato);
+    });
+
+    // 5. Shredded melted cheddar cheese ribbons
+    const cheeseSpots: ReadonlyArray<[number, number, number, number]> = [
+      [-0.26, 0.20, -0.02, 0.6],
+      [-0.15, 0.22, 0.05, -0.8],
+      [-0.05, 0.24, -0.04, 0.3],
+      [0.04, 0.25, 0.04, -0.5],
+      [0.14, 0.23, -0.04, 0.9],
+      [0.24, 0.20, 0.02, -0.4],
+      [-0.21, 0.17, 0.08, 1.1],
+      [0.19, 0.18, -0.08, -1.0],
+    ];
+    cheeseSpots.forEach(([x, y, z, ry], idx) => {
+      const cheese = new THREE.Mesh(assets.cheeseGeo, assets.cheeseMat);
+      cheese.position.set(x, y, z);
+      cheese.rotation.set((idx % 2 === 0 ? 1 : -1) * 0.25, ry, 0.12);
+      taco.add(cheese);
+    });
+
+    // 6. Subtle lime/crema dollops on top
+    const cremaSpots: ReadonlyArray<[number, number, number]> = [
+      [-0.18, 0.25, 0.01],
+      [0.02, 0.27, -0.01],
+      [0.20, 0.24, 0.02],
+    ];
+    cremaSpots.forEach(([x, y, z]) => {
+      const crema = new THREE.Mesh(assets.cremaGeo, assets.cremaMat);
+      crema.position.set(x, y, z);
+      crema.scale.set(1.25, 0.62, 1.08);
+      taco.add(crema);
+    });
+
+    return taco;
+  }
+
   private spawnPretzels(): void {
     const configs = PretzelCollectibles.IM_GEFILDE_SPOTS;
 
@@ -189,31 +544,8 @@ export class PretzelCollectibles {
       container.position.copy(cfg.position);
 
       // 1. Pretzel Mesh (compact, authentic Bavarian size)
-      const mesh = new THREE.Mesh(this.pretzelGeometry, this.pretzelMaterial);
-      mesh.scale.set(PretzelCollectibles.PRETZEL_SCALE, PretzelCollectibles.PRETZEL_SCALE, PretzelCollectibles.PRETZEL_SCALE);
-      mesh.castShadow = true;
+      const mesh = this.buildPretzelMesh();
       container.add(mesh);
-
-      // Scatter coarse salt crystals on the top arch
-      const saltGroup = new THREE.Group();
-      const saltPositions = [
-        new THREE.Vector3(-0.18, 0.28, 0.04),
-        new THREE.Vector3(0.18, 0.28, -0.04),
-        new THREE.Vector3(-0.32, 0.22, 0.03),
-        new THREE.Vector3(0.32, 0.22, -0.03),
-        new THREE.Vector3(0, -0.28, 0.04),
-        new THREE.Vector3(-0.16, -0.26, 0.04),
-        new THREE.Vector3(0.16, -0.26, 0.04),
-        new THREE.Vector3(-0.25, -0.22, 0.03),
-        new THREE.Vector3(0.25, -0.22, 0.03),
-      ];
-      for (const sp of saltPositions) {
-        const salt = new THREE.Mesh(this.saltGeometry, this.saltMaterial);
-        salt.position.copy(sp);
-        salt.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-        saltGroup.add(salt);
-      }
-      mesh.add(saltGroup);
 
       // 2. Glowing Pickup Halo / Ring sized to the pretzel (NO PointLight!)
       // PointLights cause synchronous Three.js WebGL shader recompiles when toggled.
@@ -318,14 +650,17 @@ export class PretzelCollectibles {
     this.audio.playPretzelPickup(isAllCollected);
 
     if (isAllCollected) {
-      // 500 bonus points for finding all 5 pretzels!
+      // 500 bonus points for finding all 5 collectibles!
       this.hud.addBonusScore(50 + 500);
-      this.hud.showTrickBanner(t('pretzel.allBonus'), true);
+      this.hud.showTrickBanner(t(this.isTacoTheme ? 'taco.allBonus' : 'pretzel.allBonus'), true);
     } else {
-      // 50 points per pretzel
+      // 50 points per collectible
       this.hud.addBonusScore(50);
       this.hud.showTrickBanner(
-        t('pretzel.single', { count: this.collectedCount, total: this.totalCount }),
+        t(this.isTacoTheme ? 'taco.single' : 'pretzel.single', {
+          count: this.collectedCount,
+          total: this.totalCount,
+        }),
         false
       );
     }
@@ -405,7 +740,18 @@ export class PretzelCollectibles {
   }
 
   public setPark(parkId: string, parkSurface?: ParkSurface): void {
-    if (parkId === 'pacifica_bowl') {
+    const nextIsTaco = parkId === 'pacifica_bowl';
+    if (nextIsTaco !== this.isTacoTheme) {
+      this.isTacoTheme = nextIsTaco;
+      for (const item of this.items) {
+        item.container.remove(item.mesh);
+        const replacement = nextIsTaco ? this.buildTacoMesh() : this.buildPretzelMesh();
+        item.container.add(replacement);
+        item.mesh = replacement;
+      }
+    }
+
+    if (nextIsTaco) {
       PretzelCollectibles.PACIFICA_SPOTS_XZ.forEach((spot, idx) => {
         const item = this.items[idx];
         if (!item) return;
@@ -423,6 +769,7 @@ export class PretzelCollectibles {
         item.container.position.copy(item.basePos);
       });
     }
+    this.hud.setParkTheme(parkId);
     this.reset();
   }
 
@@ -440,6 +787,7 @@ export class PretzelCollectibles {
         PretzelCollectibles.PRETZEL_SCALE
       );
       item.mesh.position.set(0, 0, 0);
+      item.mesh.rotation.set(0, 0, 0);
       item.ringMaterial.opacity = 0.65;
       item.glowRing.scale.set(1, 1, 1);
     }

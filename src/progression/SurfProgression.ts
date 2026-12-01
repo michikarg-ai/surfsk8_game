@@ -85,12 +85,21 @@ interface MissionTemplate {
   unit?: string;
 }
 
-function getMissionTitle(baseId: string): string {
-  return t(`mission.${baseId}.title` as TranslationKey);
+function resolveMissionTextBaseId(baseId: string, isTacoTheme: boolean): string {
+  if (!isTacoTheme) return baseId;
+  if (baseId === 'l1_pretzels_3') return 'l1_tacos_3';
+  if (baseId === 'l3_pretzels_5') return 'l3_tacos_5';
+  return baseId;
 }
 
-function getMissionShortTitle(baseId: string): string {
-  return t(`mission.${baseId}.short` as TranslationKey);
+function getMissionTitle(baseId: string, isTacoTheme = false): string {
+  const resolved = resolveMissionTextBaseId(baseId, isTacoTheme);
+  return t(`mission.${resolved}.title` as TranslationKey);
+}
+
+function getMissionShortTitle(baseId: string, isTacoTheme = false): string {
+  const resolved = resolveMissionTextBaseId(baseId, isTacoTheme);
+  return t(`mission.${resolved}.short` as TranslationKey);
 }
 
 function getMedalLabel(id: MedalInfo['id']): string {
@@ -159,6 +168,7 @@ const LEVEL_MISSION_SETS: MissionTemplate[][] = [
 
 export class SurfProgression {
   private state: PersistedProgressionState;
+  private parkId = 'im_gefilde';
   public missions: SurfMission[] = [];
 
   // Session-specific tracking counters
@@ -183,11 +193,18 @@ export class SurfProgression {
     });
   }
 
+  public setPark(parkId: string): void {
+    if (this.parkId === parkId) return;
+    this.parkId = parkId;
+    this.refreshMissionTexts();
+  }
+
   public refreshMissionTexts(): void {
+    const isTacoTheme = this.parkId === 'pacifica_bowl';
     for (const m of this.missions) {
       const baseId = m.id.replace(/_lvl\d+$/, '');
-      m.title = getMissionTitle(baseId);
-      m.shortTitle = getMissionShortTitle(baseId);
+      m.title = getMissionTitle(baseId, isTacoTheme);
+      m.shortTitle = getMissionShortTitle(baseId, isTacoTheme);
     }
   }
 
@@ -274,13 +291,14 @@ export class SurfProgression {
 
   private rebuildActiveMissions(): void {
     const templates = this.getTemplatesForLevel(this.state.rankLevel);
+    const isTacoTheme = this.parkId === 'pacifica_bowl';
     this.missions = templates.map((tpl) => {
       const done = this.state.completedMissionIds.includes(tpl.id);
       const baseId = tpl.id.replace(/_lvl\d+$/, '');
       return {
         id: tpl.id,
-        title: getMissionTitle(baseId),
-        shortTitle: getMissionShortTitle(baseId),
+        title: getMissionTitle(baseId, isTacoTheme),
+        shortTitle: getMissionShortTitle(baseId, isTacoTheme),
         target: tpl.target,
         progress: done ? tpl.target : 0,
         completed: done,

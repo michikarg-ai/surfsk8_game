@@ -66,6 +66,7 @@ const EN_TRANSLATIONS = {
 
   // Game Mode Descriptions
   'mode.jamDesc': '⏱️ 120s Highscore Hunt — Carve hot-spots, land tricks & collect pretzels.',
+  'mode.jamDescPacifica': '⏱️ 120s Highscore Hunt — Carve hot-spots, land tricks & collect tacos.',
   'mode.flowCupDesc': '🌊 Follow the Flow — Carve through gates, keep momentum & lock lines.',
   'mode.zenDesc': '🌅 Endless Free Surf — No timer, no stress: cruise the bowl & carve sunset lines.',
 
@@ -183,6 +184,7 @@ const EN_TRANSLATIONS = {
   'summary.finalScore': 'FINAL SCORE',
   'summary.bestCombo': 'BEST LINE COMBO',
   'summary.pretzels': 'PRETZELS',
+  'summary.tacos': 'TACOS',
   'summary.challengesTitle': 'SURF CHALLENGES',
   'summary.lbTitle': '🏆 GLOBAL HIGHSCORE',
   'summary.riderPlaceholder': 'Rider Name (min. 2 chars)',
@@ -218,6 +220,8 @@ const EN_TRANSLATIONS = {
   'hud.bestLine': 'Best Line',
   'hud.pretzels': 'Pretzels',
   'hud.pretzelTitle': 'Munich Pretzels (+50 pts each, +500 all)',
+  'hud.tacos': 'Tacos',
+  'hud.tacoTitle': 'California Street Tacos (+50 pts each, +500 all)',
   'hud.challenges': 'CHALLENGES',
   'hud.garage': 'Garage',
   'hud.garageTitle': 'Back to Garage / Landing Page [ESC]',
@@ -361,9 +365,11 @@ const EN_TRANSLATIONS = {
   'flow.newRecord': '🏆 NEW RECORD! {time}s (+{pts} PTS)',
   'flow.complete': 'FLOW LINE COMPLETE! {time}s (+{pts} PTS)',
 
-  // Pretzel Collectibles
+  // Pretzel & Taco Collectibles
   'pretzel.allBonus': '🥨 ALL PRETZELS! +500 BONUS!',
   'pretzel.single': '🥨 PRETZEL! +50 ({count}/{total})',
+  'taco.allBonus': '🌮 ALL 5 TACOS! +500 BONUS!',
+  'taco.single': '🌮 TACO! +50 ({count}/{total})',
 
   // Medals
   'medal.bronze': 'BRONZE MEDAL',
@@ -391,6 +397,8 @@ const EN_TRANSLATIONS = {
   'mission.l1_carves_snaps.short': 'Land 3 Carves / Snaps',
   'mission.l1_pretzels_3.title': 'Collect 3 Pretzels in the park',
   'mission.l1_pretzels_3.short': 'Collect 3 Pretzels',
+  'mission.l1_tacos_3.title': 'Collect 3 Tacos in the park',
+  'mission.l1_tacos_3.short': 'Collect 3 Tacos',
   'mission.l1_score_2500.title': 'Reach 2,500 PTS session score',
   'mission.l1_score_2500.short': '2,500 PTS Session Score',
   'mission.l2_bert_layback.title': 'Land 2 Bert Slides or Laybacks',
@@ -403,6 +411,8 @@ const EN_TRANSLATIONS = {
   'mission.l3_flow_line.short': "Complete 'Follow the Flow' Line",
   'mission.l3_pretzels_5.title': 'Collect all 5 Pretzels in one session',
   'mission.l3_pretzels_5.short': 'Collect all 5 Pretzels',
+  'mission.l3_tacos_5.title': 'Collect all 5 Tacos in one session',
+  'mission.l3_tacos_5.short': 'Collect all 5 Tacos',
   'mission.l3_score_12000.title': 'Reach 12,000 points (Silver Medal)',
   'mission.l3_score_12000.short': '12,000 PTS (Silver Medal)',
   'mission.l4_indy_360.title': 'Land 3 Indy Grabs or 360 Airs',
@@ -580,6 +590,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 
   // Game Mode Descriptions
   'mode.jamDesc': '⏱️ 120s Highscore-Jagd — Carve Hot-Spots, lande Tricks & sammle Brezeln.',
+  'mode.jamDescPacifica': '⏱️ 120s Highscore-Jagd — Carve Hot-Spots, lande Tricks & sammle Tacos.',
   'mode.flowCupDesc': '🌊 Follow the Flow — Carve durch Gates, halt den Speed & locke Lines.',
   'mode.zenDesc': '🌅 Endlos Free Surf — Kein Timer, kein Stress: cruise den Bowl bei Sunset.',
 
@@ -697,6 +708,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'summary.finalScore': 'ENDSCORE',
   'summary.bestCombo': 'BESTE LINE-COMBO',
   'summary.pretzels': 'BREZELN',
+  'summary.tacos': 'TACOS',
   'summary.challengesTitle': 'SURF-CHALLENGES',
   'summary.lbTitle': '🏆 GLOBALER HIGHSCORE',
   'summary.riderPlaceholder': 'Rider-Name (min. 2 Zeichen)',
@@ -732,6 +744,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'hud.bestLine': 'Beste Line',
   'hud.pretzels': 'Brezeln',
   'hud.pretzelTitle': 'Münchner Brezeln (+50 Pkt je, +500 alle)',
+  'hud.tacos': 'Tacos',
+  'hud.tacoTitle': 'California Street Tacos (+50 Pkt je, +500 alle)',
   'hud.challenges': 'CHALLENGES',
   'hud.garage': 'Garage',
   'hud.garageTitle': 'Zurück zur Garage / Startseite [ESC]',
@@ -875,9 +889,11 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'flow.newRecord': '🏆 NEUER REKORD! {time}s (+{pts} PTS)',
   'flow.complete': 'FLOW LINE GESCHAFFT! {time}s (+{pts} PTS)',
 
-  // Pretzel Collectibles
+  // Pretzel & Taco Collectibles
   'pretzel.allBonus': '🥨 ALLE BREZELN! +500 BONUS!',
   'pretzel.single': '🥨 BREZEL! +50 ({count}/{total})',
+  'taco.allBonus': '🌮 ALLE 5 TACOS! +500 BONUS!',
+  'taco.single': '🌮 TACO! +50 ({count}/{total})',
 
   // Medals
   'medal.bronze': 'BRONZE MEDAILLE',
@@ -905,6 +921,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'mission.l1_carves_snaps.short': '3 Carves / Snaps landen',
   'mission.l1_pretzels_3.title': 'Sammle 3 Brezeln im Park',
   'mission.l1_pretzels_3.short': '3 Brezeln sammeln',
+  'mission.l1_tacos_3.title': 'Sammle 3 Tacos im Park',
+  'mission.l1_tacos_3.short': '3 Tacos sammeln',
   'mission.l1_score_2500.title': 'Erreiche 2.500 Punkte Session-Score',
   'mission.l1_score_2500.short': '2.500 PTS Session-Score',
   'mission.l2_bert_layback.title': 'Lande 2 Bert Slides oder Laybacks',
@@ -917,6 +935,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'mission.l3_flow_line.short': "'Follow the Flow'-Line schaffen",
   'mission.l3_pretzels_5.title': 'Sammle alle 5 Brezeln in einer Session',
   'mission.l3_pretzels_5.short': 'Alle 5 Brezeln sammeln',
+  'mission.l3_tacos_5.title': 'Sammle alle 5 Tacos in einer Session',
+  'mission.l3_tacos_5.short': 'Alle 5 Tacos sammeln',
   'mission.l3_score_12000.title': 'Erreiche 12.000 Punkte (Silber-Medaille)',
   'mission.l3_score_12000.short': '12.000 PTS (Silber-Medaille)',
   'mission.l4_indy_360.title': 'Lande 3 Indy Grabs oder 360 Airs',

@@ -143,9 +143,9 @@ function computeFootMinRelY(hipRx: number, kneeRx: number): number {
   return Math.min(ankleY - FOOT_HEEL_Z * sinA, ankleY - FOOT_TOE_Z * sinA);
 }
 const SOCCER_BALL_RADIUS = 0.14;
-const SOCCER_CENTER_X = 39.2;
-const SOCCER_CENTER_Z = 14.0;
-const SOCCER_RING_RADIUS = 2.95;
+const SOCCER_CENTER_X = 52.0;
+const SOCCER_CENTER_Z = 15.5;
+const SOCCER_RING_RADIUS = 3.2;
 
 function createLoftedGeometry(
   stations: readonly LoftStation[],
@@ -874,21 +874,21 @@ export class PacificBeachLife {
   }
 
   private buildVignetteStrollers(): void {
-    // 1. Strolling couple walking side-by-side along the south shoreline (z ≈ 24.7..25.7m, x ∈ [-31.5, 46.0])
+    // 1. Strolling couple walking side-by-side along the south surf edge (z ≈ 26.3..27.15m, x ∈ [-31.0, 66.0])
     const coupleCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-30.0, 0, 25.6),
-        new THREE.Vector3(-12.0, 0, 25.7),
-        new THREE.Vector3(8.0, 0, 25.6),
-        new THREE.Vector3(28.0, 0, 25.5),
-        new THREE.Vector3(44.5, 0, 25.5),
-        new THREE.Vector3(46.0, 0, 25.1),
-        new THREE.Vector3(44.5, 0, 24.7),
-        new THREE.Vector3(28.0, 0, 24.7),
-        new THREE.Vector3(8.0, 0, 24.8),
-        new THREE.Vector3(-12.0, 0, 24.8),
-        new THREE.Vector3(-30.0, 0, 24.7),
-        new THREE.Vector3(-31.5, 0, 25.15),
+        new THREE.Vector3(-29.5, 0, 27.1),
+        new THREE.Vector3(-8.0, 0, 27.15),
+        new THREE.Vector3(16.0, 0, 27.1),
+        new THREE.Vector3(42.0, 0, 27.05),
+        new THREE.Vector3(64.5, 0, 27.0),
+        new THREE.Vector3(66.0, 0, 26.65),
+        new THREE.Vector3(64.5, 0, 26.3),
+        new THREE.Vector3(42.0, 0, 26.35),
+        new THREE.Vector3(16.0, 0, 26.4),
+        new THREE.Vector3(-8.0, 0, 26.4),
+        new THREE.Vector3(-29.5, 0, 26.35),
+        new THREE.Vector3(-31.0, 0, 26.72),
       ],
       true,
       'centripetal'
@@ -933,19 +933,19 @@ export class PacificBeachLife {
       stridePhase: 0.4,
     });
 
-    // 2. Solo Beachcomber along upper sand lane (z ≈ 23.8..24.3m, x ∈ [-29.5, 42.5])
+    // 2. Solo Beachcomber along lower surf-edge sand lane (z ≈ 25.95..26.6m, x ∈ [-30.0, 63.0])
     const walkerCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-28.2, 0, 24.2),
-        new THREE.Vector3(-8.0, 0, 24.3),
-        new THREE.Vector3(14.0, 0, 24.2),
-        new THREE.Vector3(34.0, 0, 24.1),
-        new THREE.Vector3(42.5, 0, 24.0),
-        new THREE.Vector3(42.5, 0, 23.6),
-        new THREE.Vector3(24.0, 0, 23.7),
-        new THREE.Vector3(2.0, 0, 23.8),
-        new THREE.Vector3(-18.0, 0, 23.8),
-        new THREE.Vector3(-29.5, 0, 23.9),
+        new THREE.Vector3(-28.5, 0, 26.5),
+        new THREE.Vector3(-6.0, 0, 26.6),
+        new THREE.Vector3(18.0, 0, 26.55),
+        new THREE.Vector3(44.0, 0, 26.45),
+        new THREE.Vector3(62.5, 0, 26.35),
+        new THREE.Vector3(63.0, 0, 25.95),
+        new THREE.Vector3(40.0, 0, 25.95),
+        new THREE.Vector3(14.0, 0, 26.0),
+        new THREE.Vector3(-12.0, 0, 26.0),
+        new THREE.Vector3(-30.0, 0, 26.15),
       ],
       true,
       'centripetal'
@@ -973,19 +973,19 @@ export class PacificBeachLife {
       stridePhase: 1.6,
     });
 
-    // 3. Wet-Sand Shoreline Jogger (z ≈ 26.8..27.2m, x ∈ [-31.0, 46.0])
+    // 3. Wet-Sand Shoreline Jogger right along the shimmering surf wash (z ≈ 27.3..27.8m, x ∈ [-31.5, 68.0])
     const joggerCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(44.5, 0, 27.1),
-        new THREE.Vector3(24.0, 0, 27.1),
-        new THREE.Vector3(2.0, 0, 27.15),
-        new THREE.Vector3(-18.0, 0, 27.1),
-        new THREE.Vector3(-30.5, 0, 27.0),
-        new THREE.Vector3(-31.2, 0, 26.7),
-        new THREE.Vector3(-18.0, 0, 26.65),
-        new THREE.Vector3(4.0, 0, 26.7),
-        new THREE.Vector3(26.0, 0, 26.7),
-        new THREE.Vector3(45.5, 0, 26.85),
+        new THREE.Vector3(66.5, 0, 27.75),
+        new THREE.Vector3(40.0, 0, 27.75),
+        new THREE.Vector3(12.0, 0, 27.8),
+        new THREE.Vector3(-16.0, 0, 27.75),
+        new THREE.Vector3(-30.8, 0, 27.65),
+        new THREE.Vector3(-31.5, 0, 27.35),
+        new THREE.Vector3(-16.0, 0, 27.3),
+        new THREE.Vector3(12.0, 0, 27.35),
+        new THREE.Vector3(42.0, 0, 27.35),
+        new THREE.Vector3(68.0, 0, 27.55),
       ],
       true,
       'centripetal'
@@ -1013,26 +1013,30 @@ export class PacificBeachLife {
       stridePhase: 0.9,
     });
 
-    // 4. Full-Beach Stroller curving cleanly behind the Lifeguard Tower (-36.8, 26.5) & SW palms
+    // 4. Full-Beach Stroller spanning far West to East surf edge (z ≈ 26.05..27.0m, x ∈ [-68.0, 60.0]),
+    // curving cleanly behind the Lifeguard Tower (-36.8, 26.5) & SW palms
     const westEastCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-53.5, 0, 26.0),
-        new THREE.Vector3(-47.0, 0, 25.2),
-        new THREE.Vector3(-44.6, 0, 22.6),
-        new THREE.Vector3(-36.5, 0, 21.3),
-        new THREE.Vector3(-31.2, 0, 24.4),
-        new THREE.Vector3(-14.0, 0, 26.1),
-        new THREE.Vector3(12.0, 0, 26.2),
-        new THREE.Vector3(38.0, 0, 26.0),
-        new THREE.Vector3(43.5, 0, 25.8),
-        new THREE.Vector3(43.5, 0, 25.2),
-        new THREE.Vector3(18.0, 0, 25.2),
-        new THREE.Vector3(-12.0, 0, 25.2),
-        new THREE.Vector3(-31.5, 0, 24.0),
-        new THREE.Vector3(-36.5, 0, 21.1),
-        new THREE.Vector3(-44.8, 0, 22.4),
-        new THREE.Vector3(-47.4, 0, 25.0),
-        new THREE.Vector3(-54.0, 0, 25.6),
+        new THREE.Vector3(-68.0, 0, 27.0),
+        new THREE.Vector3(-56.0, 0, 26.9),
+        new THREE.Vector3(-47.5, 0, 26.1),
+        new THREE.Vector3(-44.8, 0, 22.6),
+        new THREE.Vector3(-36.8, 0, 21.3),
+        new THREE.Vector3(-31.2, 0, 24.8),
+        new THREE.Vector3(-18.0, 0, 26.8),
+        new THREE.Vector3(10.0, 0, 26.9),
+        new THREE.Vector3(38.0, 0, 26.8),
+        new THREE.Vector3(59.5, 0, 26.75),
+        new THREE.Vector3(60.0, 0, 26.15),
+        new THREE.Vector3(38.0, 0, 26.05),
+        new THREE.Vector3(10.0, 0, 26.15),
+        new THREE.Vector3(-18.0, 0, 26.05),
+        new THREE.Vector3(-31.5, 0, 24.4),
+        new THREE.Vector3(-36.8, 0, 21.1),
+        new THREE.Vector3(-45.0, 0, 22.4),
+        new THREE.Vector3(-47.8, 0, 25.8),
+        new THREE.Vector3(-57.0, 0, 26.2),
+        new THREE.Vector3(-68.0, 0, 26.35),
       ],
       true,
       'centripetal'
@@ -1063,14 +1067,14 @@ export class PacificBeachLife {
   }
 
   private buildVignetteSurfers(): void {
-    // Surfer 1: East Beach Flank (between East palm gap & ocean, clear of soccer circle at 39.2, 14.0)
+    // Surfer 1: Wide East Beach Flank (x ∈ [45.5, 47.5], z ∈ [11.5, 27.6], clear of palms & soccer circle at 52.0, 15.5)
     const eastCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(34.6, 0, 12.2),
-        new THREE.Vector3(34.5, 0, 20.4),
-        new THREE.Vector3(34.2, 0, 27.6), // Ocean shoreline gaze stop
-        new THREE.Vector3(33.1, 0, 23.6),
-        new THREE.Vector3(33.7, 0, 15.2),
+        new THREE.Vector3(47.2, 0, 11.5),
+        new THREE.Vector3(47.5, 0, 20.0),
+        new THREE.Vector3(46.8, 0, 27.6), // Ocean shoreline gaze stop
+        new THREE.Vector3(45.5, 0, 22.8),
+        new THREE.Vector3(46.0, 0, 14.8),
       ],
       true,
       'centripetal'
@@ -1105,14 +1109,14 @@ export class PacificBeachLife {
       stridePhase: 0.3,
     });
 
-    // Surfer 2: West Beach Flank (west of Lifeguard Tower & SW palms)
+    // Surfer 2: Far West Beach Flank (x ∈ [-54.5, -52.5], z ∈ [12.5, 27.5], well clear west of Lifeguard Tower & SW palms)
     const westCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-46.5, 0, 13.8),
-        new THREE.Vector3(-46.5, 0, 21.4),
-        new THREE.Vector3(-46.2, 0, 27.5), // Ocean shoreline gaze stop
-        new THREE.Vector3(-47.8, 0, 22.8),
-        new THREE.Vector3(-47.4, 0, 15.6),
+        new THREE.Vector3(-52.8, 0, 12.5),
+        new THREE.Vector3(-52.5, 0, 20.6),
+        new THREE.Vector3(-53.2, 0, 27.5), // Ocean shoreline gaze stop
+        new THREE.Vector3(-54.5, 0, 22.4),
+        new THREE.Vector3(-54.0, 0, 15.0),
       ],
       true,
       'centripetal'
@@ -1147,14 +1151,14 @@ export class PacificBeachLife {
       stridePhase: 1.4,
     });
 
-    // Surfer 3: South-East Beachfront (walking down to surf line, gazing at swells, looping back)
+    // Surfer 3: Far East-South Flank (x ∈ [40.5, 43.0], z ∈ [18.5, 27.7], clear of concrete deck corner & palms)
     const seCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(29.8, 0, 23.4),
-        new THREE.Vector3(27.5, 0, 25.5),
-        new THREE.Vector3(26.2, 0, 27.6), // Ocean shoreline gaze stop
-        new THREE.Vector3(24.6, 0, 25.8),
-        new THREE.Vector3(26.9, 0, 23.4),
+        new THREE.Vector3(42.8, 0, 18.5),
+        new THREE.Vector3(41.9, 0, 23.4),
+        new THREE.Vector3(41.4, 0, 27.7), // Ocean shoreline gaze stop
+        new THREE.Vector3(40.5, 0, 24.0),
+        new THREE.Vector3(41.2, 0, 19.2),
       ],
       true,
       'centripetal'

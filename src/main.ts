@@ -313,6 +313,8 @@ class SurfskateMunichGame {
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
+    this.hud.setParkTheme(initialSpecialParkId);
+    this.progression.setPark(initialSpecialParkId);
     this.syncProgressionUI();
     const initialBoard = this.landingPage.getSelectedUnlockedBoard();
     this.controller.setBoardSpec(initialBoard);
@@ -351,7 +353,10 @@ class SurfskateMunichGame {
       parkId
     );
     this.hotSpotZone.setPark(parkId);
+    this.hud.setParkTheme(parkId);
+    this.progression.setPark(parkId);
     this.pretzels.setPark(parkId, this.parkSurface);
+    this.syncProgressionUI();
     const normParkId = this.normalizeSpecialParkId(parkId);
     const crewNpcId = this.getCrewNpcIdForPark(normParkId);
     this.parkCrew.setPark(normParkId, this.parkSurface);
@@ -941,6 +946,9 @@ class SurfskateMunichGame {
 
   public async switchPark(park: SkateparkLocation): Promise<void> {
     const token = ++this.parkSwitchToken;
+    this.hud.setParkTheme(park.id);
+    this.progression.setPark(park.id);
+    this.syncProgressionUI();
     try {
       const [worldLoaded] = await Promise.all([
         this.worldScene.load(park.id),
