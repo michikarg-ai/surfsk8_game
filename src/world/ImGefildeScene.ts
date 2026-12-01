@@ -33,6 +33,13 @@ const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
     return colMain;
   }
 
+  vec3 gradePacificaGoldenHour(vec3 goldenCol) {
+    // Cinematic Golden Hour contrast & slight darkening for richer sunset clouds & LA skyline
+    float goldenLum = dot(goldenCol, vec3(0.2126, 0.7152, 0.0722));
+    vec3 goldenGraded = pow(max(goldenCol, vec3(0.0)), vec3(1.08)) * 0.84;
+    return mix(goldenGraded, goldenCol * 0.94, smoothstep(0.65, 1.0, goldenLum) * 0.65);
+  }
+
   vec3 samplePacificaSky(sampler2D skyTex, vec3 dir, float nightFactor, vec3 moonDir, float includeStars) {
     vec3 d = normalize(dir);
     vec2 uv = pacificaEquirectUv(d);
@@ -42,10 +49,7 @@ const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
       vec3 horCol = sampleSeamlessEquirect(skyTex, horUv.x, horUv.y);
       goldenCol = mix(goldenCol, horCol * 0.90, smoothstep(-0.002, -0.06, d.y));
     }
-    // Cinematic Golden Hour contrast & slight darkening for richer sunset clouds & LA skyline
-    float goldenLum = dot(goldenCol, vec3(0.2126, 0.7152, 0.0722));
-    vec3 goldenGraded = pow(max(goldenCol, vec3(0.0)), vec3(1.08)) * 0.84;
-    goldenCol = mix(goldenGraded, goldenCol * 0.94, smoothstep(0.65, 1.0, goldenLum) * 0.65);
+    goldenCol = gradePacificaGoldenHour(goldenCol);
     if (nightFactor <= 0.001) {
       return goldenCol;
     }
@@ -130,6 +134,7 @@ export class ImGefildeScene {
   };
   private pacificaSkyUniforms: {
     uPacificaSkyTex: { value: THREE.Texture | null };
+    uSkyTexelSize: { value: THREE.Vector2 };
     uNightFactor: { value: number };
     uTime: { value: number };
     uMoonDir: { value: THREE.Vector3 };
@@ -264,6 +269,7 @@ export class ImGefildeScene {
     // 2b. Dedicated 360 California Coastal & LA Sky Dome for `pacifica_bowl` ONLY
     this.pacificaSkyUniforms = {
       uPacificaSkyTex: { value: null },
+      uSkyTexelSize: { value: new THREE.Vector2(1 / 2912, 1 / 1440) },
       uNightFactor: { value: 0.0 },
       uTime: { value: 0.0 },
       uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
@@ -286,14 +292,51 @@ export class ImGefildeScene {
       `,
       fragmentShader: /* glsl */ `
         uniform sampler2D uPacificaSkyTex;
+        uniform vec2 uSkyTexelSize;
         uniform float uNightFactor;
         uniform vec3 uMoonDir;
         varying vec3 vWorldPos;
         ${PACIFICA_SKY_SAMPLE_GLSL}
 
+        vec3 sampleSeamlessEquirectCAS(sampler2D tex, float u, float v, vec2 texelSize) {
+          vec3 c = sampleSeamlessEquirect(tex, u, v);
+          vec3 n = sampleSeamlessEquirect(tex, u, clamp(v + texelSize.y, 0.001, 0.999));
+          vec3 s = sampleSeamlessEquirect(tex, u, clamp(v - texelSize.y, 0.001, 0.999));
+          vec3 e = sampleSeamlessEquirect(tex, u + texelSize.x, v);
+          vec3 w = sampleSeamlessEquirect(tex, u - texelSize.x, v);
+
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          vec3 avg = 0.25 * (n + s + e + w);
+          // Adaptive sharpening strength (stronger on gentle edges, softer on extreme contrast to prevent halos)
+          float localContrast = max(max(mx.r - mn.r, mx.g - mn.g), mx.b - mn.b);
+          float sharpAmount = mix(0.85, 0.35, smoothstep(0.08, 0.45, localContrast));
+          vec3 sharpened = c + (c - avg) * sharpAmount;
+          // Clamp to slightly expanded neighbor envelope to prevent ringing/halos
+          return clamp(sharpened, mn * 0.96, mx * 1.04);
+        }
+
         void main() {
           vec3 dir = normalize(vWorldPos);
-          vec3 col = samplePacificaSky(uPacificaSkyTex, dir, uNightFactor, uMoonDir, 1.0);
+          vec3 col;
+          if (uNightFactor < 0.99) {
+            vec2 uv = pacificaEquirectUv(dir);
+            vec3 goldenCol = sampleSeamlessEquirectCAS(uPacificaSkyTex, uv.x, uv.y, uSkyTexelSize);
+            if (dir.y < -0.002) {
+              vec2 horUv = vec2(uv.x, max(uv.y, 0.501));
+              vec3 horCol = sampleSeamlessEquirectCAS(uPacificaSkyTex, horUv.x, horUv.y, uSkyTexelSize);
+              goldenCol = mix(goldenCol, horCol * 0.90, smoothstep(-0.002, -0.06, dir.y));
+            }
+            goldenCol = gradePacificaGoldenHour(goldenCol);
+            if (uNightFactor <= 0.001) {
+              col = goldenCol;
+            } else {
+              vec3 nightCol = samplePacificaSky(uPacificaSkyTex, dir, 1.0, uMoonDir, 1.0);
+              col = mix(goldenCol, nightCol, uNightFactor);
+            }
+          } else {
+            col = samplePacificaSky(uPacificaSkyTex, dir, uNightFactor, uMoonDir, 1.0);
+          }
           // Eliminate vertical UV-clamped/horizon-stretched stripes in the lower hemisphere
           if (dir.y < -0.01) {
             float lowerBlend = smoothstep(-0.01, -0.14, dir.y);
@@ -421,6 +464,10 @@ export class ImGefildeScene {
 
     this.pacificaSkyTex = tex;
     this.pacificaSkyUniforms.uPacificaSkyTex.value = tex;
+    const img = tex.image as { width?: number; height?: number } | undefined;
+    if (img && img.width && img.height) {
+      this.pacificaSkyUniforms.uSkyTexelSize.value.set(1 / img.width, 1 / img.height);
+    }
 
     if (!this.pacificaGoldenEnvRT) {
       this.pacificaGoldenEnvRT = this.pmremGenerator.fromEquirectangular(tex);
