@@ -87,7 +87,10 @@ export class ImGefildeScene {
   private activeParkGroup = new THREE.Group();
   private parkLoadToken = 0;
   private activeParkMaterials: THREE.MeshStandardMaterial[] = [];
-  private pacificaParkMaterials: Array<{ mat: THREE.MeshStandardMaterial; isGlossy: boolean }> = [];
+  private pacificaParkMaterials: Array<{
+    mat: THREE.MeshStandardMaterial;
+    kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default';
+  }> = [];
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
   private currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
@@ -666,7 +669,7 @@ export class ImGefildeScene {
 
   private applyPacificaPalmWind(mat: THREE.Material): void {
     const std = mat as THREE.MeshStandardMaterial;
-    std.customProgramCacheKey = () => 'pacifica_palm_wind_sss_v2';
+    std.customProgramCacheKey = () => 'pacifica_palm_wind_sss_v3';
     std.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = this.pacificaTimeUniform;
       shader.uniforms.uSunDir = this.pacificaSunDirUniform;
@@ -712,15 +715,15 @@ export class ImGefildeScene {
         .replace(
           '#include <opaque_fragment>',
           `{
-             // Golden-Hour subsurface backlight translucency (warm chartreuse-amber glow when backlit by Pacific sun)
+             // Golden-Hour subsurface backlight translucency (subtle deep olive-amber rim glow when backlit by Pacific sun)
              vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
              vec3 viewForward = normalize(-vViewPosition);
-             float backLit = pow(clamp(dot(viewForward, sunViewDir), 0.0, 1.0), 3.0);
+             float backLit = pow(clamp(dot(viewForward, sunViewDir), 0.0, 1.0), 3.5);
              float wrapSun = max(0.0, dot(normal, sunViewDir) * 0.5 + 0.5);
              float transWrap = max(wrapSun, clamp(abs(dot(normal, sunViewDir)) * 0.55 + 0.45, 0.0, 1.0));
              float sssTerm = (backLit * 1.45 + 0.14 * max(0.0, dot(viewForward, sunViewDir))) * transWrap;
              float bladeSssMask = 1.0 - smoothstep(0.70, 0.76, vPalmUv.y) * (1.0 - smoothstep(0.035, 0.08, abs(vPalmUv.x - 0.5)));
-             outgoingLight += vec3(0.42, 0.36, 0.10) * diffuseColor.rgb * sssTerm * bladeSssMask * (1.0 - uNightFactor);
+             outgoingLight += vec3(0.14, 0.12, 0.035) * diffuseColor.rgb * sssTerm * bladeSssMask * (1.0 - uNightFactor);
            }
            #include <opaque_fragment>`
         );
@@ -789,7 +792,7 @@ export class ImGefildeScene {
     const parkMaterials: THREE.MeshStandardMaterial[] = [];
     const pendingPacificaMaterials = new Map<
       THREE.MeshStandardMaterial,
-      { mat: THREE.MeshStandardMaterial; isGlossy: boolean }
+      { mat: THREE.MeshStandardMaterial; kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' }
     >();
     let loadedParkScene: THREE.Object3D;
     let pendingPacificaOceanMat: THREE.ShaderMaterial | null = null;
@@ -860,11 +863,21 @@ export class ImGefildeScene {
             if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
               const std = mat as THREE.MeshStandardMaterial;
               if (!pendingPacificaMaterials.has(std)) {
-                const isGlossy =
+                let kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' = 'default';
+                if (mesh.name === 'Pacifica_Palm_Fronds' || std.name === 'Pacifica_Palm_Fronds_Mat') {
+                  std.color.setHex(0x4b5944);
+                  kind = 'palm_fronds';
+                } else if (mesh.name === 'Pacifica_Palm_Thatch' || std.name === 'Palm_Thatch_Mat') {
+                  std.color.multiplyScalar(0.75);
+                  kind = 'palm_thatch';
+                } else if (
                   std.name === 'Pacifica_Pool_Tiles' ||
                   std.name === 'Tower_Window_Mat' ||
-                  std.name === 'Pacifica_Surfboards_Mat';
-                pendingPacificaMaterials.set(std, { mat: std, isGlossy });
+                  std.name === 'Pacifica_Surfboards_Mat'
+                ) {
+                  kind = 'glossy';
+                }
+                pendingPacificaMaterials.set(std, { mat: std, kind });
               }
             }
           };
@@ -1036,12 +1049,16 @@ export class ImGefildeScene {
         mat.envMapIntensity = 0.72;
       }
     }
-    for (const { mat, isGlossy } of this.pacificaParkMaterials) {
-      if (isGolden) {
-        // Reduce ambient skybox reflection fill on concrete & sand so deep bowl pockets stay moody & contrasty
-        mat.envMapIntensity = isGlossy ? 0.80 : 0.42;
+    for (const { mat, kind } of this.pacificaParkMaterials) {
+      if (kind === 'palm_fronds') {
+        mat.envMapIntensity = isGolden ? 0.24 : 0.45;
+      } else if (kind === 'palm_thatch') {
+        mat.envMapIntensity = isGolden ? 0.28 : 0.55;
+      } else if (kind === 'glossy') {
+        mat.envMapIntensity = isGolden ? 0.80 : 0.88;
       } else {
-        mat.envMapIntensity = isGlossy ? 0.88 : 0.82;
+        // Reduce ambient skybox reflection fill on concrete & sand so deep bowl pockets stay moody & contrasty
+        mat.envMapIntensity = isGolden ? 0.42 : 0.82;
       }
     }
     if (this.activeOuterGroundMat) {
