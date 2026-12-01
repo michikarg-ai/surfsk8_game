@@ -22,6 +22,10 @@ const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
       vec3 horCol = texture2D(skyTex, horUv).rgb;
       goldenCol = mix(goldenCol, horCol * 0.90, smoothstep(-0.002, -0.06, d.y));
     }
+    // Cinematic Golden Hour contrast & slight darkening for richer sunset clouds & LA skyline
+    float goldenLum = dot(goldenCol, vec3(0.2126, 0.7152, 0.0722));
+    vec3 goldenGraded = pow(max(goldenCol, vec3(0.0)), vec3(1.08)) * 0.84;
+    goldenCol = mix(goldenGraded, goldenCol * 0.94, smoothstep(0.65, 1.0, goldenLum) * 0.65);
     if (nightFactor <= 0.001) {
       return goldenCol;
     }
@@ -83,6 +87,7 @@ export class ImGefildeScene {
   private activeParkGroup = new THREE.Group();
   private parkLoadToken = 0;
   private activeParkMaterials: THREE.MeshStandardMaterial[] = [];
+  private pacificaParkMaterials: Array<{ mat: THREE.MeshStandardMaterial; isGlossy: boolean }> = [];
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
   private currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
@@ -447,7 +452,7 @@ export class ImGefildeScene {
         },
         uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
         uSunColor: { value: new THREE.Color(isNight ? 0x8ab8f0 : 0xffb874) },
-        uSkyHorizonColor: { value: new THREE.Color(isNight ? 0x101c34 : 0xd28c62) },
+        uSkyHorizonColor: { value: new THREE.Color(isNight ? 0x101c34 : 0xb4704c) },
         uShallowColor: { value: new THREE.Color(isNight ? 0x072638 : 0x168d89) },
         uDeepColor: { value: new THREE.Color(isNight ? 0x030e1c : 0x0a3952) },
         uNightFactor: { value: isNight ? 1.0 : 0.0 },
@@ -752,6 +757,7 @@ export class ImGefildeScene {
 
   private clearActivePark(): void {
     this.activeParkMaterials = [];
+    this.pacificaParkMaterials = [];
     this.activeOuterGroundMat = null;
     this.pacificaOceanMat = null;
 
@@ -781,6 +787,10 @@ export class ImGefildeScene {
     this.clearActivePark();
 
     const parkMaterials: THREE.MeshStandardMaterial[] = [];
+    const pendingPacificaMaterials = new Map<
+      THREE.MeshStandardMaterial,
+      { mat: THREE.MeshStandardMaterial; isGlossy: boolean }
+    >();
     let loadedParkScene: THREE.Object3D;
     let pendingPacificaOceanMat: THREE.ShaderMaterial | null = null;
 
@@ -842,8 +852,27 @@ export class ImGefildeScene {
             return;
           }
 
-          mesh.castShadow = false;
+          // Cast real bowl-lip, coping, palm & tower shadows across the 64m x 44m Pacifica bowl (tiles stay non-casting)
+          mesh.castShadow = mesh.name !== 'Pacifica_Pool_Tiles';
           mesh.receiveShadow = true;
+
+          const collectPacificaMat = (mat: THREE.Material) => {
+            if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+              const std = mat as THREE.MeshStandardMaterial;
+              if (!pendingPacificaMaterials.has(std)) {
+                const isGlossy =
+                  std.name === 'Pacifica_Pool_Tiles' ||
+                  std.name === 'Tower_Window_Mat' ||
+                  std.name === 'Pacifica_Surfboards_Mat';
+                pendingPacificaMaterials.set(std, { mat: std, isGlossy });
+              }
+            }
+          };
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach(collectPacificaMat);
+          } else if (mesh.material) {
+            collectPacificaMat(mesh.material);
+          }
 
           if (mesh.name === 'Pacifica_Palm_Fronds') {
             if (Array.isArray(mesh.material)) {
@@ -945,6 +974,7 @@ export class ImGefildeScene {
     this.clearActivePark();
     this.currentParkId = parkId;
     this.activeParkMaterials = parkMaterials;
+    this.pacificaParkMaterials = Array.from(pendingPacificaMaterials.values());
     this.pacificaOceanMat = pendingPacificaOceanMat;
     this.activeParkGroup.add(loadedParkScene);
 
@@ -1006,6 +1036,14 @@ export class ImGefildeScene {
         mat.envMapIntensity = 0.72;
       }
     }
+    for (const { mat, isGlossy } of this.pacificaParkMaterials) {
+      if (isGolden) {
+        // Reduce ambient skybox reflection fill on concrete & sand so deep bowl pockets stay moody & contrasty
+        mat.envMapIntensity = isGlossy ? 0.80 : 0.42;
+      } else {
+        mat.envMapIntensity = isGlossy ? 0.88 : 0.82;
+      }
+    }
     if (this.activeOuterGroundMat) {
       this.activeOuterGroundMat.color.setHex(isGolden ? 0x16120e : 0x0c1018);
     }
@@ -1013,7 +1051,20 @@ export class ImGefildeScene {
 
   private applyLightingForCurrentState(): void {
     const isGolden = this.mode === 'golden_hour';
+    const isPacifica = this.currentParkId === 'pacifica_bowl';
     const q = this.currentQuality;
+
+    // Expand directional shadow frustum for the 64m x 44m Pacifica bowl & palms; restore exact 26m bounds otherwise
+    const shadowHalfExtent = isPacifica ? 42 : 26;
+    const shadowCam = this.sunLight.shadow.camera;
+    shadowCam.left = -shadowHalfExtent;
+    shadowCam.right = shadowHalfExtent;
+    shadowCam.top = shadowHalfExtent;
+    shadowCam.bottom = -shadowHalfExtent;
+    shadowCam.far = isPacifica ? 120 : 85;
+    shadowCam.updateProjectionMatrix();
+    this.sunLight.shadow.bias = isPacifica ? -0.0005 : -0.0004;
+    this.sunLight.shadow.normalBias = isPacifica ? 0.042 : 0.015;
 
     if (q === 'high') {
       this.sunLight.castShadow = true;
@@ -1056,7 +1107,12 @@ export class ImGefildeScene {
       });
     }
 
-    if (!isGolden && this.currentParkId === 'pacifica_bowl') {
+    if (isGolden && isPacifica) {
+      // Cinematic Airport-style Golden Hour contrast on Pacifica: deeper bowl shadows + punchy sunset key
+      this.sunLight.intensity *= 1.08;
+      this.hemiLight.intensity *= 0.72;
+      this.fillLight.intensity *= 0.68;
+    } else if (!isGolden && isPacifica) {
       // Keep distant moonlight key gentle on the wide 1.3km beach expanse while floodlights illuminate the bowl
       this.sunLight.intensity *= 0.42;
       this.hemiLight.intensity *= 0.70;
@@ -1078,7 +1134,9 @@ export class ImGefildeScene {
           ? 1.16
           : this.currentParkId === 'im_gefilde'
             ? 1.12
-            : 1.14;
+            : isPacifica
+              ? 0.95
+              : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
       this.pacificaNightFactorUniform.value = 0.0;
@@ -1087,24 +1145,29 @@ export class ImGefildeScene {
         isPacifica && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
           : this.goldenEnvMap;
+      this.scene.environmentIntensity = isPacifica ? 0.85 : 1.0;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
       this.scene.fog = isPacifica
-        ? new THREE.FogExp2(0xd28c62, 0.0034)
+        ? new THREE.FogExp2(0xb4704c, 0.0032)
         : new THREE.FogExp2(0xb87648, 0.0022);
       // Deep cool dusk sky/ground shadow fill for rich bowl transition contrast
-      this.hemiLight.color.setHex(0x3a4d78);
-      this.hemiLight.groundColor.setHex(0x1d2236);
+      this.hemiLight.color.setHex(isPacifica ? 0x2e416a : 0x3a4d78);
+      this.hemiLight.groundColor.setHex(isPacifica ? 0x13192c : 0x1d2236);
       // Warm low-angle sunset key light aligned with Golden Hour sun azimuth
-      this.sunLight.color.setHex(0xff9c4a);
-      this.sunLight.position.set(-11.5, 9.2, 30.5);
-      this.fillLight.color.setHex(0x2a3552);
+      this.sunLight.color.setHex(isPacifica ? 0xff9442 : 0xff9c4a);
+      if (isPacifica) {
+        this.sunLight.position.set(-18.2, 11.4, 48.3);
+      } else {
+        this.sunLight.position.set(-11.5, 9.2, 30.5);
+      }
+      this.fillLight.color.setHex(isPacifica ? 0x202c48 : 0x2a3552);
       this.fillLight.position.set(12, 8, -22);
       if (this.pacificaOceanMat) {
         const u = this.pacificaOceanMat.uniforms;
         u.uNightFactor.value = 0.0;
         u.uSunDir.value.copy(ImGefildeScene.GOLDEN_SKY_SUN_DIR);
         u.uSunColor.value.setHex(0xffb874);
-        u.uSkyHorizonColor.value.setHex(0xd28c62);
+        u.uSkyHorizonColor.value.setHex(0xb4704c);
         u.uShallowColor.value.setHex(0x168d89);
         u.uDeepColor.value.setHex(0x0a3952);
       }
@@ -1124,6 +1187,7 @@ export class ImGefildeScene {
       isPacifica && this.pacificaNightEnvRT
         ? this.pacificaNightEnvRT.texture
         : this.nightEnvMap;
+    this.scene.environmentIntensity = 1.0;
     this.scene.fog = isPacifica
       ? new THREE.FogExp2(0x081122, 0.0046)
       : new THREE.FogExp2(0x0b1428, 0.0026);
