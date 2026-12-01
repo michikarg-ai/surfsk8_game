@@ -6,10 +6,76 @@ import { SunLensFlare } from './SunLensFlare';
 
 export type AtmosphereMode = 'night' | 'golden_hour';
 
+const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
+  vec2 pacificaEquirectUv(vec3 dir) {
+    float u = atan(dir.z, dir.x) * 0.15915494 + 0.5;
+    float v = asin(clamp(dir.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return vec2(u, v);
+  }
+
+  vec3 samplePacificaSky(sampler2D skyTex, vec3 dir, float nightFactor, vec3 moonDir, float includeStars) {
+    vec3 d = normalize(dir);
+    vec2 uv = pacificaEquirectUv(d);
+    vec2 horUv = vec2(uv.x, max(uv.y, 0.501));
+    vec3 goldenCol = texture2D(skyTex, uv).rgb;
+    if (d.y < -0.002) {
+      vec3 horCol = texture2D(skyTex, horUv).rgb;
+      goldenCol = mix(goldenCol, horCol * 0.90, smoothstep(-0.002, -0.06, d.y));
+    }
+    if (nightFactor <= 0.001) {
+      return goldenCol;
+    }
+
+    vec3 skySample = texture2D(skyTex, horUv).rgb;
+    float lum = dot(skySample, vec3(0.2126, 0.7152, 0.0722));
+    // Grounded silhouette detection: above d.y=0.28 is always pure sky; below, dark terrain/buildings/palms silhouette cleanly
+    float rawSkyMask = smoothstep(0.16, 0.32, lum);
+    float skyMask = mix(rawSkyMask, 1.0, smoothstep(0.16, 0.28, d.y));
+
+    float elev = max(0.0, d.y);
+    vec3 nightZenith = vec3(0.006, 0.014, 0.038);
+    vec3 nightHorizon = vec3(0.022, 0.042, 0.088);
+    vec3 nightSky = mix(nightHorizon, nightZenith, pow(elev, 0.52));
+
+    float moonGlow = pow(max(0.0, dot(d, moonDir)), 14.0) * 0.10
+                   + pow(max(0.0, dot(d, moonDir)), 180.0) * 0.50;
+    nightSky += vec3(0.55, 0.72, 1.0) * moonGlow;
+
+    float inlandMask = smoothstep(0.12, -0.30, d.z);
+    vec3 silCol = skySample * 0.045 * vec3(0.45, 0.58, 0.95);
+    float cityGlow = exp(-elev * 58.0) * inlandMask * (1.0 - skyMask * 0.65);
+    silCol += vec3(0.22, 0.12, 0.045) * cityGlow;
+
+    if (includeStars > 0.5 && inlandMask > 0.05 && d.y > 0.001 && d.y < 0.032 && skyMask < 0.65) {
+      // Isotropic angular window grid (~0.15 deg x 0.08 deg) for crisp distant LA city lights
+      vec2 cityGrid = floor(vec2(uv.x * 2400.0, asin(clamp(d.y, 0.0, 1.0)) * 760.0));
+      float ch = fract(sin(dot(cityGrid, vec2(127.1, 311.7))) * 43758.5453);
+      float windowLight = smoothstep(0.90, 0.995, ch) * (1.0 - skyMask) * inlandMask;
+      silCol += vec3(1.0, 0.72, 0.34) * windowLight * 0.32;
+    }
+
+    vec3 nightCol = mix(silCol, nightSky, skyMask);
+
+    if (includeStars > 0.5 && d.y > 0.07 && skyMask > 0.6) {
+      vec2 starCell = floor(vec2(uv.x * 480.0, d.y * 240.0));
+      vec2 starLocal = fract(vec2(uv.x * 480.0, d.y * 240.0)) - 0.5;
+      float sh = fract(sin(dot(starCell, vec2(41.3, 289.1))) * 43758.5453);
+      if (sh > 0.986) {
+        float r = length(starLocal);
+        float star = smoothstep(0.32, 0.04, r) * (sh - 0.986) * 70.0;
+        nightCol += vec3(0.75, 0.85, 1.0) * star * skyMask * smoothstep(0.07, 0.25, d.y);
+      }
+    }
+
+    return mix(goldenCol, nightCol, nightFactor);
+  }
+`;
+
 export class ImGefildeScene {
   // Exact world direction of the visible sunset sun in `textures/airport_golden_hour_bg.jpg`
   // (inverse-mapped from skyDome shader: az ≈ 0.8074, elev ≈ 5.9° above horizon)
   private static readonly GOLDEN_SKY_SUN_DIR = new THREE.Vector3(-0.35069, 0.10367, 0.93065).normalize();
+  private static readonly PACIFICA_MOON_DIR = new THREE.Vector3(0.42, 0.32, 0.85).normalize();
   private static readonly SKY_DOME_SUN_DIST = 148;
 
   public mode: AtmosphereMode = 'night';
@@ -26,6 +92,7 @@ export class ImGefildeScene {
   private hemiLight: THREE.HemisphereLight;
   private floodLights: THREE.SpotLight[] = [];
   private skyDome: THREE.Mesh;
+  private pacificaSkyDome: THREE.Mesh;
   private nightCityBackdrop: THREE.Mesh;
   private sunLensFlare: SunLensFlare;
   private skyUniforms: {
@@ -33,10 +100,21 @@ export class ImGefildeScene {
     uSunDir: { value: THREE.Vector3 };
     uTime: { value: number };
   };
+  private pacificaSkyUniforms: {
+    uPacificaSkyTex: { value: THREE.Texture | null };
+    uNightFactor: { value: number };
+    uTime: { value: number };
+    uMoonDir: { value: THREE.Vector3 };
+  };
+  private pacificaTimeUniform = { value: 0.0 };
+  private pacificaOceanMat: THREE.ShaderMaterial | null = null;
 
   private pmremGenerator: THREE.PMREMGenerator;
   private nightEnvMap: THREE.Texture | null = null;
   private goldenEnvMap: THREE.Texture | null = null;
+  private pacificaSkyTex: THREE.Texture | null = null;
+  private pacificaGoldenEnvRT: THREE.WebGLRenderTarget | null = null;
+  private pacificaNightEnvRT: THREE.WebGLRenderTarget | null = null;
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     this.activeParkGroup.name = 'activeParkGroup';
@@ -153,6 +231,50 @@ export class ImGefildeScene {
     this.skyDome = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyDome);
 
+    // 2b. Dedicated 360 California Coastal & LA Sky Dome for `pacifica_bowl` ONLY
+    this.pacificaSkyUniforms = {
+      uPacificaSkyTex: { value: null },
+      uNightFactor: { value: 0.0 },
+      uTime: { value: 0.0 },
+      uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
+    };
+    const pacificaSkyGeo = new THREE.SphereGeometry(950, 64, 32);
+    const pacificaSkyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        ...this.pacificaSkyUniforms,
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uPacificaSkyTex;
+        uniform float uNightFactor;
+        uniform vec3 uMoonDir;
+        varying vec3 vWorldPos;
+        ${PACIFICA_SKY_SAMPLE_GLSL}
+
+        void main() {
+          vec3 col = samplePacificaSky(uPacificaSkyTex, normalize(vWorldPos), uNightFactor, uMoonDir, 1.0);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.pacificaSkyDome = new THREE.Mesh(pacificaSkyGeo, pacificaSkyMat);
+    this.pacificaSkyDome.name = 'Pacifica_SkyDome_360';
+    this.pacificaSkyDome.renderOrder = -100;
+    this.pacificaSkyDome.visible = false;
+    this.scene.add(this.pacificaSkyDome);
+
     // Keep a dummy hidden mesh reference for compatibility
     this.nightCityBackdrop = new THREE.Mesh();
     this.nightCityBackdrop.visible = false;
@@ -248,6 +370,316 @@ export class ImGefildeScene {
     return rt.texture;
   }
 
+  private ensurePacificaSkyAssets(tex: THREE.Texture): void {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    tex.needsUpdate = true;
+
+    this.pacificaSkyTex = tex;
+    this.pacificaSkyUniforms.uPacificaSkyTex.value = tex;
+
+    if (!this.pacificaGoldenEnvRT) {
+      this.pacificaGoldenEnvRT = this.pmremGenerator.fromEquirectangular(tex);
+    }
+    if (!this.pacificaNightEnvRT) {
+      this.pacificaNightEnvRT = this.buildPacificaNightIBL();
+    }
+  }
+
+  private buildPacificaNightIBL(): THREE.WebGLRenderTarget {
+    const envScene = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(20, 32, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vec3 sky = mix(vec3(0.06, 0.11, 0.22), vec3(0.01, 0.02, 0.05), max(0.0, vDir.y));
+          float inland = smoothstep(0.15, -0.35, vDir.z) * exp(-abs(vDir.y) * 5.0);
+          sky += vec3(0.18, 0.09, 0.04) * inland;
+          vec3 oceanGround = mix(vec3(0.03, 0.06, 0.10), vec3(0.07, 0.08, 0.11), smoothstep(0.2, -0.4, vDir.z));
+          vec3 col = vDir.y >= 0.0 ? sky : oceanGround;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(geo, mat));
+    const rt = this.pmremGenerator.fromScene(envScene, 0.03);
+    geo.dispose();
+    mat.dispose();
+    return rt;
+  }
+
+  private createPacificaOceanMaterial(): THREE.ShaderMaterial {
+    const isNight = this.mode === 'night';
+    return new THREE.ShaderMaterial({
+      side: THREE.FrontSide,
+      transparent: false,
+      fog: false,
+      uniforms: {
+        uTime: { value: this.pacificaTimeUniform.value },
+        uSunDir: {
+          value: (isNight
+            ? ImGefildeScene.PACIFICA_MOON_DIR
+            : ImGefildeScene.GOLDEN_SKY_SUN_DIR
+          ).clone(),
+        },
+        uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
+        uSunColor: { value: new THREE.Color(isNight ? 0x8ab8f0 : 0xffb874) },
+        uSkyHorizonColor: { value: new THREE.Color(isNight ? 0x101c34 : 0xd28c62) },
+        uShallowColor: { value: new THREE.Color(isNight ? 0x072638 : 0x168d89) },
+        uDeepColor: { value: new THREE.Color(isNight ? 0x030e1c : 0x0a3952) },
+        uNightFactor: { value: isNight ? 1.0 : 0.0 },
+        uSkyTex: { value: this.pacificaSkyTex },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveCrest;
+
+        void addGerstnerWave(
+          vec2 xz,
+          vec2 dir,
+          float wavelength,
+          float steepness,
+          float amp,
+          float speed,
+          float ampScale,
+          inout vec3 disp,
+          inout vec3 dPdx,
+          inout vec3 dPdz
+        ) {
+          float k = 6.2831853 / wavelength;
+          float c = sqrt(9.81 / k) * speed;
+          vec2 d = normalize(dir);
+          float f = k * (dot(d, xz) - c * uTime);
+          float a = amp * ampScale;
+          float q = steepness * ampScale;
+
+          float cosF = cos(f);
+          float sinF = sin(f);
+
+          disp.x += d.x * (q * a * cosF);
+          disp.y += a * sinF;
+          disp.z += d.y * (q * a * cosF);
+
+          float ka = k * a;
+          float qka = q * ka;
+          dPdx += vec3(-d.x * d.x * qka * sinF, d.x * ka * cosF, -d.x * d.y * qka * sinF);
+          dPdz += vec3(-d.x * d.y * qka * sinF, d.y * ka * cosF, -d.y * d.y * qka * sinF);
+        }
+
+        void main() {
+          vec2 xz = position.xz;
+          // Lock z <= 26.15m cleanly under wet-sand shoreline, ramp up offshore, taper flat at far horizon
+          float shoreRamp = smoothstep(26.15, 34.0, xz.y);
+          float farTaper = 1.0 - smoothstep(210.0, 415.0, xz.y);
+          float latTaper = 1.0 - smoothstep(420.0, 620.0, abs(xz.x));
+          float ampScale = shoreRamp * farTaper * latTaper;
+
+          float swashPulse = 0.5 + 0.5 * sin(xz.x * 0.11 + uTime * 1.35);
+          float swashLift = smoothstep(25.75, 26.35, xz.y)
+                          * (1.0 - smoothstep(27.0, 31.5, xz.y))
+                          * 0.045 * swashPulse;
+
+          vec3 disp = vec3(0.0);
+          vec3 dPdx = vec3(1.0, 0.0, 0.0);
+          vec3 dPdz = vec3(0.0, 0.0, 1.0);
+
+          // 4 directional coastal Gerstner wave trains rolling shoreward (-Z)
+          addGerstnerWave(xz, vec2(0.14, -0.99),  24.0, 0.28, 0.22,  0.92, ampScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(-0.26, -0.965), 15.0, 0.25, 0.13,  1.05, ampScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(0.36, -0.933),  9.8, 0.22, 0.075, 1.18, ampScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(-0.12, -0.993), 6.8, 0.18, 0.045, 1.32, ampScale, disp, dPdx, dPdz);
+
+          vec3 finalPos = vec3(xz.x + disp.x, -0.46 + swashLift + disp.y, xz.y + disp.z);
+          vec3 waveNormal = normalize(cross(dPdz, dPdx));
+
+          vec4 wp = modelMatrix * vec4(finalPos, 1.0);
+          vWorldPos = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * waveNormal);
+          vWaveCrest = disp.y;
+
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uMoonDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uSkyHorizonColor;
+        uniform vec3 uShallowColor;
+        uniform vec3 uDeepColor;
+        uniform float uNightFactor;
+        uniform sampler2D uSkyTex;
+
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveCrest;
+
+        ${PACIFICA_SKY_SAMPLE_GLSL}
+
+        float oceanHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float oceanNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = oceanHash(i);
+          float b = oceanHash(i + vec2(1.0, 0.0));
+          float c = oceanHash(i + vec2(0.0, 1.0));
+          float d = oceanHash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        float oceanFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            v += a * oceanNoise(p);
+            p = rot * p * 2.05;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec3 toCam = cameraPosition - vWorldPos;
+          float dist = length(toCam);
+          vec3 V = toCam / max(dist, 0.001);
+
+          // Micro capillary surface ripples (smoothly attenuated at distance to avoid aliasing)
+          float detailAtten = 1.0 - smoothstep(65.0, 240.0, dist);
+          vec2 rUv1 = vWorldPos.xz * vec2(0.55, 0.95) + vec2(0.0, uTime * 0.72);
+          vec2 rUv2 = vWorldPos.xz * vec2(1.35, 1.85) + vec2(-uTime * 0.25, uTime * 1.05);
+          float rH1 = oceanFbm(rUv1);
+          float rH2 = oceanFbm(rUv2);
+          vec3 microPerturb = vec3(
+            (rH1 - 0.5) * 0.19 + (rH2 - 0.5) * 0.13 + sin(vWorldPos.x * 1.4 + vWorldPos.z * 2.1 + uTime * 2.4) * 0.025,
+            0.0,
+            (rH2 - 0.5) * 0.21 + (rH1 - 0.5) * 0.12 + cos(vWorldPos.z * 2.6 + uTime * 2.8) * 0.032
+          ) * detailAtten;
+
+          vec3 N = normalize(vNormal + microPerturb);
+
+          // Exact physical shoreline at z = 25.98m (OCEAN_WATERLINE_Z) + gentle organic swash curve
+          float shoreLineZ = 25.98 + 0.25 * sin(0.13 * vWorldPos.x + 0.4) + 0.12 * cos(0.29 * vWorldPos.x - 0.7);
+          float shoreDist = max(0.0, vWorldPos.z - shoreLineZ);
+
+          // Water depth gradient: luminous seafoam turquoise shallows -> deep Pacific cobalt/teal
+          float depthT = smoothstep(2.5, 42.0, shoreDist);
+          vec3 waterBody = mix(uShallowColor, uDeepColor, depthT);
+
+          // Subsurface wave-crest translucency when backlit by the setting sun
+          float backLight = pow(max(0.0, dot(V, -uSunDir)), 3.0);
+          float crestGlow = smoothstep(0.02, 0.28, vWaveCrest);
+          waterBody += vec3(0.04, 0.34, 0.28) * backLight * crestGlow * (1.0 - uNightFactor * 0.85);
+
+          // Fresnel reflection sampling actual 360 California sunset / night skybox
+          float cosTheta = max(dot(N, V), 0.0);
+          float fresnel = 0.025 + 0.975 * pow(1.0 - cosTheta, 5.0);
+          vec3 reflDir = reflect(-V, N);
+          reflDir.y = max(0.004, reflDir.y);
+          vec3 skyRefl = samplePacificaSky(uSkyTex, reflDir, uNightFactor, uMoonDir, 0.0);
+
+          vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.88, 0.0, 0.92));
+
+          // Sun / Moon specular sparkle path across wave facets
+          vec3 H = normalize(uSunDir + V);
+          float ndh = max(dot(N, H), 0.0);
+          float sunCore = pow(ndh, 360.0) * 4.4;
+          float sunSheen = pow(ndh, 44.0) * 0.38;
+          col += uSunColor * (sunCore + sunSheen) * mix(1.0, 0.42, uNightFactor);
+
+          // Animated rolling shore-break foam + delicate organic lacy swash bubbles (never a solid white bar)
+          float organicWarp = 1.85 * oceanFbm(vWorldPos.xz * 0.15);
+          float wavePhase = shoreDist * 0.52 + uTime * 1.42 + organicWarp;
+          float roller = pow(max(0.0, sin(wavePhase)), 6.0) * smoothstep(26.0, 1.5, shoreDist);
+          float laceFine = oceanFbm(vec2(vWorldPos.x * 0.95 + uTime * 0.16, vWorldPos.z * 1.35 + uTime * 0.58));
+          float laceCoarse = oceanFbm(vec2(vWorldPos.x * 0.32 - uTime * 0.08, vWorldPos.z * 0.45 + uTime * 0.32));
+          float surfFoam = smoothstep(0.32, 0.74, roller * (0.42 + 0.98 * laceFine) + 0.16 * laceCoarse * roller);
+
+          // Lacy bubbly swash wash right along the shoreline, feathered cleanly at wet-sand contact edge
+          float swashOsc = 0.5 + 0.5 * sin(uTime * 1.42 + vWorldPos.x * 0.08 + laceCoarse * 2.2);
+          float swashEnvelope = smoothstep(2.2 + 0.9 * swashOsc, 0.25, shoreDist)
+                              * smoothstep(0.02, 0.38, shoreDist);
+          float swashFoam = smoothstep(0.42, 0.78, swashEnvelope * (0.34 + 0.96 * laceFine));
+
+          float whitecaps = smoothstep(0.18, 0.34, vWaveCrest)
+                          * smoothstep(0.48, 0.74, laceFine)
+                          * (1.0 - smoothstep(85.0, 230.0, dist));
+
+          float foamMask = clamp(max(surfFoam, swashFoam) + whitecaps * 0.60, 0.0, 0.92);
+          vec3 foamDayCol = mix(vec3(0.84, 0.80, 0.76), vec3(0.98, 0.92, 0.85), 0.5 + 0.5 * max(dot(N, uSunDir), 0.0));
+          vec3 foamNightCol = vec3(0.20, 0.28, 0.40);
+          vec3 foamCol = mix(foamDayCol, foamNightCol, uNightFactor);
+          col = mix(col, foamCol, foamMask * 0.78);
+
+          // Seamless far-horizon atmospheric mist matching the 360 skybox horizon pixel
+          float horizonMist = smoothstep(200.0, 425.0, dist);
+          vec3 horSampleDir = normalize(vec3(vWorldPos.x, 0.004, vWorldPos.z));
+          vec3 horizonSkyCol = mix(
+            samplePacificaSky(uSkyTex, horSampleDir, uNightFactor, uMoonDir, 0.0),
+            uSkyHorizonColor,
+            0.35
+          );
+          col = mix(col, horizonSkyCol, horizonMist);
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+  }
+
+  private applyPacificaPalmWind(mat: THREE.Material): void {
+    const std = mat as THREE.MeshStandardMaterial;
+    std.customProgramCacheKey = () => 'pacifica_palm_wind_v1';
+    std.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = this.pacificaTimeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uWindTime;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           {
+             // glTF TEXCOORD_0.y is 1.0 at trunk petiole -> 0.0 at outer frond tip
+             float tipWeight = clamp(1.0 - uv.y, 0.0, 1.0);
+             float bend = tipWeight * tipWeight;
+             vec3 worldApprox = (modelMatrix * vec4(transformed, 1.0)).xyz;
+             float treePhase = dot(worldApprox.xz, vec2(0.37, 0.53));
+             float gust = sin(uWindTime * 1.45 + treePhase) * 0.65
+                        + sin(uWindTime * 2.85 + treePhase * 1.9 + worldApprox.y * 0.4) * 0.35;
+             float flutter = sin(uWindTime * 4.6 + worldApprox.x * 1.3 + worldApprox.z * 1.1) * 0.25;
+             transformed.x += bend * (0.24 * gust + 0.05 * flutter);
+             transformed.z += bend * (-0.28 * gust - 0.06);
+             transformed.y += bend * (-0.11 * abs(gust) + 0.04 * flutter);
+           }`
+        );
+    };
+    std.needsUpdate = true;
+  }
+
   private disposeMaterialTextures(mat: THREE.Material): void {
     const std = mat as THREE.MeshStandardMaterial;
     std.map?.dispose();
@@ -278,6 +710,7 @@ export class ImGefildeScene {
   private clearActivePark(): void {
     this.activeParkMaterials = [];
     this.activeOuterGroundMat = null;
+    this.pacificaOceanMat = null;
 
     while (this.activeParkGroup.children.length > 0) {
       const child = this.activeParkGroup.children[0];
@@ -306,6 +739,7 @@ export class ImGefildeScene {
 
     const parkMaterials: THREE.MeshStandardMaterial[] = [];
     let loadedParkScene: THREE.Object3D;
+    let pendingPacificaOceanMat: THREE.ShaderMaterial | null = null;
 
     if (parkId === 'aschheim') {
       // pumptrack_aschheim.glb belongs strictly to 'aschheim' and is guarded by parkLoadToken
@@ -323,19 +757,60 @@ export class ImGefildeScene {
       });
       loadedParkScene = aschheimGltf.scene;
     } else if (parkId === 'pacifica_bowl') {
-      // Load Pacifica Beach Bowl (`models/pacifica_bowl_game.glb`) preserving all embedded PBR materials
-      const pacificaGltf = await loader.loadAsync(
-        resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')
-      );
+      // Load Pacifica Beach Bowl + dedicated 360 California Coastal & LA Skybox
+      const skyPromise = this.pacificaSkyTex
+        ? Promise.resolve(this.pacificaSkyTex)
+        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpg?v=1'));
+
+      const [pacificaGltf, loadedSkyTex] = await Promise.all([
+        loader.loadAsync(resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')),
+        skyPromise,
+      ]);
       if (token !== this.parkLoadToken) {
         this.disposeObjectTree(pacificaGltf.scene);
+        if (!this.pacificaSkyTex) {
+          loadedSkyTex.dispose();
+        }
         return false;
       }
+
+      this.ensurePacificaSkyAssets(loadedSkyTex);
+
       pacificaGltf.scene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
+          if (mesh.name === 'Pacifica_Ocean_Water') {
+            if (Array.isArray(mesh.material)) {
+              for (const m of mesh.material) {
+                this.disposeMaterialTextures(m);
+                m.dispose();
+              }
+            } else if (mesh.material) {
+              this.disposeMaterialTextures(mesh.material);
+              mesh.material.dispose();
+            }
+            const oceanMat = this.createPacificaOceanMaterial();
+            mesh.material = oceanMat;
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            mesh.geometry.computeBoundingBox();
+            mesh.geometry.boundingBox?.expandByScalar(1.2);
+            pendingPacificaOceanMat = oceanMat;
+            return;
+          }
+
           mesh.castShadow = false;
           mesh.receiveShadow = true;
+
+          if (mesh.name === 'Pacifica_Palm_Fronds') {
+            if (Array.isArray(mesh.material)) {
+              for (const m of mesh.material) {
+                this.applyPacificaPalmWind(m);
+              }
+            } else if (mesh.material) {
+              this.applyPacificaPalmWind(mesh.material);
+            }
+          }
         }
       });
       loadedParkScene = pacificaGltf.scene;
@@ -427,6 +902,7 @@ export class ImGefildeScene {
     this.clearActivePark();
     this.currentParkId = parkId;
     this.activeParkMaterials = parkMaterials;
+    this.pacificaOceanMat = pendingPacificaOceanMat;
     this.activeParkGroup.add(loadedParkScene);
 
     const isGolden = parkId === 'airport_skatepark' || parkId === 'pacifica_bowl';
@@ -454,6 +930,11 @@ export class ImGefildeScene {
 
   public update(timeSec: number): void {
     this.skyUniforms.uTime.value = timeSec;
+    this.pacificaTimeUniform.value = timeSec;
+    this.pacificaSkyUniforms.uTime.value = timeSec;
+    if (this.pacificaOceanMat) {
+      this.pacificaOceanMat.uniforms.uTime.value = timeSec;
+    }
   }
 
   public updateLensFlare(
@@ -531,11 +1012,21 @@ export class ImGefildeScene {
         spot.visible = false;
       });
     }
+
+    if (!isGolden && this.currentParkId === 'pacifica_bowl') {
+      // Keep distant moonlight key gentle on the wide 1.3km beach expanse while floodlights illuminate the bowl
+      this.sunLight.intensity *= 0.42;
+      this.hemiLight.intensity *= 0.70;
+    }
   }
 
   public setAtmosphereMode(mode: AtmosphereMode = 'night'): void {
     this.mode = mode;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const isPacifica = this.currentParkId === 'pacifica_bowl';
+
+    this.skyDome.visible = !isPacifica;
+    this.pacificaSkyDome.visible = isPacifica;
 
     if (mode === 'golden_hour') {
       // Warm, well-readable Golden Hour exposure tailored per park while preserving contrast
@@ -546,9 +1037,15 @@ export class ImGefildeScene {
             ? 1.12
             : 1.14;
       this.skyUniforms.uMode.value = 0.0;
-      this.scene.environment = this.goldenEnvMap;
+      this.pacificaSkyUniforms.uNightFactor.value = 0.0;
+      this.scene.environment =
+        isPacifica && this.pacificaGoldenEnvRT
+          ? this.pacificaGoldenEnvRT.texture
+          : this.goldenEnvMap;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
-      this.scene.fog = new THREE.FogExp2(0xb87648, 0.0022);
+      this.scene.fog = isPacifica
+        ? new THREE.FogExp2(0xd28c62, 0.0034)
+        : new THREE.FogExp2(0xb87648, 0.0022);
       // Deep cool dusk sky/ground shadow fill for rich bowl transition contrast
       this.hemiLight.color.setHex(0x3a4d78);
       this.hemiLight.groundColor.setHex(0x1d2236);
@@ -557,6 +1054,15 @@ export class ImGefildeScene {
       this.sunLight.position.set(-11.5, 9.2, 30.5);
       this.fillLight.color.setHex(0x2a3552);
       this.fillLight.position.set(12, 8, -22);
+      if (this.pacificaOceanMat) {
+        const u = this.pacificaOceanMat.uniforms;
+        u.uNightFactor.value = 0.0;
+        u.uSunDir.value.copy(ImGefildeScene.GOLDEN_SKY_SUN_DIR);
+        u.uSunColor.value.setHex(0xffb874);
+        u.uSkyHorizonColor.value.setHex(0xd28c62);
+        u.uShallowColor.value.setHex(0x168d89);
+        u.uDeepColor.value.setHex(0x0a3952);
+      }
       this.nightCityBackdrop.visible = false;
       this.sunLensFlare.setEnabled(true);
       this.applyParkMaterialMood(true);
@@ -565,18 +1071,33 @@ export class ImGefildeScene {
     }
 
     // Night mode: cinematic warm-floodlight vs cool-moonlight contrast with clean ACESFilmic depth
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = isPacifica ? 0.94 : 0.98;
     this.skyUniforms.uMode.value = 1.0;
-    this.scene.environment = this.nightEnvMap;
-    this.scene.fog = new THREE.FogExp2(0x0b1428, 0.0026);
+    this.pacificaSkyUniforms.uNightFactor.value = 1.0;
+    this.scene.environment =
+      isPacifica && this.pacificaNightEnvRT
+        ? this.pacificaNightEnvRT.texture
+        : this.nightEnvMap;
+    this.scene.fog = isPacifica
+      ? new THREE.FogExp2(0x081122, 0.0046)
+      : new THREE.FogExp2(0x0b1428, 0.0026);
     this.hemiLight.color.setHex(0x223b6c);
     this.hemiLight.groundColor.setHex(0x0e1424);
-    // Crisp warm-white / subtle sodium-gold overhead floodlight shadow key
-    this.sunLight.color.setHex(0xffe2bd);
+    // Crisp warm-white floodlight shadow key (softer cool moonlight key on huge Pacifica beach expanse)
+    this.sunLight.color.setHex(isPacifica ? 0x8bb6f2 : 0xffe2bd);
     this.sunLight.position.set(14, 22, -10);
     // Cool electric-blue moonlight rim from opposite azimuth
     this.fillLight.color.setHex(0x4ea8ff);
     this.fillLight.position.set(-20, 15, 16);
+    if (this.pacificaOceanMat) {
+      const u = this.pacificaOceanMat.uniforms;
+      u.uNightFactor.value = 1.0;
+      u.uSunDir.value.copy(ImGefildeScene.PACIFICA_MOON_DIR);
+      u.uSunColor.value.setHex(0x8ab8f0);
+      u.uSkyHorizonColor.value.setHex(0x081122);
+      u.uShallowColor.value.setHex(0x072638);
+      u.uDeepColor.value.setHex(0x030e1c);
+    }
     this.nightCityBackdrop.visible = false;
     this.sunLensFlare.setEnabled(false);
     this.applyParkMaterialMood(false);
@@ -585,6 +1106,13 @@ export class ImGefildeScene {
 
   public dispose(): void {
     this.clearActivePark();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
+    this.pacificaSkyDome.geometry.dispose();
+    (this.pacificaSkyDome.material as THREE.Material).dispose();
+    this.pacificaSkyTex?.dispose();
+    this.pacificaGoldenEnvRT?.dispose();
+    this.pacificaNightEnvRT?.dispose();
     this.nightEnvMap?.dispose();
     this.goldenEnvMap?.dispose();
     this.pmremGenerator.dispose();

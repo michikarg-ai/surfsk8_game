@@ -31,7 +31,7 @@ export class SurfCamera {
   private indyOrbitDuration = 0;
 
   constructor(domElement?: HTMLElement) {
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 250);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1800);
     this.camera.position.copy(this.currentPos);
 
     if (domElement) {
