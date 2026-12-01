@@ -838,7 +838,7 @@ export class ImGefildeScene {
       // Load Pacifica Beach Bowl + dedicated 360 California Coastal & LA Skybox
       const skyPromise = this.pacificaSkyTex
         ? Promise.resolve(this.pacificaSkyTex)
-        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpeg?v=1'));
+        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpeg?v=2'));
 
       const [pacificaGltf, loadedSkyTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')),
