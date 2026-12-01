@@ -107,6 +107,8 @@ export class ImGefildeScene {
     uMoonDir: { value: THREE.Vector3 };
   };
   private pacificaTimeUniform = { value: 0.0 };
+  private pacificaSunDirUniform = { value: ImGefildeScene.GOLDEN_SKY_SUN_DIR.clone() };
+  private pacificaNightFactorUniform = { value: 0.0 };
   private pacificaOceanMat: THREE.ShaderMaterial | null = null;
 
   private pmremGenerator: THREE.PMREMGenerator;
@@ -650,31 +652,63 @@ export class ImGefildeScene {
 
   private applyPacificaPalmWind(mat: THREE.Material): void {
     const std = mat as THREE.MeshStandardMaterial;
-    std.customProgramCacheKey = () => 'pacifica_palm_wind_v1';
+    std.customProgramCacheKey = () => 'pacifica_palm_wind_sss_v2';
     std.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = this.pacificaTimeUniform;
+      shader.uniforms.uSunDir = this.pacificaSunDirUniform;
+      shader.uniforms.uNightFactor = this.pacificaNightFactorUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-           uniform float uWindTime;`
+           uniform float uWindTime;
+           varying vec2 vPalmUv;`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
+           vPalmUv = uv;
            {
-             // glTF TEXCOORD_0.y is 1.0 at trunk petiole -> 0.0 at outer frond tip
-             float tipWeight = clamp(1.0 - uv.y, 0.0, 1.0);
+             // glTF TEXCOORD_0.y is 1.0 at trunk petiole -> 0.72 at hastula -> 0.0 at forward tip.
+             // Keep petiole firmly anchored at trunk while the 260-deg fan blade flexes radially in sea breeze.
+             float stemWeight = clamp(1.0 - uv.y, 0.0, 1.0);
+             float fanRad = length(vec2((uv.x - 0.5) * 1.45, max(0.0, 0.72 - uv.y) + max(0.0, uv.y - 0.72) * 1.4));
+             float bladeMask = clamp(step(0.055, abs(uv.x - 0.5)) + step(uv.y, 0.715), 0.0, 1.0);
+             float tipWeight = mix(stemWeight, clamp(0.28 + fanRad * 1.05, 0.28, 1.0), bladeMask);
              float bend = tipWeight * tipWeight;
              vec3 worldApprox = (modelMatrix * vec4(transformed, 1.0)).xyz;
              float treePhase = dot(worldApprox.xz, vec2(0.37, 0.53));
-             float gust = sin(uWindTime * 1.45 + treePhase) * 0.65
-                        + sin(uWindTime * 2.85 + treePhase * 1.9 + worldApprox.y * 0.4) * 0.35;
-             float flutter = sin(uWindTime * 4.6 + worldApprox.x * 1.3 + worldApprox.z * 1.1) * 0.25;
-             transformed.x += bend * (0.24 * gust + 0.05 * flutter);
-             transformed.z += bend * (-0.28 * gust - 0.06);
-             transformed.y += bend * (-0.11 * abs(gust) + 0.04 * flutter);
+             float gust = sin(uWindTime * 1.35 + treePhase) * 0.65
+                        + sin(uWindTime * 2.65 + treePhase * 1.9 + worldApprox.y * 0.4) * 0.35;
+             float flutter = sin(uWindTime * 4.4 + worldApprox.x * 1.3 + worldApprox.z * 1.1) * 0.25;
+             transformed.x += bend * (0.22 * gust + 0.045 * flutter);
+             transformed.z += bend * (-0.26 * gust - 0.055);
+             transformed.y += bend * (-0.09 * abs(gust) + 0.035 * flutter);
            }`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform vec3 uSunDir;
+           uniform float uNightFactor;
+           varying vec2 vPalmUv;`
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+             // Golden-Hour subsurface backlight translucency (warm chartreuse-amber glow when backlit by Pacific sun)
+             vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+             vec3 viewForward = normalize(-vViewPosition);
+             float backLit = pow(clamp(dot(viewForward, sunViewDir), 0.0, 1.0), 3.0);
+             float wrapSun = max(0.0, dot(normal, sunViewDir) * 0.5 + 0.5);
+             float transWrap = max(wrapSun, clamp(abs(dot(normal, sunViewDir)) * 0.55 + 0.45, 0.0, 1.0));
+             float sssTerm = (backLit * 1.45 + 0.14 * max(0.0, dot(viewForward, sunViewDir))) * transWrap;
+             float bladeSssMask = 1.0 - smoothstep(0.70, 0.76, vPalmUv.y) * (1.0 - smoothstep(0.035, 0.08, abs(vPalmUv.x - 0.5)));
+             outgoingLight += vec3(0.42, 0.36, 0.10) * diffuseColor.rgb * sssTerm * bladeSssMask * (1.0 - uNightFactor);
+           }
+           #include <opaque_fragment>`
         );
     };
     std.needsUpdate = true;
@@ -760,7 +794,7 @@ export class ImGefildeScene {
       // Load Pacifica Beach Bowl + dedicated 360 California Coastal & LA Skybox
       const skyPromise = this.pacificaSkyTex
         ? Promise.resolve(this.pacificaSkyTex)
-        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpg?v=1'));
+        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpeg?v=1'));
 
       const [pacificaGltf, loadedSkyTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')),
@@ -1038,6 +1072,8 @@ export class ImGefildeScene {
             : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
+      this.pacificaNightFactorUniform.value = 0.0;
+      this.pacificaSunDirUniform.value.copy(ImGefildeScene.GOLDEN_SKY_SUN_DIR);
       this.scene.environment =
         isPacifica && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
@@ -1074,6 +1110,7 @@ export class ImGefildeScene {
     this.renderer.toneMappingExposure = isPacifica ? 0.94 : 0.98;
     this.skyUniforms.uMode.value = 1.0;
     this.pacificaSkyUniforms.uNightFactor.value = 1.0;
+    this.pacificaNightFactorUniform.value = 1.0;
     this.scene.environment =
       isPacifica && this.pacificaNightEnvRT
         ? this.pacificaNightEnvRT.texture

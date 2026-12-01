@@ -779,127 +779,267 @@ def generate_ocean_textures():
 
 def generate_palm_textures():
     """
-    Generates authentic Southern California Washingtonia robusta fan-palm textures:
-      1. Bark Albedo + Normal (512x512): Horizontally ringed fibrous grey-brown trunk
-      2. Thatch Skirt RGBA (512x512): Golden-tan shaggy dried dead palm fronds
-      3. Palmate Fan-Frond RGBA (512x512) + Normal (512x512):
-         Slender thorny petiole radiating into 30 pleated V-folded pointed fan leaflets!
+    Generates photorealistic Southern California Washingtonia robusta fan-palm PBR textures:
+      1. Bark Albedo + Normal (512x1024) + Roughness (256x512):
+         Sun-bleached silvery-tan / weathered driftwood-grey trunk with horizontal growth-ring scars
+         on lower/mid trunk and criss-crossed diamond leaf-base scars below the petticoat.
+      2. Thatch Skirt RGBA (512x512) + Normal (512x512):
+         Multi-layered shaggy dried dead-fan ribbons in weathered driftwood-grey & straw-brown.
+      3. Palmate Fan-Frond RGBA (1024x1024) + Normal (1024x1024) + Roughness (512x512):
+         Slender thorny petiole (v_gltf=1.0->0.72) -> triangular hastula -> 52 sharply V-pleated
+         costapalmate leaflets across a ~260 deg fan with split drooping tips, dried-tan tip
+         browning, fine longitudinal veins, and delicate hanging Washingtonia marginal threads.
     """
-    # --- 1. Ringed Palm Bark (512x512) ---
-    bs = 512
-    yy, xx = np.mgrid[0:bs, 0:bs].astype(np.float32)
-    bu = (xx + 0.5) / bs
-    bv = (yy + 0.5) / bs
+    # --- 1. Sun-Bleached Ringed & Diamond-Scarred Palm Bark (512x1024 + 256x512 Roughness) ---
+    bw, bh = 512, 1024
+    yy, xx = np.mgrid[0:bh, 0:bw].astype(np.float32)
+    bu = (xx + 0.5) / bw                       # [0, 1] wraps periodically around trunk
+    bv = 1.0 - (yy + 0.5) / bh                 # 0.0 at flared root base -> 1.0 under petticoat
 
-    n_vert = periodic_fbm(bs, bs, base_freq=24, octaves=3, seed=701)
-    n_macro = periodic_fbm(bs, bs, base_freq=6, octaves=3, seed=702)
-    ring_phase = bv * 28.0 + 0.45 * n_macro + 0.15 * np.sin(bu * math.tau * 3.0)
+    n_macro = periodic_fbm(bh, bw, base_freq=6, octaves=4, seed=702)
+    n_mid = periodic_fbm(bh, bw, base_freq=24, octaves=4, seed=701)
+    n_fine = periodic_fbm(bh, bw, base_freq=96, octaves=3, seed=705)
+
+    # Lower/mid horizontal growth rings (~48 weathered ring scars along trunk)
+    ring_phase = bv * 48.0 + 0.35 * n_macro + 0.14 * np.sin(bu * math.tau * 2.0) + 0.08 * n_mid
+    ring_frac = np.mod(ring_phase, 1.0)
     rings = np.sin(ring_phase * math.tau)
-    ring_scar = np.exp(-((np.mod(ring_phase, 1.0) - 0.5) / 0.14) ** 2)
-    fibers = np.sin(bu * math.tau * 42.0 + 2.5 * n_vert)
+    ring_scar = np.exp(-((ring_frac - 0.5) / 0.13) ** 2)
+    ring_lip = np.exp(-((ring_frac - 0.36) / 0.10) ** 2)
 
-    h_bark = 0.45 * rings + 0.35 * ring_scar + 0.25 * fibers + 0.20 * n_vert
-    bark_r = 0.38 + 0.06 * n_macro + 0.04 * rings - 0.09 * ring_scar + 0.03 * fibers
-    bark_g = 0.33 + 0.05 * n_macro + 0.035 * rings - 0.08 * ring_scar + 0.025 * fibers
-    bark_b = 0.27 + 0.04 * n_macro + 0.03 * rings - 0.07 * ring_scar + 0.02 * fibers
+    # Vertical fibrous bark cracks (stronger near flared root base bv < 0.18)
+    root_mask = 1.0 - smoothstep5((bv - 0.03) / 0.14)
+    fibers = np.sin(bu * math.tau * 44.0 + 2.8 * n_mid + 0.8 * n_fine)
+    root_fissures = np.clip(-np.sin(bu * math.tau * 28.0 + 3.2 * n_macro), 0.0, 1.0) * root_mask
+
+    # Upper trunk criss-crossed diamond leaf-base scars (bv in 0.74..1.00 right below petticoat)
+    diamond_mask = smoothstep5((bv - 0.74) / 0.08)
+    d1 = np.abs(np.mod(bu * 9.0 + bv * 36.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    d2 = np.abs(np.mod(bu * 9.0 - bv * 36.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    diamond_ridge = np.exp(-((np.minimum(d1, d2)) / 0.22) ** 2)
+    diamond_pocket = np.clip(np.minimum(d1, d2) - 0.35, 0.0, 0.65)
+
+    h_bark = (
+        (0.32 * rings + 0.28 * ring_lip - 0.52 * ring_scar + 0.22 * fibers + 0.18 * n_mid) * (1.0 - 0.65 * diamond_mask)
+        + (0.65 * diamond_ridge - 0.45 * diamond_pocket + 0.16 * n_fine) * diamond_mask
+        - 0.65 * root_fissures
+        + 0.10 * n_fine
+    )
+
+    # Authentic California sun-bleached silvery-tan / weathered driftwood-grey bark (NOT black-brown)
+    sun_bleach = 0.05 * np.sin(bu * math.tau + 0.4) + 0.04 * n_macro
+    sand_dust = np.exp(-(bv / 0.055) ** 2)
+    crevice = np.clip(0.55 * ring_scar * (1.0 - 0.6 * diamond_mask) + 0.50 * diamond_pocket * diamond_mask + 0.55 * root_fissures, 0.0, 1.0)
+
+    bark_r = 0.68 + sun_bleach + 0.04 * ring_lip + 0.03 * fibers + 0.04 * diamond_ridge * diamond_mask - 0.17 * crevice + 0.09 * sand_dust
+    bark_g = 0.64 + sun_bleach + 0.038 * ring_lip + 0.025 * fibers + 0.03 * diamond_ridge * diamond_mask - 0.16 * crevice + 0.05 * sand_dust
+    bark_b = 0.58 + sun_bleach * 0.9 + 0.032 * ring_lip + 0.02 * fibers + 0.02 * diamond_ridge * diamond_mask - 0.15 * crevice - 0.01 * sand_dust
+
     bark_albedo = np.clip(np.stack([bark_r, bark_g, bark_b], axis=-1), 0.0, 1.0).astype(np.float32)
-    bark_normal = height_to_normal(h_bark, strength=2.6, periodic=True)
+    bark_normal = height_to_normal(h_bark, strength=2.8, periodic=True)
+    bark_rough_val = np.clip(0.79 + 0.15 * crevice + 0.05 * n_mid - 0.04 * ring_lip, 0.72, 0.96)
+    bark_rough_small = bark_rough_val[::2, ::2]
+    bark_rough = np.repeat(bark_rough_small[:, :, None], 3, axis=-1).astype(np.float32)
 
-    # --- 2. Dried-Frond Petticoat Thatch Skirt (512x512 RGBA) ---
+    # --- 2. Multi-Layered Shaggy Dried-Frond Petticoat Thatch (512x512 RGBA + Normal) ---
     ts = 512
     tyy, txx = np.mgrid[0:ts, 0:ts].astype(np.float32)
     tu = (txx + 0.5) / ts
-    tv = (tyy + 0.5) / ts  # tv=0 top (collar), tv=1 bottom (ragged frayed hanging tips)
+    tv = (tyy + 0.5) / ts  # tv=0 top (collar), tv=1 bottom (jagged frayed hanging tips)
 
     thatch_noise = periodic_fbm(ts, ts, base_freq=16, octaves=4, seed=703)
-    # 18 drooping overlapping dried frond strips hanging downward
-    strip_phase = tu * 18.0 + 0.18 * np.sin(tv * 6.0) + 0.22 * thatch_noise
+    thatch_fine = periodic_fbm(ts, ts, base_freq=64, octaves=3, seed=706)
+
+    # Primary overlapping dead-fan ribbons (24) + shredded inner leaflet filaments (48)
+    strip_phase = tu * 24.0 + 0.16 * np.sin(tv * 7.5 + tu * math.tau) + 0.24 * thatch_noise
     strip_id = np.floor(strip_phase)
-    strip_f = np.abs(strip_phase - strip_id - 0.5) * 2.0  # 0 at center rib, 1 at edge
-    strip_len = 0.70 + 0.28 * np.sin(strip_id * 19.31 + 0.5)
-    taper = np.clip(1.0 - smoothstep5((tv - 0.35) / max(0.05, 0.55)) * 0.72, 0.12, 1.0)
-    alpha_th = ((strip_f < taper) & (tv < strip_len)).astype(np.float32)
-    # Solid fibrous collar near top (tv < 0.28)
-    alpha_th = np.maximum(alpha_th, 1.0 - smoothstep5((tv - 0.22) / 0.10))
+    strip_f = np.abs(strip_phase - strip_id - 0.5) * 2.0
+    strip_hash = np.sin(strip_id * 19.31 + 0.5) * 0.5 + 0.5
+    strip_len = 0.62 + 0.35 * strip_hash
+    taper = np.clip(1.0 - smoothstep5((tv - 0.28) / 0.60) * 0.78, 0.08, 1.0)
+    in_coarse = (strip_f < taper) & (tv < strip_len)
 
-    th_r = 0.52 + 0.08 * thatch_noise - 0.12 * strip_f + 0.06 * tv
-    th_g = 0.40 + 0.07 * thatch_noise - 0.10 * strip_f + 0.04 * tv
-    th_b = 0.23 + 0.05 * thatch_noise - 0.07 * strip_f + 0.02 * tv
-    th_rgba = np.stack([np.clip(th_r, 0, 1), np.clip(th_g, 0, 1), np.clip(th_b, 0, 1), alpha_th], axis=-1).astype(np.float32)
-    th_rgba = dilate_alpha_rgb(th_rgba, iterations=8)
+    # Fine shredded fibrous leaflets hanging below coarse ribbons
+    fine_phase = tu * 56.0 + 0.22 * thatch_noise + 0.08 * thatch_fine
+    fine_id = np.floor(fine_phase)
+    fine_f = np.abs(fine_phase - fine_id - 0.5) * 2.0
+    fine_hash = np.sin(fine_id * 37.17 + 1.3) * 0.5 + 0.5
+    fine_len = 0.68 + 0.30 * fine_hash
+    in_fine = (fine_f < (0.62 * (1.0 - 0.55 * tv))) & (tv < fine_len)
 
-    # --- 3. Botanical Palmate Fan-Palm Leaf (512x512 RGBA + Normal) ---
-    fs = 512
+    # Solid fibrous collar near top (tv < 0.24)
+    in_collar = tv < (0.20 + 0.06 * thatch_noise)
+    alpha_th = np.where(in_collar | in_coarse | in_fine, 1.0, 0.0).astype(np.float32)
+
+    # Weathered driftwood-grey outer bleached thatch over warm sun-bleached straw fibers
+    pleat_rib = 0.5 + 0.5 * np.cos(strip_f * math.pi * 4.0)
+    weathered = smoothstep5((tv - 0.32) / 0.56) * (0.45 + 0.55 * strip_hash)
+    th_lum = 0.62 + 0.08 * thatch_noise + 0.04 * thatch_fine - 0.14 * strip_f + 0.06 * pleat_rib
+    th_r = th_lum * (1.07 - 0.09 * weathered) + 0.06 * (1.0 - tv)
+    th_g = th_lum * (0.89 - 0.01 * weathered) + 0.03 * (1.0 - tv)
+    th_b = th_lum * (0.60 + 0.18 * weathered)
+
+    th_rgb = np.stack([np.clip(th_r, 0, 1), np.clip(th_g, 0, 1), np.clip(th_b, 0, 1)], axis=-1)
+    th_rgb = np.where(alpha_th[:, :, None] > 0.5, th_rgb, 0.0)
+    th_rgba = np.concatenate([th_rgb, alpha_th[:, :, None]], axis=-1).astype(np.float32)
+    th_rgba = dilate_alpha_rgb(th_rgba, iterations=6)
+
+    h_thatch = (0.55 * (1.0 - strip_f) + 0.25 * pleat_rib + 0.20 * thatch_fine) * alpha_th
+    th_normal = height_to_normal(h_thatch, strength=2.6, periodic=True)
+
+    # --- 3. 1024x1024 Photorealistic Palmate Fan-Frond Suite (RGBA + Normal + 512 Roughness) ---
+    fs = 1024
     fyy, fxx = np.mgrid[0:fs, 0:fs].astype(np.float32)
-    # Map so row fs-1 (bottom of numpy array -> uv.y = 0) is petiole base, row 0 (top -> uv.y = 1) is fan tip
-    fx = ((fxx + 0.5) / fs - 0.5) * 2.0        # [-1, +1] left-to-right
-    fy = 1.0 - (fyy + 0.5) / fs                # [0, 1] bottom-to-top (matches Blender uv.y!)
+    # Isotropic pixel-aspect coordinates:
+    # row fs-1 (bottom -> Blender uv.y=0 -> glTF v=1.0) is petiole base; row 0 (top -> glTF v=0.0) is tip
+    px = (fxx + 0.5) / fs - 0.5                 # [-0.5, +0.5]
+    py = 1.0 - (fyy + 0.5) / fs                 # [0.0, 1.0]
 
-    hastula_y = 0.27
-    dx = fx
-    dy = fy - hastula_y
+    hastula_y = 0.28                            # glTF v = 0.72 at fan base
+    dx = px
+    dy = py - hastula_y
     r = np.hypot(dx, dy)
-    theta = np.arctan2(dx, dy)  # 0 straight ahead, +-pi/2 sides
+    theta = np.arctan2(dx, dy)                  # 0 straight ahead, +-130 deg side/rear lobes
 
-    # Petiole stalk from fy=0 to hastula_y with tiny curved edge thorns
-    pet_half_w = 0.026 * (1.0 - 0.42 * np.clip(fy / hastula_y, 0.0, 1.0))
-    thorn = 0.016 * np.clip(np.sin(fy * 95.0) ** 8, 0.0, 1.0) * (fy > 0.03) * (fy < hastula_y - 0.02)
-    in_petiole = (fy <= hastula_y + 0.02) & (np.abs(dx) <= (pet_half_w + thorn))
+    # Thorny olive-brown petiole stalk (py=0 -> 0.28) widening into a triangular hastula collar
+    pet_t = np.clip(py / hastula_y, 0.0, 1.0)
+    pet_half_w = 0.028 * (1.0 - 0.36 * pet_t)
+    # Hooked marginal saw-tooth thorns along both sides of petiole
+    thorn_wave = np.clip(np.sin((py - 0.025) * 145.0 - np.abs(dx) * 40.0), 0.0, 1.0) ** 10
+    thorn = 0.014 * thorn_wave * (py > 0.03) * (py < hastula_y - 0.025)
+    in_petiole = (py <= hastula_y + 0.015) & (np.abs(dx) <= (pet_half_w + thorn))
+    in_thorn = (py <= hastula_y - 0.02) & (np.abs(dx) > pet_half_w) & (np.abs(dx) <= (pet_half_w + thorn))
 
-    # 32 radiating pleated fan-blade leaflets spanning [-124 deg, +124 deg]
-    max_ang = math.radians(124.0)
-    n_rays = 32.0
-    ang_norm = (theta + max_ang) / (2.0 * max_ang)
+    # Triangular hastula collar where the fan radiates (py = 0.25..0.34)
+    hast_t = np.clip((py - (hastula_y - 0.03)) / 0.095, 0.0, 1.0)
+    hast_half_w = np.where(hast_t < 0.55, 0.018 + 0.042 * (hast_t / 0.55), 0.060 * (1.0 - (hast_t - 0.55) / 0.45))
+    in_hastula = (py >= hastula_y - 0.03) & (py <= hastula_y + 0.065) & (np.abs(dx) <= hast_half_w)
+
+    # 52 Sharply V-pleated costapalmate fan segments radiating across ~260 deg (+-130 deg)
+    max_ang = math.radians(130.0)
+    n_rays = 52.0
+    # Slight natural ray curvature toward outer split tips
+    theta_curved = theta + 0.016 * np.sin(theta * 2.2) * np.clip(r / 0.55, 0.0, 1.0) ** 1.6
+    ang_norm = (theta_curved + max_ang) / (2.0 * max_ang)
     ray_pos = ang_norm * n_rays
     ray_idx = np.floor(ray_pos)
-    ray_frac = np.abs(ray_pos - ray_idx - 0.5) * 2.0  # 0 at leaflet midrib, 1 at split boundary
+    ray_frac = np.abs(ray_pos - ray_idx - 0.5) * 2.0  # 0 at ridge midrib, 1 at valley split
 
-    # Natural envelope radius: longer forward, shorter side lobes, deterministic jitter per leaflet
     ray_hash = np.sin(ray_idx * 41.23 + 1.7) * 0.5 + 0.5
-    r_env = (0.72 - 0.22 * (np.abs(theta) / max_ang) ** 1.45) * (0.90 + 0.10 * ray_hash)
-    r_norm = r / np.maximum(0.05, r_env)
+    ray_hash2 = np.cos(ray_idx * 73.19 + 0.4) * 0.5 + 0.5
 
-    # Fused palm fan center (r_norm < 0.48) -> splits into crisp pointed blades (r_norm 0.48..1.0)
-    split_t = np.clip((r_norm - 0.48) / 0.52, 0.0, 1.0)
-    leaflet_half_w = 1.0 - (split_t ** 1.30) * 0.95
+    # Circular fan envelope calibrated cleanly to 1024x1024 isotropic frame:
+    # forward (0 deg) = 0.67 (py=0.95), sides (+-90 deg) = 0.46 (px=+-0.46), rear (+-130 deg) = 0.32 (py=0.075)
+    ang_ratio = np.abs(theta) / max_ang
+    r_base_env = 0.67 - 0.22 * (ang_ratio ** 1.15) - 0.13 * (ang_ratio ** 2.4)
+    r_env = r_base_env * (0.87 + 0.13 * ray_hash + 0.03 * np.sin(ray_idx * 9.7))
+    r_norm = r / np.maximum(0.03, r_env)
+
+    # Fused palmate body (r_norm < 0.34) -> deeply split feathery pointed drooping segments (0.34..1.0)
+    # Keep minimum half-width ~0.12 up to r_norm=0.96 then clean tip taper so mipmaps never speck or dot!
+    split_t = np.clip((r_norm - 0.34) / 0.66, 0.0, 1.0)
+    tip_taper = np.clip((1.0 - r_norm) / 0.06, 0.0, 1.0)
+    leaflet_half_w = (1.0 - (split_t ** 0.84) * 0.88) * (0.25 + 0.75 * tip_taper)
+    # Keep rear lobes well clear of the petiole stalk
+    clear_of_pet = (dy > -0.02) | (np.abs(dx) > pet_half_w + 0.025)
     in_blade = (
         (np.abs(theta) <= max_ang)
-        & (r >= 0.01)
+        & (r >= 0.008)
         & (r_norm <= 1.0)
         & (ray_frac <= leaflet_half_w)
-        & (dy > -0.22 * np.abs(dx))
+        & clear_of_pet
     )
 
-    alpha_frond = np.where(in_petiole | in_blade, 1.0, 0.0).astype(np.float32)
+    # Continuous curly Washingtonia marginal threads (filifers) emerging cleanly from clefts without pixel dots
+    thread_ang_off = 0.045 * np.sin(r * 36.0 + ray_idx * 2.7)
+    thread_dist = np.abs((ray_frac - leaflet_half_w) - thread_ang_off * 0.45)
+    has_thread = (np.sin(ray_idx * 17.9 + 0.8) > 0.10)
+    in_thread = (
+        has_thread
+        & (np.abs(theta) <= max_ang * 0.90)
+        & (r_norm >= 0.34)
+        & (r_norm <= 0.56)
+        & (thread_dist < 0.095)
+        & (~in_blade)
+        & clear_of_pet
+    )
 
-    # 3D V-fold pleating + warm sunlit California olive-emerald to golden-tip foliage shading
-    n_leaf = periodic_fbm(fs, fs, base_freq=14, octaves=3, seed=704)
-    veins = 0.5 + 0.5 * np.cos(ray_frac * math.pi * 6.0)
-    pleat_v = 1.0 - ray_frac  # 1 at ridge midrib, 0 at valley crease
-    sun_tip = smoothstep5((r_norm - 0.62) / 0.38)
+    alpha_frond = np.where(in_petiole | in_hastula | in_blade | in_thread, 1.0, 0.0).astype(np.float32)
 
-    fr_r = (0.20 + 0.18 * pleat_v + 0.06 * n_leaf + 0.26 * sun_tip + 0.04 * ray_hash) * (1.0 - in_petiole * 0.4) + 0.38 * in_petiole
-    fr_g = (0.42 + 0.22 * pleat_v + 0.07 * n_leaf + 0.14 * sun_tip + 0.05 * ray_hash) * (1.0 - in_petiole * 0.3) + 0.34 * in_petiole
-    fr_b = (0.10 + 0.06 * pleat_v + 0.03 * n_leaf + 0.05 * sun_tip) * (1.0 - in_petiole * 0.4) + 0.16 * in_petiole
+    # Sharp V-pleat geometry, prominent midrib ridge, and fine longitudinal leaf veins
+    pleat_v = 1.0 - (ray_frac ** 0.88)             # 1.0 sharp peak at midrib -> 0.0 crease at valley
+    midrib = np.exp(-(ray_frac / 0.14) ** 2)
+    veins = 0.5 + 0.5 * np.cos(ray_frac * math.pi * 10.0)
+    n_leaf = periodic_fbm(fs, fs, base_freq=8, octaves=3, seed=704)
 
-    # Darken slightly at very frayed tips
-    frayed = smoothstep5((r_norm - 0.90) / 0.10) * in_blade
-    fr_r = fr_r * (1.0 - 0.25 * frayed) + 0.48 * frayed
-    fr_g = fr_g * (1.0 - 0.35 * frayed) + 0.40 * frayed
-    fr_b = fr_b * (1.0 - 0.35 * frayed) + 0.18 * frayed
+    # Calibrated sunlit California base palette (multiplied in 3D by COLOR_0 tier tint <= 1.0):
+    # Warm sunlit chartreuse-olive envelope so Tier 1-3 stay vibrant in coastal daylight & Tier 4 hits #9c8254 straw-tan!
+    core_dark = np.exp(-(r_norm / 0.25) ** 2) * 0.12
+    tip_brown = smoothstep5((r_norm - 0.78) / 0.22) * (0.45 + 0.55 * ray_hash2)
 
-    frond_rgba = np.stack([np.clip(fr_r, 0, 1), np.clip(fr_g, 0, 1), np.clip(fr_b, 0, 1), alpha_frond], axis=-1).astype(np.float32)
-    frond_rgba = dilate_alpha_rgb(frond_rgba, iterations=10)
+    # Healthy blade body (calibrated sunlit olive-chartreuse sRGB ~ [0.64, 0.63, 0.34])
+    b_r = 0.50 + 0.18 * pleat_v + 0.06 * midrib + 0.03 * n_leaf + 0.025 * ray_hash - core_dark * 0.8
+    b_g = 0.55 + 0.15 * pleat_v + 0.05 * midrib + 0.03 * n_leaf + 0.025 * ray_hash - core_dark * 0.5
+    b_b = 0.25 + 0.08 * pleat_v + 0.02 * midrib + 0.015 * n_leaf - core_dark * 0.4
 
-    h_frond = (0.85 * pleat_v + 0.12 * veins + 0.08 * n_leaf) * in_blade + 0.4 * in_petiole
-    frond_normal = height_to_normal(h_frond, strength=2.4, periodic=False)
+    # Subtle sun-bleached dried-tan tip browning on outermost split tips
+    b_r = b_r * (1.0 - 0.50 * tip_brown) + 0.70 * (0.50 * tip_brown)
+    b_g = b_g * (1.0 - 0.52 * tip_brown) + 0.57 * (0.52 * tip_brown)
+    b_b = b_b * (1.0 - 0.50 * tip_brown) + 0.32 * (0.50 * tip_brown)
+
+    # Petiole & hastula olive-brown woody stalk + darker curved thorns + bleached cream filifers
+    pet_profile = np.sqrt(np.clip(1.0 - (np.abs(dx) / np.maximum(1e-4, pet_half_w)) ** 2, 0.0, 1.0))
+    pet_fib = 0.03 * np.sin(dx * 520.0 + 4.0 * n_leaf)
+    p_r = 0.50 + 0.10 * pet_profile + pet_fib
+    p_g = 0.44 + 0.08 * pet_profile + pet_fib
+    p_b = 0.26 + 0.05 * pet_profile + pet_fib
+
+    is_stalk = in_petiole | in_hastula
+    fr_r = np.where(is_stalk, p_r, b_r)
+    fr_g = np.where(is_stalk, p_g, b_g)
+    fr_b = np.where(is_stalk, p_b, b_b)
+
+    # Thorn darkening & filifer cream-tan threads
+    fr_r = np.where(in_thorn, 0.38, fr_r)
+    fr_g = np.where(in_thorn, 0.25, fr_g)
+    fr_b = np.where(in_thorn, 0.14, fr_b)
+    fr_r = np.where(in_thread, 0.72, fr_r)
+    fr_g = np.where(in_thread, 0.63, fr_g)
+    fr_b = np.where(in_thread, 0.42, fr_b)
+
+    # Zero out transparent background BEFORE edge dilation so PNG compresses cleanly (~450-700KB)!
+    fr_rgb = np.stack([np.clip(fr_r, 0, 1), np.clip(fr_g, 0, 1), np.clip(fr_b, 0, 1)], axis=-1)
+    fr_rgb = np.where(alpha_frond[:, :, None] > 0.5, fr_rgb, 0.0)
+    frond_rgba = np.concatenate([fr_rgb, alpha_frond[:, :, None]], axis=-1).astype(np.float32)
+    frond_rgba = dilate_alpha_rgb(frond_rgba, iterations=8)
+
+    # High-contrast 1024x1024 normal map catching every single V-pleat ridge, valley & vein
+    h_frond = (
+        (0.84 * pleat_v + 0.18 * midrib + 0.09 * veins + 0.04 * n_leaf) * in_blade
+        + (0.55 * pet_profile + 0.10 * n_leaf) * is_stalk
+        + 0.25 * in_thread
+    )
+    frond_normal = height_to_normal(h_frond, strength=3.2, periodic=False)
+
+    # 512x512 Roughness Map (waxy sunlit cuticle 0.36..0.52 -> matte dried tips & petiole 0.74..0.84)
+    rough_full = (
+        (0.46 - 0.10 * pleat_v + 0.05 * (1.0 - pleat_v) + 0.32 * tip_brown) * in_blade
+        + 0.76 * is_stalk
+        + 0.82 * in_thread
+        + 0.52 * (1.0 - alpha_frond)
+    )
+    rough_512 = np.clip(rough_full[::2, ::2], 0.32, 0.90)
+    frond_rough = np.repeat(rough_512[:, :, None], 3, axis=-1).astype(np.float32)
 
     return (
         numpy_to_blender_image("Pacifica_PalmBark_Albedo", bark_albedo, non_color=False),
         numpy_to_blender_image("Pacifica_PalmBark_Normal", bark_normal, non_color=True),
+        numpy_to_blender_image("Pacifica_PalmBark_Roughness", bark_rough, non_color=True),
         numpy_to_blender_image("Pacifica_PalmThatch_RGBA", th_rgba, non_color=False),
+        numpy_to_blender_image("Pacifica_PalmThatch_Normal", th_normal, non_color=True),
         numpy_to_blender_image("Pacifica_PalmFrond_RGBA", frond_rgba, non_color=False),
         numpy_to_blender_image("Pacifica_PalmFrond_Normal", frond_normal, non_color=True),
+        numpy_to_blender_image("Pacifica_PalmFrond_Roughness", frond_rough, non_color=True),
     )
 
 
@@ -1626,14 +1766,22 @@ def build_ocean_strip(ocean_mat):
     return obj
 
 
+def _palm_fan_r_env(theta_rad):
+    """Shared radial fan envelope (in isotropic UV space) for 260-deg Washingtonia fronds."""
+    max_ang = math.radians(130.0)
+    ang_ratio = abs(theta_rad) / max_ang
+    return 0.67 - 0.22 * (ang_ratio ** 1.15) - 0.13 * (ang_ratio ** 2.4)
+
+
 def build_california_palms(bark_mat, thatch_mat, frond_mat):
     """
     Builds 20 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
     heights 11.8m to 18.2m, clustered naturally outside the [-34, 34] x [-24, 24] skatepark bounds:
-      1. `Pacifica_Palm_Trunks`: Slender curved tapering ringed-bark trunks
-      2. `Pacifica_Palm_Thatch`: Classic shaggy dried-frond petticoat skirts directly under crowns
-      3. `Pacifica_Palm_Fronds`: 28 curved 3D palmate fan fronds per palm with uv.y=0 at trunk -> 1 at tip
-         for Wave 2 GPU wind-sway animation!
+      1. `Pacifica_Palm_Trunks`: Elephant-foot root-flared tapering ringed/diamond-scarred trunks
+      2. `Pacifica_Palm_Thatch`: Tall shaggy multi-tiered dried-frond petticoat beards (1.55m-2.77m)
+      3. `Pacifica_Palm_Fronds`: 44 golden-angle phyllotactic 3D cupped, pleated & weeping palmate
+         fronds per palm in 4 botanical tiers with linear->sRGB COLOR_0 tier tinting and
+         glTF TEXCOORD_0.y (1.0 at trunk petiole -> 0.72 at hastula -> 0.0 at tip).
     """
     # (tx, tz, height, lean_x, lean_z, s_curve_x, yaw_rad)
     palm_specs = [
@@ -1674,12 +1822,31 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
 
     bm_fronds = bmesh.new()
     uv_fronds = bm_fronds.loops.layers.uv.new("UVMap")
+    col_fronds = bm_fronds.loops.layers.color.new("Color")
+
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))  # ~137.508 deg phyllotaxis
+    up_world = Vector((0.0, 0.0, 1.0))
+    max_fan_ang = math.radians(130.0)
+    ang_cols = [ -max_fan_ang + (2.0 * max_fan_ang) * (c / 8.0) for c in range(9) ]
+    r_rings = [0.04, 0.28, 0.54, 0.78, 1.00]
+    r_envs_uv = [_palm_fan_r_env(a) * 1.04 for a in ang_cols]
+    r_envs_phys_scale = [_palm_fan_r_env(a) / 0.67 for a in ang_cols]
+
+    def to_bmesh_col(lin_rgb):
+        return (
+            float(linear_to_srgb(lin_rgb[0])),
+            float(linear_to_srgb(lin_rgb[1])),
+            float(linear_to_srgb(lin_rgb[2])),
+            1.0,
+        )
 
     for idx, (tx, tz, height, lean_x, lean_z, s_cx, yaw) in enumerate(palm_specs):
-        base_y = float(evaluate_surface_height(tx, tz)) - 0.22
-        segs = 14
-        rings = 10
+        base_y = float(evaluate_surface_height(tx, tz)) - 0.28
+        segs = 20
+        rings = 12
         ring_verts = []
+        t_samples = [(s / segs) ** 1.35 for s in range(segs + 1)]
+        flare_scale = 0.96 + 0.14 * (0.5 + 0.5 * math.sin(idx * 4.3 + 0.7))
 
         def trunk_pt(t_val):
             cx = tx + lean_x * (t_val ** 1.65) + s_cx * math.sin(t_val * math.pi)
@@ -1687,12 +1854,13 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
             cy = base_y + height * t_val
             return Vector((cx, -cz, cy))
 
-        for s in range(segs + 1):
-            t = s / segs
+        for s, t in enumerate(t_samples):
             p = trunk_pt(t)
-            # Slender Washingtonia trunk with slight root flare at base & ring swell
-            flare = 0.065 * math.exp(-t / 0.09)
-            rad = (0.185 * (1.0 - 0.42 * t) + flare) * (1.0 + 0.03 * math.sin(s * 2.2))
+            h_m = t * height
+            # Classic Washingtonia elephant-foot root flare (0.42-0.50m at sand -> 0.24m by 1.8m -> 0.17m at crown)
+            flare = 0.285 * flare_scale * math.exp(-h_m / 0.66)
+            slender = 0.245 * (1.0 - 0.306 * t)
+            rad = (slender + flare) * (1.0 + 0.022 * math.sin(h_m * 8.5 + idx))
             ring = []
             for k in range(rings):
                 ang = (k / rings) * math.tau + yaw
@@ -1700,8 +1868,8 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
             ring_verts.append(ring)
 
         for s in range(segs):
-            v0 = (s / segs) * (height / 2.2)
-            v1 = ((s + 1) / segs) * (height / 2.2)
+            v0 = t_samples[s]
+            v1 = t_samples[s + 1]
             for k in range(rings):
                 k2 = (k + 1) % rings
                 u0 = k / rings
@@ -1714,90 +1882,194 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
                 f.loops[3][uv_trunk].uv = (u0, v1)
 
         crown_pos = trunk_pt(1.0)
-        # Tangent direction at crown top so skirt & crown tilt naturally with trunk lean
-        crown_tan = (trunk_pt(1.0) - trunk_pt(0.85)).normalized()
+        crown_tan = (trunk_pt(1.0) - trunk_pt(0.84)).normalized()
 
-        # --- Iconic Dried-Frond Petticoat Skirt (Thatch Collar below Crown) ---
-        skirt_top = crown_pos - crown_tan * 0.10
-        skirt_layers = 4
+        # --- Tall Shaggy Multi-Tiered Dried-Frond Petticoat Skirt (1.55m - 2.77m) ---
+        skirt_h = 1.55 + (height - 11.8) * 0.19
+        skirt_layers = 6
+        n_sk = 14
         for sl in range(skirt_layers):
             lt = sl / (skirt_layers - 1)
-            z_top = skirt_top.z - sl * 0.44
-            z_bot = z_top - (0.78 + 0.16 * sl)
-            r_top = 0.16 + 0.06 * sl
-            r_bot = 0.50 + 0.16 * (1.0 - lt * 0.5)
-            n_sk = 12
-            sk_top = []
-            sk_bot = []
+            t_top = max(0.55, 1.0 - (0.20 + lt * skirt_h * 0.72) / height)
+            p_axis = trunk_pt(t_top)
+            z_top = crown_pos.z - 0.24 - lt * (skirt_h * 0.68)
+            tier_drop = skirt_h * (0.36 + 0.05 * (1.0 - lt))
+            z_mid = z_top - tier_drop * 0.42
+            z_bot = z_top - tier_drop
+
+            r_top = 0.20 + 0.04 * (1.0 - lt)
+            r_outer = (0.74 - 0.34 * (lt ** 1.12)) * (0.94 + 0.08 * math.sin(idx * 2.3 + sl))
+            r_mid = r_top + (r_outer - r_top) * 0.74
+
+            sk_top, sk_mid, sk_bot = [], [], []
             for k in range(n_sk):
-                ang = (k / n_sk) * math.tau + yaw + sl * 0.28
-                jit = 0.05 * math.sin(k * 3.7 + idx)
-                sk_top.append(bm_thatch.verts.new((skirt_top.x + math.cos(ang) * r_top, skirt_top.y + math.sin(ang) * r_top, z_top)))
-                sk_bot.append(bm_thatch.verts.new((skirt_top.x + math.cos(ang) * (r_bot + jit), skirt_top.y + math.sin(ang) * (r_bot + jit), z_bot - abs(jit))))
+                ang = (k / n_sk) * math.tau + yaw + sl * 0.23
+                pleat_fold = (0.055 if k % 2 == 0 else -0.045) * (1.0 - 0.3 * lt)
+                jit = 0.07 * math.sin(k * 3.7 + idx * 1.9 + sl * 2.1)
+                drop_jit = 0.16 * (0.5 + 0.5 * math.cos(k * 5.1 + sl * 3.3 + idx))
+                ca, sa = math.cos(ang), math.sin(ang)
+                sk_top.append(bm_thatch.verts.new((p_axis.x + ca * r_top, p_axis.y + sa * r_top, z_top)))
+                sk_mid.append(bm_thatch.verts.new((p_axis.x + ca * (r_mid + pleat_fold * 0.7), p_axis.y + sa * (r_mid + pleat_fold * 0.7), z_mid)))
+                sk_bot.append(bm_thatch.verts.new((p_axis.x + ca * (r_outer + pleat_fold + jit), p_axis.y + sa * (r_outer + pleat_fold + jit), z_bot - drop_jit)))
+
             for k in range(n_sk):
                 k2 = (k + 1) % n_sk
-                u0 = k / n_sk * 2.0
-                u1 = (k + 1) / n_sk * 2.0
-                f = bm_thatch.faces.new((sk_bot[k], sk_bot[k2], sk_top[k2], sk_top[k]))
-                f.smooth = True
-                # Top of thatch texture (uv.y=1) is solid collar, bottom (uv.y=0) is ragged hanging thatch
-                f.loops[0][uv_thatch].uv = (u0, 0.0)
-                f.loops[1][uv_thatch].uv = (u1, 0.0)
-                f.loops[2][uv_thatch].uv = (u1, 1.0)
-                f.loops[3][uv_thatch].uv = (u0, 1.0)
+                u0 = (k / n_sk) * 2.0
+                u1 = ((k + 1) / n_sk) * 2.0
+                f_hi = bm_thatch.faces.new((sk_mid[k], sk_mid[k2], sk_top[k2], sk_top[k]))
+                f_lo = bm_thatch.faces.new((sk_bot[k], sk_bot[k2], sk_mid[k2], sk_mid[k]))
+                for f, va, vb in ((f_hi, 0.52, 1.0), (f_lo, 0.0, 0.52)):
+                    f.smooth = True
+                    f.loops[0][uv_thatch].uv = (u0, va)
+                    f.loops[1][uv_thatch].uv = (u1, va)
+                    f.loops[2][uv_thatch].uv = (u1, vb)
+                    f.loops[3][uv_thatch].uv = (u0, vb)
 
-        # --- Starburst Palmate Fan-Frond Crown (28 Lush 3D Curved Fan Fronds in 3 Tiers) ---
+        # --- Lush 42-Frond Golden-Angle Washingtonia Crown in 4 Anatomical Tiers ---
+        # Airy coastal starburst silhouette (~4.6m - 5.5m wide) with long 1.0m-1.58m petioles & 1.6m-2.2m cupped blades
+        crown_scale = 0.96 + 0.14 * (0.5 + 0.5 * math.cos(idx * 2.9 + 0.3))
+        # (count, pitch_min_deg, pitch_max_deg, pet_min, pet_max, blade_len_min, blade_len_max, droop_min, droop_max, z_hi, z_lo, base_lin_rgb)
         tier_specs = [
-            # (count, pitch_up_rad, droop_m, frond_len, fan_half_width)
-            (8,  0.92, 0.65, 2.65, 1.05),  # Upper skyward spear-fans
-            (11, 0.38, 1.35, 3.15, 1.22),  # Middle arching fans
-            (9, -0.10, 1.90, 2.85, 1.15),  # Lower drooping fans over skirt
+            # Tier 1 (8): Upright young spears in bright sunlit olive-chartreuse
+            (8,  54.0, 79.0, 1.00, 1.24, 1.02, 1.20, 0.32, 0.48,  0.24,  0.07, (0.62, 1.00, 0.54)),
+            # Tier 2 (14): Full radiating crown fronds in lush sunlit California olive-emerald
+            (14, 18.0, 48.0, 1.22, 1.54, 1.14, 1.34, 0.68, 0.98,  0.07, -0.07, (0.40, 0.74, 0.41)),
+            # Tier 3 (11): Arching mature fronds in warmer golden-olive
+            (11, -12.0, 14.0, 1.25, 1.58, 1.10, 1.28, 0.98, 1.36, -0.08, -0.24, (0.56, 0.75, 0.36)),
+            # Tier 4 (9): Weathered drooping dead/dying skirt fronds in sun-bleached straw-tan (#9c8254)
+            (9,  -46.0, -76.0, 0.92, 1.22, 1.00, 1.18, 0.65, 0.92, -0.23, -0.38, (1.00, 0.64, 0.62)),
         ]
-        for tier_i, (count, pitch_up, droop, flen, f_half_w) in enumerate(tier_specs):
+
+        frond_seq = 0
+        for tier_i, (count, p_min, p_max, pet_lo, pet_hi, bl_lo, bl_hi, dr_lo, dr_hi, z_hi, z_lo, tier_lin) in enumerate(tier_specs):
             for fi in range(count):
-                ang = yaw + (fi / count) * math.tau + tier_i * 0.43 + 0.14 * math.sin(fi * 2.1 + idx)
-                dx = math.cos(ang)
-                dy = math.sin(ang)
-                sx, sy = -dy, dx
+                tf = fi / max(1, count - 1)
+                h1 = 0.5 + 0.5 * math.sin(frond_seq * 12.9898 + idx * 78.233)
+                h2 = 0.5 + 0.5 * math.cos(frond_seq * 39.12 + idx * 17.71)
+                h3 = math.sin(frond_seq * 23.45 + idx * 5.31)
 
-                # Slight natural lateral roll per frond for rich 3D volume
-                roll = 0.22 * math.sin(fi * 3.1 + idx * 1.7 + tier_i)
+                ang = yaw + frond_seq * golden_angle + 0.11 * h3
+                pitch = math.radians(p_max - (p_max - p_min) * tf + 4.5 * h3)
+                pet_len = (pet_lo + (pet_hi - pet_lo) * h1) * crown_scale
+                blade_len = (bl_lo + (bl_hi - bl_lo) * h2) * crown_scale
+                droop = (dr_lo + (dr_hi - dr_lo) * (0.4 + 0.6 * tf)) * crown_scale
+                z_off = z_hi + (z_lo - z_hi) * tf
+
+                stem_root = crown_pos + crown_tan * z_off + Vector((math.cos(ang) * 0.08, math.sin(ang) * 0.08, 0.0))
+                fwd_xy = Vector((math.cos(ang), math.sin(ang), 0.0))
+                side_xy = Vector((-math.sin(ang), math.cos(ang), 0.0))
+                roll = 0.24 * math.sin(frond_seq * 3.17 + idx * 1.7 + tier_i)
+
+                # Per-frond subtle organic color depth
+                var = 0.92 + 0.14 * h2
+                leaf_lin = (
+                    min(1.0, tier_lin[0] * var),
+                    min(1.0, tier_lin[1] * (0.94 + 0.12 * h1)),
+                    min(1.0, tier_lin[2] * var),
+                )
+                pet_lin = (0.96, 0.85, 0.72) if tier_i == 3 else (0.86, 0.84, 0.78)
+                leaf_col = to_bmesh_col(leaf_lin)
+                pet_col = to_bmesh_col(pet_lin)
+                core_col = to_bmesh_col((leaf_lin[0] * 0.88, leaf_lin[1] * 0.92, leaf_lin[2] * 0.88))
+
+                # --- Part A: Slender 3D Arching Petiole (3x2 verts, 2 quads) ---
+                pet_pts = []
+                for pt_i, pt_t in enumerate((0.0, 0.5, 1.0)):
+                    dist_h = pet_len * math.cos(pitch) * pt_t
+                    rise_z = pet_len * (math.sin(pitch) * pt_t - 0.13 * (pt_t ** 2))
+                    pet_pts.append(stem_root + fwd_xy * dist_h + up_world * rise_z)
+
+                hastula_pos = pet_pts[-1]
+                bf = (pet_pts[-1] - pet_pts[1]).normalized()
+                bs_raw = bf.cross(up_world)
+                if bs_raw.length < 1e-4:
+                    bs_raw = side_xy
+                else:
+                    bs_raw.normalize()
+                bn_raw = bs_raw.cross(bf).normalized()
                 cr, sr = math.cos(roll), math.sin(roll)
+                bs = (bs_raw * cr + bn_raw * sr).normalized()
+                bn = bs.cross(bf).normalized()
 
-                n_len = 4  # 5 rows along length (uv.y = 0 at trunk -> 1 at tip!)
-                # 3 columns across width (left, center midrib, right) for 3D V-cupping
-                rows_v = []
-                for ls in range(n_len + 1):
-                    ft = ls / n_len
-                    dist = flen * ft
-                    # Petiole arches upward then fan blade droops cleanly
-                    fz_off = math.sin(pitch_up) * dist - droop * (ft ** 2.2)
-                    c_pt = Vector((crown_pos.x + dx * dist, crown_pos.y + dy * dist, crown_pos.z + fz_off))
+                pet_rows = []
+                for pt_i, pt_t in enumerate((0.0, 0.5, 1.0)):
+                    p_c = pet_pts[pt_i]
+                    w_p = 0.044 * (1.0 - 0.35 * pt_t)
+                    v_l = bm_fronds.verts.new(p_c - bs * w_p)
+                    v_r = bm_fronds.verts.new(p_c + bs * w_p)
+                    pet_rows.append((v_l, v_r))
 
-                    # Width matches square 1:1 palm fan texture cleanly from petiole (ft=0) to fan blade (ft=1)
-                    w_cur = f_half_w * (0.18 + 0.82 * ft)
-                    # Cupped V-fold elevation across blade width
-                    cup_z = -0.12 * w_cur + 0.08 * math.sin(ft * math.pi)
-                    lat_dir = Vector((sx * cr, sy * cr, sr * 0.45))
+                for ls in range(2):
+                    v0 = (ls / 2.0) * 0.28
+                    v1 = ((ls + 1) / 2.0) * 0.28
+                    c0 = pet_col
+                    c1 = pet_col if ls == 0 else core_col
+                    l0, r0 = pet_rows[ls]
+                    l1, r1 = pet_rows[ls + 1]
+                    f = bm_fronds.faces.new((l0, r0, r1, l1))
+                    f.smooth = True
+                    f.loops[0][uv_fronds].uv = (0.455, v0)
+                    f.loops[1][uv_fronds].uv = (0.545, v0)
+                    f.loops[2][uv_fronds].uv = (0.545, v1)
+                    f.loops[3][uv_fronds].uv = (0.455, v1)
+                    f.loops[0][col_fronds] = c0
+                    f.loops[1][col_fronds] = c0
+                    f.loops[2][col_fronds] = c1
+                    f.loops[3][col_fronds] = c1
 
-                    v_l = bm_fronds.verts.new(c_pt - lat_dir * w_cur + Vector((0.0, 0.0, cup_z)))
-                    v_m = bm_fronds.verts.new(c_pt + Vector((0.0, 0.0, 0.05 * math.sin(ft * math.pi))))
-                    v_r = bm_fronds.verts.new(c_pt + lat_dir * w_cur + Vector((0.0, 0.0, cup_z)))
-                    rows_v.append((v_l, v_m, v_r))
+                # --- Part B: 3D Cupped, Pleated & Weeping Radial Fan Blade (9x5 grid, 32 quads) ---
+                fan_grid = []
+                fan_uvs = []
+                fan_cols = []
+                for ri, rf in enumerate(r_rings):
+                    ring_verts_f = []
+                    ring_uvs_f = []
+                    ring_cols_f = []
+                    weep_t = max(0.0, (rf - 0.20) / 0.80)
+                    col_r = core_col if ri == 0 else leaf_col
+                    for ci, th_a in enumerate(ang_cols):
+                        r_uv = rf * r_envs_uv[ci]
+                        u_uv = 0.5 + r_uv * math.sin(th_a)
+                        v_uv = max(0.01, min(0.99, 0.28 + r_uv * math.cos(th_a)))
 
-                for ls in range(n_len):
-                    v0 = ls / n_len       # Blender uv.y = 0 at trunk -> wait: in palm texture fy=0 (bottom) is petiole!
-                    v1 = (ls + 1) / n_len # Blender uv.y = 1 at tip -> matches fy=1!
-                    l0, m0, r0 = rows_v[ls]
-                    l1, m1, r1 = rows_v[ls + 1]
-                    f1 = bm_fronds.faces.new((l0, m0, m1, l1))
-                    f2 = bm_fronds.faces.new((m0, r0, r1, m1))
-                    for f, u_a, u_b in [(f1, 0.0, 0.5), (f2, 0.5, 1.0)]:
+                        r_phys = rf * blade_len * r_envs_phys_scale[ci]
+                        rad_dir = bf * math.cos(th_a) + bs * math.sin(th_a)
+
+                        # 3D domed umbrella cupping + alternating accordion macro-pleats + weeping droop
+                        ang_norm_a = abs(th_a) / max_fan_ang
+                        cup_z = (
+                            0.13 * math.sin(rf * math.pi * 0.95)
+                            - 0.14 * (ang_norm_a ** 1.35) * rf
+                        ) * crown_scale
+                        pleat_z = (0.044 if ci % 2 == 0 else -0.044) * math.sin(rf * math.pi * 0.85) * crown_scale
+                        weep_z = -droop * (weep_t ** 2.05) * (0.72 + 0.36 * ang_norm_a)
+
+                        pos = hastula_pos + rad_dir * r_phys + bn * (cup_z + pleat_z) + up_world * weep_z
+                        ring_verts_f.append(bm_fronds.verts.new(pos))
+                        ring_uvs_f.append((u_uv, v_uv))
+                        ring_cols_f.append(col_r)
+                    fan_grid.append(ring_verts_f)
+                    fan_uvs.append(ring_uvs_f)
+                    fan_cols.append(ring_cols_f)
+
+                for ri in range(len(r_rings) - 1):
+                    for ci in range(len(ang_cols) - 1):
+                        v00 = fan_grid[ri][ci]
+                        v10 = fan_grid[ri][ci + 1]
+                        v11 = fan_grid[ri + 1][ci + 1]
+                        v01 = fan_grid[ri + 1][ci]
+                        f = bm_fronds.faces.new((v00, v10, v11, v01))
                         f.smooth = True
-                        f.loops[0][uv_fronds].uv = (u_a, v0)
-                        f.loops[1][uv_fronds].uv = (u_b, v0)
-                        f.loops[2][uv_fronds].uv = (u_b, v1)
-                        f.loops[3][uv_fronds].uv = (u_a, v1)
+                        f.loops[0][uv_fronds].uv = fan_uvs[ri][ci]
+                        f.loops[1][uv_fronds].uv = fan_uvs[ri][ci + 1]
+                        f.loops[2][uv_fronds].uv = fan_uvs[ri + 1][ci + 1]
+                        f.loops[3][uv_fronds].uv = fan_uvs[ri + 1][ci]
+                        f.loops[0][col_fronds] = fan_cols[ri][ci]
+                        f.loops[1][col_fronds] = fan_cols[ri][ci + 1]
+                        f.loops[2][col_fronds] = fan_cols[ri + 1][ci + 1]
+                        f.loops[3][col_fronds] = fan_cols[ri + 1][ci]
+
+                frond_seq += 1
 
     objs = []
     for name, bm, mat in [
@@ -2124,6 +2396,16 @@ def verify_glb_against_lidar():
     fronds_mat = next(m for m in gltf["materials"] if "Palm_Fronds" in m["name"])
     print(f"Palm Fronds Material Audit: alphaMode={fronds_mat.get('alphaMode')}, alphaCutoff={fronds_mat.get('alphaCutoff')}, doubleSided={fronds_mat.get('doubleSided')}")
 
+    total_tris = 0
+    for m in gltf["meshes"]:
+        m_tris = sum(gltf["accessors"][p["indices"]]["count"] // 3 for p in m["primitives"] if "indices" in p)
+        m_verts = sum(gltf["accessors"][p["attributes"]["POSITION"]]["count"] for p in m["primitives"])
+        total_tris += m_tris
+        if "Palm" in m["name"]:
+            attrs = list(m["primitives"][0]["attributes"].keys())
+            print(f"  {m['name']}: {m_verts} verts, {m_tris} tris, attrs={attrs}")
+    print(f"Total GLB Triangles: {total_tris:,}")
+
 
 # ---------------------------------------------------------------------------
 # Golden Hour 16:9 Hero Preview Render
@@ -2212,7 +2494,7 @@ def main():
     coping_alb, coping_norm, coping_rough = generate_coping_textures()
     sand_alb, sand_norm, sand_rough_mac, sand_actual_lin = generate_sand_textures()
     ocean_alb, ocean_norm = generate_ocean_textures()
-    bark_alb, bark_norm, thatch_rgba, frond_rgba, frond_norm = generate_palm_textures()
+    bark_alb, bark_norm, bark_rough, thatch_rgba, thatch_norm, frond_rgba, frond_norm, frond_rough = generate_palm_textures()
     wood_alb, wood_norm, surfboards_alb = generate_prop_textures()
 
     conc_mat = make_pbr_mat(
@@ -2291,28 +2573,33 @@ def main():
         roughness=0.88,
         albedo_img=bark_alb,
         normal_img=bark_norm,
-        normal_strength=1.20,
+        normal_strength=1.25,
+        rough_img=bark_rough,
         tex_extend="REPEAT",
     )
     thatch_mat = make_pbr_mat(
         "Palm_Thatch_Mat",
-        roughness=0.88,
+        roughness=0.92,
         albedo_img=thatch_rgba,
+        normal_img=thatch_norm,
+        normal_strength=1.15,
         tex_extend="REPEAT",
-        alpha_cutoff=0.42,
+        alpha_cutoff=0.40,
         double_sided=True,
     )
     frond_mat = make_pbr_mat(
         "Pacifica_Palm_Fronds_Mat",
-        roughness=0.50,
+        roughness=0.46,
         albedo_img=frond_rgba,
         normal_img=frond_norm,
-        normal_strength=0.95,
+        normal_strength=1.25,
+        rough_img=frond_rough,
         tex_extend="EXTEND",
-        alpha_cutoff=0.45,
+        use_vertex_color=True,
+        alpha_cutoff=0.42,
         double_sided=True,
         specular_ior=0.40,
-        subsurface_weight=0.25,
+        subsurface_weight=0.35,
     )
 
     white_wood = make_pbr_mat(
