@@ -103,6 +103,8 @@ interface MakeHumanSkeletonRig {
 
 interface BeachPersonRig {
   root: THREE.Group;
+  contactShadow: THREE.Mesh;
+  bodyShadow: THREE.Mesh;
   appearance: FigureAppearance;
   heightScale: number;
   hasSurfboard: boolean;
@@ -189,6 +191,12 @@ const SOCCER_BALL_RADIUS = 0.14;
 const SOCCER_CENTER_X = 52.0;
 const SOCCER_CENTER_Z = 15.5;
 const SOCCER_RING_RADIUS = 3.2;
+
+// Golden-Hour sunLight.position for pacifica_bowl is (-18.2, 11.4, 48.3) -> shadows stretch along (+18.2, 0, -48.3)
+const SUN_SHADOW_VEC_LEN = Math.hypot(18.2, -48.3);
+const SUN_SHADOW_DIR_X = 18.2 / SUN_SHADOW_VEC_LEN; // ≈ +0.353
+const SUN_SHADOW_DIR_Z = -48.3 / SUN_SHADOW_VEC_LEN; // ≈ -0.936
+const SHADOW_GROUND_OFFSET_Y = 0.025;
 
 const SKATEBOARD_NODE_NAMES = new Set([
   'BoardGroup',
@@ -527,8 +535,15 @@ export class PacificBeachLife {
   private readonly surfboardGeos = new Map<SurfboardLivery, THREE.BufferGeometry>();
   private surfboardMat!: THREE.MeshStandardMaterial;
 
+  // Shared sun-aligned Golden-Hour ground-shadow assets (all 12 people + soccer ball)
+  private shadowPlaneGeo!: THREE.PlaneGeometry;
+  private shadowTexture: THREE.CanvasTexture | null = null;
+  private personShadowMat!: THREE.MeshBasicMaterial;
+  private ballShadowMat!: THREE.MeshBasicMaterial;
+
   // Soccer ball state
   private soccerBallMesh!: THREE.Mesh;
+  private soccerBallShadowMesh!: THREE.Mesh;
   private readonly ballPos = new THREE.Vector3();
   private readonly ballPrevPos = new THREE.Vector3();
   private readonly ballMoveDir = new THREE.Vector3();
@@ -553,6 +568,10 @@ export class PacificBeachLife {
   private readonly tmpSide = new THREE.Vector3();
   private readonly tmpQuatA = new THREE.Quaternion();
   private readonly tmpQuatB = new THREE.Quaternion();
+  private readonly tmpShadowNorm = new THREE.Vector3();
+  private readonly tmpShadowTx = new THREE.Vector3();
+  private readonly tmpShadowTz = new THREE.Vector3();
+  private readonly tmpShadowMat4 = new THREE.Matrix4();
 
   private enabled = false;
   private disposed = false;
@@ -635,6 +654,11 @@ export class PacificBeachLife {
     this.trackedMaterials.length = 0;
     this.materialCache.clear();
     this.surfboardGeos.clear();
+
+    if (this.shadowTexture) {
+      this.shadowTexture.dispose();
+      this.shadowTexture = null;
+    }
 
     this.allRigs.length = 0;
     this.strollers.length = 0;
@@ -746,14 +770,66 @@ export class PacificBeachLife {
       'yellow_red_longboard',
       this.trackGeo(createSurfboardGeometry('yellow_red_longboard'))
     );
+
+    // Shared procedural 128x128 radial-gradient ground-shadow texture & materials
+    this.shadowPlaneGeo = this.trackGeo(new THREE.PlaneGeometry(1, 1));
+    this.shadowPlaneGeo.rotateX(-Math.PI / 2);
+
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = 128;
+    shadowCanvas.height = 128;
+    const ctx = shadowCanvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0.0, 'rgba(18, 22, 36, 0.56)');
+      grad.addColorStop(0.38, 'rgba(18, 22, 36, 0.40)');
+      grad.addColorStop(0.70, 'rgba(18, 22, 36, 0.14)');
+      grad.addColorStop(1.0, 'rgba(18, 22, 36, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    this.shadowTexture = new THREE.CanvasTexture(shadowCanvas);
+    this.shadowTexture.colorSpace = THREE.SRGBColorSpace;
+
+    this.personShadowMat = new THREE.MeshBasicMaterial({
+      map: this.shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    });
+    this.trackedMaterials.push(this.personShadowMat);
+
+    this.ballShadowMat = new THREE.MeshBasicMaterial({
+      map: this.shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    });
+    this.trackedMaterials.push(this.ballShadowMat);
   }
 
   private createPersonSlot(appearance: FigureAppearance, seed: number): BeachPersonRig {
     const root = new THREE.Group();
     this.rootGroup.add(root);
 
+    const contactShadow = new THREE.Mesh(this.shadowPlaneGeo, this.personShadowMat);
+    contactShadow.castShadow = false;
+    contactShadow.receiveShadow = false;
+    this.rootGroup.add(contactShadow);
+
+    const bodyShadow = new THREE.Mesh(this.shadowPlaneGeo, this.personShadowMat);
+    bodyShadow.castShadow = false;
+    bodyShadow.receiveShadow = false;
+    this.rootGroup.add(bodyShadow);
+
     const rig: BeachPersonRig = {
       root,
+      contactShadow,
+      bodyShadow,
       appearance,
       heightScale: appearance.targetHeightM / BASE_MODEL_HEIGHT_M,
       hasSurfboard: Boolean(appearance.surfboard),
@@ -965,7 +1041,9 @@ export class PacificBeachLife {
       return;
     }
 
-    mesh.castShadow = true;
+    // All 12 distant beach-life MakeHuman meshes use sun-aligned procedural ground shadows
+    // (zero double shadows inside ±42m and saves 12 skinned-mesh shadow-pass draw calls)
+    mesh.castShadow = false;
     mesh.receiveShadow = false;
 
     if (!mesh.material) return;
@@ -1172,7 +1250,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
 
       const crown = new THREE.Mesh(this.sunhatCrownGeo, strawMat);
       crown.position.set(0, 0.132, -0.006);
-      crown.castShadow = true;
+      crown.castShadow = false;
       crown.receiveShadow = false;
 
       const ribbon = new THREE.Mesh(this.sunhatCrownGeo, ribbonMat);
@@ -1184,7 +1262,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       const brim = new THREE.Mesh(this.sunhatBrimGeo, strawMat);
       brim.position.set(0, 0.094, -0.004);
       brim.rotation.x = -0.06;
-      brim.castShadow = true;
+      brim.castShadow = false;
       brim.receiveShadow = false;
 
       headBone.add(crown, ribbon, brim);
@@ -1232,7 +1310,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     boardMesh.rotation.z = -Math.PI * 0.45;
     boardMesh.rotation.x = -0.15;
     boardMesh.rotation.y = 0.04;
-    boardMesh.castShadow = true;
+    boardMesh.castShadow = false;
     boardMesh.receiveShadow = false;
     boardMount.add(boardMesh);
   }
@@ -1726,9 +1804,14 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.trackedMaterials.push(ballMat);
 
     this.soccerBallMesh = new THREE.Mesh(ballGeo, ballMat);
-    this.soccerBallMesh.castShadow = true;
+    this.soccerBallMesh.castShadow = false;
     this.soccerBallMesh.receiveShadow = false;
     this.rootGroup.add(this.soccerBallMesh);
+
+    this.soccerBallShadowMesh = new THREE.Mesh(this.shadowPlaneGeo, this.ballShadowMat);
+    this.soccerBallShadowMesh.castShadow = false;
+    this.soccerBallShadowMesh.receiveShadow = false;
+    this.rootGroup.add(this.soccerBallShadowMesh);
 
     this.passFromIdx = 0;
     this.passToIdx = 2;
@@ -1898,6 +1981,22 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     const by = Math.max(groundY, baseLineY + arcOffset);
     this.ballPos.set(bx, by, bz);
     this.soccerBallMesh.position.copy(this.ballPos);
+
+    // Height-reactive ground shadow beneath the bouncing soccer ball
+    const sandBelowBallY = groundY - SOCCER_BALL_RADIUS;
+    const ballHeightAboveSand = Math.max(0, by - SOCCER_BALL_RADIUS - sandBelowBallY);
+    const ballShadowX = bx + SUN_SHADOW_DIR_X * ballHeightAboveSand * 0.55;
+    const ballShadowZ = bz + SUN_SHADOW_DIR_Z * ballHeightAboveSand * 0.55;
+    this.alignShadowToSandSlope(
+      this.soccerBallShadowMesh,
+      ballShadowX,
+      ballShadowZ,
+      SHADOW_GROUND_OFFSET_Y
+    );
+    const heightFactor = THREE.MathUtils.clamp(ballHeightAboveSand / 1.8, 0, 1);
+    const ballShadowDiameter = 0.44 * (1 - 0.34 * heightFactor);
+    this.soccerBallShadowMesh.scale.set(ballShadowDiameter, 1, ballShadowDiameter);
+    this.ballShadowMat.opacity = 1.0 - 0.52 * heightFactor;
 
     // Ball roll & spin perpendicular to travel velocity
     this.ballMoveDir.subVectors(this.ballPos, this.ballPrevPos);
@@ -2220,15 +2319,68 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       }
     }
 
-    // Apply final world coordinates & exact sand elevation to every figure
+    // Apply final world coordinates & exact sand elevation to every figure + sun-aligned ground shadows
     for (let i = 0; i < this.allRigs.length; i++) {
       const rig = this.allRigs[i];
       const fx = rig.worldX + rig.separationX;
       const fz = THREE.MathUtils.clamp(rig.worldZ + rig.separationZ, -40, 27.85);
-      const fy = samplePacificaBeachY(fx, fz);
+      const fy = this.alignShadowToSandSlope(
+        rig.contactShadow,
+        fx,
+        fz,
+        SHADOW_GROUND_OFFSET_Y - 0.001
+      );
 
       rig.root.position.set(fx, fy, fz);
       rig.root.rotation.y = rig.yaw;
+
+      const widthMul = rig.hasSurfboard ? 1.25 : 1.0;
+      const contactDiameter = 0.96;
+      rig.contactShadow.scale.set(contactDiameter * (rig.hasSurfboard ? 1.15 : 1.0), 1, contactDiameter);
+
+      const bodyOffset = 1.05 * rig.heightScale;
+      const bodyLen = 2.65 * rig.heightScale;
+      const bodyWidth = 0.88 * widthMul;
+      const bx = fx + SUN_SHADOW_DIR_X * bodyOffset;
+      const bz = fz + SUN_SHADOW_DIR_Z * bodyOffset;
+      this.alignShadowToSandSlope(rig.bodyShadow, bx, bz, SHADOW_GROUND_OFFSET_Y);
+      rig.bodyShadow.scale.set(bodyWidth, 1, bodyLen);
     }
+  }
+
+  /**
+   * Places a ground-shadow plane on the beach sand at `(x, z)` with `+0.025m` clearance,
+   * orienting its `+Z` axis along the Golden-Hour sun-shadow vector projected onto the
+   * local sand slope (finite-difference normal) so there is zero clipping or floating.
+   */
+  private alignShadowToSandSlope(
+    mesh: THREE.Mesh,
+    x: number,
+    z: number,
+    yOffset: number
+  ): number {
+    const eps = 0.45;
+    const groundY = samplePacificaBeachY(x, z);
+    const dhdx =
+      (samplePacificaBeachY(x + eps, z) - samplePacificaBeachY(x - eps, z)) / (2 * eps);
+    const dhdz =
+      (samplePacificaBeachY(x, z + eps) - samplePacificaBeachY(x, z - eps)) / (2 * eps);
+
+    this.tmpShadowNorm.set(-dhdx, 1, -dhdz).normalize();
+    const dotN =
+      SUN_SHADOW_DIR_X * this.tmpShadowNorm.x + SUN_SHADOW_DIR_Z * this.tmpShadowNorm.z;
+    this.tmpShadowTz
+      .set(
+        SUN_SHADOW_DIR_X - this.tmpShadowNorm.x * dotN,
+        -this.tmpShadowNorm.y * dotN,
+        SUN_SHADOW_DIR_Z - this.tmpShadowNorm.z * dotN
+      )
+      .normalize();
+    this.tmpShadowTx.crossVectors(this.tmpShadowNorm, this.tmpShadowTz).normalize();
+
+    this.tmpShadowMat4.makeBasis(this.tmpShadowTx, this.tmpShadowNorm, this.tmpShadowTz);
+    mesh.quaternion.setFromRotationMatrix(this.tmpShadowMat4);
+    mesh.position.set(x, groundY + yOffset, z);
+    return groundY;
   }
 }
