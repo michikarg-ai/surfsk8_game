@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 const BEACH_SAND_BOUND_X = 32.0;
 const BEACH_SAND_BOUND_Z = 22.0;
@@ -50,36 +53,61 @@ export function samplePacificaBeachY(x: number, z: number): number {
 
 type HeadgearStyle = 'short_hair' | 'ponytail' | 'cap' | 'sunhat';
 type SurfboardLivery = 'turquoise_stripe' | 'sunset_orange' | 'yellow_red_longboard';
+type OutfitStyle = 'casual' | 'wetsuit' | 'soccer' | 'sundress';
 
 interface FigureAppearance {
-  heightScale: number;
-  skinHex: number;
+  targetHeightM: number;
+  skinTintHex: number;
   topHex: number;
   bottomHex: number;
   hairHex: number;
   shoeHex: number;
-  accentHex?: number;
+  soleHex: number;
+  accentHex: number;
+  sleeveCutoffZ: number;
+  shortsCutoffY: number;
+  neckOpen: boolean;
+  outfitStyle: OutfitStyle;
   headgear: HeadgearStyle;
-  isWetsuit?: boolean;
-  isSundress?: boolean;
+  sunglasses?: boolean;
   surfboard?: SurfboardLivery;
+}
+
+interface MakeHumanBoneCtrl {
+  bone: THREE.Bone;
+  restQuat: THREE.Quaternion;
+  ax: THREE.Vector3;
+  ay: THREE.Vector3;
+  az: THREE.Vector3;
+}
+
+interface MakeHumanSkeletonRig {
+  pelvis: MakeHumanBoneCtrl;
+  spine1: MakeHumanBoneCtrl;
+  spine2: MakeHumanBoneCtrl;
+  neck: MakeHumanBoneCtrl;
+  head: MakeHumanBoneCtrl;
+  thighL: MakeHumanBoneCtrl;
+  calfL: MakeHumanBoneCtrl;
+  footL: MakeHumanBoneCtrl;
+  thighR: MakeHumanBoneCtrl;
+  calfR: MakeHumanBoneCtrl;
+  footR: MakeHumanBoneCtrl;
+  upperarmL: MakeHumanBoneCtrl;
+  lowerarmL: MakeHumanBoneCtrl;
+  upperarmR: MakeHumanBoneCtrl;
+  lowerarmR: MakeHumanBoneCtrl;
+  pelvisRestPos: THREE.Vector3;
+  pelvisUpLocal: THREE.Vector3;
 }
 
 interface BeachPersonRig {
   root: THREE.Group;
-  pelvisGroup: THREE.Group;
-  torsoPivot: THREE.Group;
-  headPivot: THREE.Group;
-  leftShoulderPivot: THREE.Group;
-  leftElbowPivot: THREE.Group;
-  rightShoulderPivot: THREE.Group;
-  rightElbowPivot: THREE.Group;
-  leftHipPivot: THREE.Group;
-  leftKneePivot: THREE.Group;
-  rightHipPivot: THREE.Group;
-  rightKneePivot: THREE.Group;
+  appearance: FigureAppearance;
   heightScale: number;
   hasSurfboard: boolean;
+  skeleton: MakeHumanSkeletonRig | null;
+  ponytailMount: THREE.Group | null;
   worldX: number;
   worldZ: number;
   yaw: number;
@@ -131,21 +159,62 @@ interface LoftStation {
   cz?: number;
 }
 
-const THIGH_LEN = 0.43;
-const CALF_LEN = 0.47;
-const FOOT_HEEL_Z = -0.0675;
-const FOOT_TOE_Z = 0.1775;
+// Measured MakeHuman (`models/skater.glb`) metrics in bind pose
+const BASE_MODEL_SOLE_Y = 0.162;
+const BASE_MODEL_HEIGHT_M = 1.8009;
+const MH_THIGH_LEN = 0.451;
+const MH_CALF_LEN = 0.449;
+const MH_NEUTRAL_LEG_SPAN = MH_THIGH_LEN + MH_CALF_LEN;
+const FOOT_HEEL_Z = -0.06;
+const FOOT_TOE_Z = 0.16;
 
-function computeFootMinRelY(hipRx: number, kneeRx: number): number {
-  const footAngle = hipRx + kneeRx;
-  const sinA = Math.sin(footAngle);
-  const ankleY = -(THIGH_LEN * Math.cos(hipRx) + CALF_LEN * Math.cos(footAngle));
-  return Math.min(ankleY - FOOT_HEEL_Z * sinA, ankleY - FOOT_TOE_Z * sinA);
-}
+// Neutral pose offsets from MakeHuman skate-stance rest pose to natural upright standing
+const LEG_REST_THIGH_RX = 0.06;
+const LEG_REST_THIGH_RZ = 0.10; // L = -0.10, R = +0.10
+const LEG_REST_CALF_RX = -0.08;
+const LEG_REST_CALF_RZ = 0.04; // L = -0.04, R = +0.04
+const LEG_REST_FOOT_RX = 0.02;
+const LEG_REST_FOOT_RZ = 0.14; // L = +0.14, R = -0.14
+
+const ARM_REST_UPPER_RX = 0.04;
+const ARM_REST_UPPER_RZ = 0.64; // L = -0.64, R = +0.64 (lowers from A-pose to sides)
+const ARM_REST_LOWER_RX = 0.34;
+const ARM_REST_LOWER_RY = 0.44; // L = +0.44, R = -0.44
+const ARM_REST_LOWER_RZ = 0.20; // L = +0.20, R = -0.20
+
+// Average lit skin base matching `young_lightskinned_male_diffuse_Bronze` in `models/skater.glb`
+const BASE_SKIN_HEX = 0xcf8e64;
+
 const SOCCER_BALL_RADIUS = 0.14;
 const SOCCER_CENTER_X = 52.0;
 const SOCCER_CENTER_Z = 15.5;
 const SOCCER_RING_RADIUS = 3.2;
+
+const SKATEBOARD_NODE_NAMES = new Set([
+  'BoardGroup',
+  'DeckMesh',
+  'FrontTruckPivot',
+  'RearTruckPivot',
+  'FrontAxle',
+  'RearAxle',
+  'FrontBushing',
+  'FrontSurfAdapterArm',
+]);
+
+function isSkateboardNode(name: string): boolean {
+  return (
+    SKATEBOARD_NODE_NAMES.has(name) ||
+    name.startsWith('FrontWheel_') ||
+    name.startsWith('RearWheel_')
+  );
+}
+
+function computeFootMinRelY(hipRx: number, kneeRx: number, footDeltaRx = 0): number {
+  const footAngle = hipRx + kneeRx + footDeltaRx;
+  const sinA = Math.sin(footAngle);
+  const ankleY = -(MH_THIGH_LEN * Math.cos(hipRx) + MH_CALF_LEN * Math.cos(hipRx + kneeRx));
+  return Math.min(ankleY - FOOT_HEEL_Z * sinA, ankleY - FOOT_TOE_Z * sinA);
+}
 
 function createLoftedGeometry(
   stations: readonly LoftStation[],
@@ -265,7 +334,11 @@ function createSurfboardGeometry(
       positions.push(rx * cosT, cy + yLocal, z);
 
       if (sinT < -0.15) {
-        tmpCol.copy(colBottom);
+        if (Math.abs(cosT) < 0.16) {
+          tmpCol.copy(colStripeA);
+        } else {
+          tmpCol.copy(colBottom);
+        }
       } else if (livery === 'turquoise_stripe') {
         const absRail = Math.abs(cosT);
         if (absRail < 0.22) {
@@ -420,39 +493,36 @@ function createSoccerBallGeometry(radius: number): THREE.BufferGeometry {
  * the `[-32, 32] x [-22, 22]` concrete deck (clear of the Lifeguard Tower and all 20 palms):
  *  - Vignette A: 5 shoreline strollers & wet-sand joggers (couple + 3 solo walkers/joggers)
  *  - Vignette B: 3 wetsuit/rashguard surfers carrying sculpted 3D surfboards down to the ocean
- *  - Vignette C: 4 beach soccer players in an animated East Beach kickabout with bouncing ball
+ *  - Vignette C: 4 beach soccer players in an animated 2-vs-2 East Beach kickabout with bouncing ball
  *
- * Strictly active only when `parkId === 'pacifica_bowl'`; 100% hidden and zero-cost elsewhere.
+ * Uses a single lazily-loaded MakeHuman character GLB (`models/skater.glb`) cloned via
+ * `SkeletonUtils.clone`, customized per beachgoer, and animated at 60 FPS with zero per-frame allocations.
+ * Strictly active only when `parkId === 'pacifica_bowl'`; zero load/runtime cost on Munich parks.
  */
 export class PacificBeachLife {
   private readonly rootGroup = new THREE.Group();
   private readonly trackedGeometries: THREE.BufferGeometry[] = [];
   private readonly trackedMaterials: THREE.Material[] = [];
   private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly clonedSkins: THREE.Skeleton[] = [];
+  private baseGltfScene: THREE.Object3D | null = null;
 
   private readonly allRigs: BeachPersonRig[] = [];
   private readonly strollers: StrollerAgent[] = [];
   private readonly surfers: SurferAgent[] = [];
   private readonly soccerPlayers: SoccerPlayer[] = [];
 
-  // Shared human geometries
-  private torsoGeo!: THREE.BufferGeometry;
-  private pelvisGeo!: THREE.BufferGeometry;
-  private sundressSkirtGeo!: THREE.BufferGeometry;
-  private neckGeo!: THREE.BufferGeometry;
-  private headGeo!: THREE.BufferGeometry;
-  private hairShortGeo!: THREE.BufferGeometry;
+  // Shared coastal headwear, hair & accessory geometries
+  private hairCrownGeo!: THREE.BufferGeometry;
+  private hairFringeGeo!: THREE.BufferGeometry;
   private ponytailGeo!: THREE.BufferGeometry;
   private capCrownGeo!: THREE.BufferGeometry;
   private capBrimGeo!: THREE.BufferGeometry;
   private sunhatCrownGeo!: THREE.BufferGeometry;
   private sunhatBrimGeo!: THREE.BufferGeometry;
-  private thighGeo!: THREE.BufferGeometry;
-  private shortsSleeveGeo!: THREE.BufferGeometry;
-  private calfGeo!: THREE.BufferGeometry;
-  private footGeo!: THREE.BufferGeometry;
-  private upperArmGeo!: THREE.BufferGeometry;
-  private forearmGeo!: THREE.BufferGeometry;
+  private shadesLensGeo!: THREE.BufferGeometry;
+  private shadesBridgeGeo!: THREE.BufferGeometry;
+  private shadesArmGeo!: THREE.BufferGeometry;
 
   private readonly surfboardGeos = new Map<SurfboardLivery, THREE.BufferGeometry>();
   private surfboardMat!: THREE.MeshStandardMaterial;
@@ -473,10 +543,16 @@ export class PacificBeachLife {
   private passHasBounce = true;
   private passSeed = 17;
 
+  // Lazy MakeHuman GLB state
+  private baseModelLoading = false;
+  private baseModelLoaded = false;
+
   // Reusable temporaries (zero heap allocations during update)
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpTan = new THREE.Vector3();
   private readonly tmpSide = new THREE.Vector3();
+  private readonly tmpQuatA = new THREE.Quaternion();
+  private readonly tmpQuatB = new THREE.Quaternion();
 
   private enabled = false;
   private disposed = false;
@@ -492,15 +568,19 @@ export class PacificBeachLife {
     this.buildVignetteSurfers();
     this.buildVignetteSoccer();
 
-    // Prime initial world poses on sand so frame 0 is grounded
+    // Prime initial world positions & soccer pass on sand
     this.updateInternal(0.016);
   }
 
   public setEnabled(enabled: boolean): void {
     if (this.disposed) return;
-    if (enabled === this.enabled) return;
-    this.enabled = enabled;
-    this.rootGroup.visible = enabled;
+    if (enabled !== this.enabled) {
+      this.enabled = enabled;
+      this.rootGroup.visible = enabled;
+    }
+    if (enabled && !this.baseModelLoaded && !this.baseModelLoading) {
+      void this.loadSharedMakeHumanBase();
+    }
   }
 
   public isEnabled(): boolean {
@@ -534,6 +614,16 @@ export class PacificBeachLife {
     this.rootGroup.visible = false;
     this.scene.remove(this.rootGroup);
 
+    for (const skel of this.clonedSkins) {
+      skel.dispose();
+    }
+    this.clonedSkins.length = 0;
+
+    if (this.baseGltfScene) {
+      this.disposeObjectHierarchy(this.baseGltfScene);
+      this.baseGltfScene = null;
+    }
+
     for (const geo of this.trackedGeometries) {
       geo.dispose();
     }
@@ -550,6 +640,32 @@ export class PacificBeachLife {
     this.strollers.length = 0;
     this.surfers.length = 0;
     this.soccerPlayers.length = 0;
+  }
+
+  private disposeObjectHierarchy(root: THREE.Object3D): void {
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+    const texs = new Set<THREE.Texture>();
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        if (mesh.geometry) geos.add(mesh.geometry);
+        const meshMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of meshMats) {
+          if (!m) continue;
+          mats.add(m);
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.map) texs.add(std.map);
+          if (std.normalMap) texs.add(std.normalMap);
+          if (std.roughnessMap) texs.add(std.roughnessMap);
+        }
+      }
+    });
+
+    for (const geo of geos) geo.dispose();
+    for (const tex of texs) tex.dispose();
+    for (const mat of mats) mat.dispose();
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -573,79 +689,43 @@ export class PacificBeachLife {
   }
 
   private initSharedAssets(): void {
-    // Torso (waist y=0.0 -> shoulders y=0.47)
-    this.torsoGeo = this.trackGeo(
-      createLoftedGeometry(
-        [
-          { y: -0.02, rx: 0.145, rz: 0.095, cz: 0 },
-          { y: 0.14, rx: 0.142, rz: 0.092, cz: 0.005 },
-          { y: 0.31, rx: 0.175, rz: 0.108, cz: 0.01 },
-          { y: 0.43, rx: 0.195, rz: 0.104, cz: 0.005 },
-          { y: 0.48, rx: 0.095, rz: 0.072, cz: 0 },
-        ],
-        10
-      )
-    );
-
-    // Pelvis / swim shorts waist
-    this.pelvisGeo = this.trackGeo(
-      createLoftedGeometry(
-        [
-          { y: -0.07, rx: 0.155, rz: 0.102 },
-          { y: 0.0, rx: 0.162, rz: 0.106 },
-          { y: 0.08, rx: 0.152, rz: 0.098 },
-        ],
-        10
-      )
-    );
-
-    // Flowing sundress skirt (attached on pelvis)
-    this.sundressSkirtGeo = this.trackGeo(
-      createLoftedGeometry(
-        [
-          { y: -0.32, rx: 0.255, rz: 0.205 },
-          { y: -0.14, rx: 0.205, rz: 0.155 },
-          { y: 0.07, rx: 0.155, rz: 0.104 },
-        ],
-        12
-      )
-    );
-
-    this.neckGeo = this.trackGeo(new THREE.CylinderGeometry(0.048, 0.056, 0.09, 8));
-    this.headGeo = this.trackGeo(new THREE.SphereGeometry(0.105, 10, 8));
-    this.headGeo.scale(0.92, 1.12, 0.98);
-
-    // Hair & coastal headwear
-    this.hairShortGeo = this.trackGeo(new THREE.SphereGeometry(0.111, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.62));
-    this.hairShortGeo.scale(0.93, 1.1, 1.0);
-
+    // Coastal hair & headwear geometries attached directly to MakeHuman `head` bone
+    this.hairCrownGeo = this.trackGeo(new THREE.SphereGeometry(0.114, 16, 12));
+    this.hairFringeGeo = this.trackGeo(new THREE.SphereGeometry(0.094, 14, 10));
     this.ponytailGeo = this.trackGeo(
       createLoftedGeometry(
         [
-          { y: -0.14, rx: 0.022, rz: 0.022, cz: -0.025 },
-          { y: -0.05, rx: 0.044, rz: 0.044, cz: -0.015 },
-          { y: 0.03, rx: 0.03, rz: 0.03, cz: 0 },
+          { y: -0.15, rx: 0.022, rz: 0.022, cz: -0.028 },
+          { y: -0.06, rx: 0.044, rz: 0.044, cz: -0.016 },
+          { y: 0.02, rx: 0.032, rz: 0.032, cz: 0 },
         ],
-        7
+        8
       )
     );
 
-    this.capCrownGeo = this.trackGeo(new THREE.SphereGeometry(0.114, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52));
-    this.capCrownGeo.scale(0.94, 1.02, 1.04);
-    this.capBrimGeo = this.trackGeo(new THREE.CylinderGeometry(0.108, 0.114, 0.016, 10, 1, false, -Math.PI * 0.36, Math.PI * 0.72));
+    this.capCrownGeo = this.trackGeo(
+      new THREE.SphereGeometry(0.108, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52)
+    );
+    this.capCrownGeo.scale(0.95, 0.94, 1.06);
+    this.capBrimGeo = this.trackGeo(
+      new THREE.CylinderGeometry(
+        0.102,
+        0.110,
+        0.014,
+        14,
+        1,
+        false,
+        -Math.PI * 0.36,
+        Math.PI * 0.72
+      )
+    );
 
-    this.sunhatCrownGeo = this.trackGeo(new THREE.CylinderGeometry(0.095, 0.116, 0.095, 10));
-    this.sunhatBrimGeo = this.trackGeo(new THREE.CylinderGeometry(0.24, 0.255, 0.015, 14));
+    this.sunhatCrownGeo = this.trackGeo(new THREE.CylinderGeometry(0.092, 0.112, 0.088, 14));
+    this.sunhatBrimGeo = this.trackGeo(new THREE.CylinderGeometry(0.24, 0.255, 0.014, 18));
 
-    // Articulated limb segments
-    this.thighGeo = this.trackGeo(new THREE.CylinderGeometry(0.072, 0.054, THIGH_LEN + 0.02, 8));
-    this.shortsSleeveGeo = this.trackGeo(new THREE.CylinderGeometry(0.086, 0.078, 0.23, 8));
-    this.calfGeo = this.trackGeo(new THREE.CylinderGeometry(0.055, 0.036, CALF_LEN - 0.03, 8));
-
-    this.footGeo = this.trackGeo(new THREE.BoxGeometry(0.092, 0.052, 0.245));
-
-    this.upperArmGeo = this.trackGeo(new THREE.CylinderGeometry(0.046, 0.038, 0.26, 8));
-    this.forearmGeo = this.trackGeo(new THREE.CylinderGeometry(0.038, 0.027, 0.27, 8));
+    this.shadesLensGeo = this.trackGeo(new THREE.BoxGeometry(0.042, 0.026, 0.008));
+    this.shadesBridgeGeo = this.trackGeo(new THREE.BoxGeometry(0.022, 0.006, 0.008));
+    this.shadesArmGeo = this.trackGeo(new THREE.BoxGeometry(0.005, 0.005, 0.088));
 
     this.surfboardMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -668,200 +748,17 @@ export class PacificBeachLife {
     );
   }
 
-  private buildPersonRig(appearance: FigureAppearance, seed: number): BeachPersonRig {
+  private createPersonSlot(appearance: FigureAppearance, seed: number): BeachPersonRig {
     const root = new THREE.Group();
-    root.scale.setScalar(appearance.heightScale);
-
-    const skinMat = this.getMaterial(appearance.skinHex, 0.76, 0.02);
-    const topMat = this.getMaterial(appearance.topHex, appearance.isWetsuit ? 0.62 : 0.78, 0.03);
-    const bottomMat = this.getMaterial(appearance.bottomHex, 0.80, 0.02);
-    const hairMat = this.getMaterial(appearance.hairHex, 0.82, 0.02);
-    const shoeMat = this.getMaterial(appearance.shoeHex, 0.78, 0.02);
-
-    const pelvisGroup = new THREE.Group();
-    pelvisGroup.position.set(0, THIGH_LEN + CALF_LEN, 0);
-    root.add(pelvisGroup);
-
-    const pelvisMesh = new THREE.Mesh(
-      this.pelvisGeo,
-      appearance.isSundress ? topMat : bottomMat
-    );
-    pelvisGroup.add(pelvisMesh);
-
-    if (appearance.isSundress) {
-      const skirtMesh = new THREE.Mesh(this.sundressSkirtGeo, topMat);
-      pelvisGroup.add(skirtMesh);
-    }
-
-    const torsoPivot = new THREE.Group();
-    torsoPivot.position.set(0, 0.06, 0);
-    pelvisGroup.add(torsoPivot);
-
-    const torsoMesh = new THREE.Mesh(this.torsoGeo, topMat);
-    torsoPivot.add(torsoMesh);
-
-    if (appearance.isWetsuit && appearance.accentHex !== undefined) {
-      const accentMat = this.getMaterial(appearance.accentHex, 0.68, 0.04);
-      const collarRing = new THREE.Mesh(this.neckGeo, accentMat);
-      collarRing.scale.set(1.32, 0.45, 1.32);
-      collarRing.position.set(0, 0.48, 0);
-      torsoPivot.add(collarRing);
-    }
-
-    // Head & coastal headgear
-    const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.48, 0);
-    torsoPivot.add(headPivot);
-
-    const neckMesh = new THREE.Mesh(this.neckGeo, skinMat);
-    neckMesh.position.set(0, 0.045, 0);
-    headPivot.add(neckMesh);
-
-    const headMesh = new THREE.Mesh(this.headGeo, skinMat);
-    headMesh.position.set(0, 0.175, 0.005);
-    headPivot.add(headMesh);
-
-    if (appearance.headgear === 'cap') {
-      const capMat = this.getMaterial(appearance.accentHex ?? 0x1d405c, 0.78, 0.02);
-      const crown = new THREE.Mesh(this.capCrownGeo, capMat);
-      crown.position.set(0, 0.195, 0.004);
-      const brim = new THREE.Mesh(this.capBrimGeo, capMat);
-      brim.position.set(0, 0.20, 0.078);
-      brim.rotation.x = 0.14;
-      headPivot.add(crown, brim);
-    } else if (appearance.headgear === 'sunhat') {
-      const strawMat = this.getMaterial(0xd9be8a, 0.86, 0.01);
-      const ribbonMat = this.getMaterial(appearance.accentHex ?? 0xe46f5c, 0.78, 0.02);
-      const crown = new THREE.Mesh(this.sunhatCrownGeo, strawMat);
-      crown.position.set(0, 0.255, 0.002);
-      const ribbon = new THREE.Mesh(this.sunhatCrownGeo, ribbonMat);
-      ribbon.scale.set(1.04, 0.22, 1.04);
-      ribbon.position.set(0, 0.222, 0.002);
-      const brim = new THREE.Mesh(this.sunhatBrimGeo, strawMat);
-      brim.position.set(0, 0.214, 0.004);
-      brim.rotation.x = -0.06;
-      const hair = new THREE.Mesh(this.hairShortGeo, hairMat);
-      hair.position.set(0, 0.178, -0.004);
-      hair.rotation.x = -0.2;
-      headPivot.add(hair, crown, ribbon, brim);
-    } else {
-      const hair = new THREE.Mesh(this.hairShortGeo, hairMat);
-      hair.position.set(0, 0.182, -0.004);
-      hair.rotation.x = -0.18;
-      headPivot.add(hair);
-
-      if (appearance.headgear === 'ponytail') {
-        const tail = new THREE.Mesh(this.ponytailGeo, hairMat);
-        tail.position.set(0, 0.165, -0.105);
-        tail.rotation.x = 0.22;
-        headPivot.add(tail);
-      }
-    }
-
-    // Arms (left = +X, right = -X)
-    const armSleeveMat = appearance.isWetsuit ? topMat : skinMat;
-
-    const leftShoulderPivot = new THREE.Group();
-    leftShoulderPivot.position.set(0.205, 0.42, 0);
-    torsoPivot.add(leftShoulderPivot);
-    const leftUpperArm = new THREE.Mesh(this.upperArmGeo, armSleeveMat);
-    leftUpperArm.position.set(0, -0.13, 0);
-    leftShoulderPivot.add(leftUpperArm);
-
-    const leftElbowPivot = new THREE.Group();
-    leftElbowPivot.position.set(0, -0.26, 0);
-    leftShoulderPivot.add(leftElbowPivot);
-    const leftForearm = new THREE.Mesh(this.forearmGeo, skinMat);
-    leftForearm.position.set(0, -0.135, 0);
-    leftElbowPivot.add(leftForearm);
-
-    const rightShoulderPivot = new THREE.Group();
-    rightShoulderPivot.position.set(-0.205, 0.42, 0);
-    torsoPivot.add(rightShoulderPivot);
-    const rightUpperArm = new THREE.Mesh(this.upperArmGeo, armSleeveMat);
-    rightUpperArm.position.set(0, -0.13, 0);
-    rightShoulderPivot.add(rightUpperArm);
-
-    const rightElbowPivot = new THREE.Group();
-    rightElbowPivot.position.set(0, -0.26, 0);
-    rightShoulderPivot.add(rightElbowPivot);
-    const rightForearm = new THREE.Mesh(this.forearmGeo, skinMat);
-    rightForearm.position.set(0, -0.135, 0);
-    rightElbowPivot.add(rightForearm);
-
-    // Optional tucked 3D surfboard under right arm
-    if (appearance.surfboard) {
-      const boardGeo = this.surfboardGeos.get(appearance.surfboard);
-      if (boardGeo) {
-        const boardMesh = new THREE.Mesh(boardGeo, this.surfboardMat);
-        // Roll deck flat against right hip/ribcage, fin facing outward (-X), nose tilted gently up (+Z)
-        boardMesh.position.set(-0.258, 0.14, 0.10);
-        boardMesh.rotation.order = 'YXZ';
-        boardMesh.rotation.z = -Math.PI * 0.46;
-        boardMesh.rotation.x = -0.16;
-        boardMesh.rotation.y = 0.04;
-        torsoPivot.add(boardMesh);
-      }
-    }
-
-    // Legs (left = +X, right = -X)
-    const buildLeg = (sideX: number) => {
-      const hipPivot = new THREE.Group();
-      hipPivot.position.set(sideX, 0, 0);
-      pelvisGroup.add(hipPivot);
-
-      const thighMesh = new THREE.Mesh(this.thighGeo, skinMat);
-      thighMesh.position.set(0, -THIGH_LEN * 0.5, 0);
-      hipPivot.add(thighMesh);
-
-      if (!appearance.isSundress) {
-        const shortsSleeve = new THREE.Mesh(this.shortsSleeveGeo, bottomMat);
-        shortsSleeve.position.set(0, -0.115, 0);
-        hipPivot.add(shortsSleeve);
-      }
-
-      const kneePivot = new THREE.Group();
-      kneePivot.position.set(0, -THIGH_LEN, 0);
-      hipPivot.add(kneePivot);
-
-      const calfMesh = new THREE.Mesh(this.calfGeo, skinMat);
-      calfMesh.position.set(0, -(CALF_LEN - 0.03) * 0.5, 0);
-      kneePivot.add(calfMesh);
-
-      const footMesh = new THREE.Mesh(this.footGeo, shoeMat);
-      // Bottom of foot strictly at y = -CALF_LEN (-0.470m) so sole sits flush on sand
-      footMesh.position.set(0, -CALF_LEN + 0.026, 0.055);
-      kneePivot.add(footMesh);
-
-      return { hipPivot, kneePivot };
-    };
-
-    const leftLeg = buildLeg(0.095);
-    const rightLeg = buildLeg(-0.095);
-
-    root.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = false;
-      }
-    });
-
     this.rootGroup.add(root);
+
     const rig: BeachPersonRig = {
       root,
-      pelvisGroup,
-      torsoPivot,
-      headPivot,
-      leftShoulderPivot,
-      leftElbowPivot,
-      rightShoulderPivot,
-      rightElbowPivot,
-      leftHipPivot: leftLeg.hipPivot,
-      leftKneePivot: leftLeg.kneePivot,
-      rightHipPivot: rightLeg.hipPivot,
-      rightKneePivot: rightLeg.kneePivot,
-      heightScale: appearance.heightScale,
+      appearance,
+      heightScale: appearance.targetHeightM / BASE_MODEL_HEIGHT_M,
       hasSurfboard: Boolean(appearance.surfboard),
+      skeleton: null,
+      ponytailMount: null,
       worldX: 0,
       worldZ: 0,
       yaw: 0,
@@ -871,6 +768,508 @@ export class PacificBeachLife {
     };
     this.allRigs.push(rig);
     return rig;
+  }
+
+  private async loadSharedMakeHumanBase(): Promise<void> {
+    this.baseModelLoading = true;
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(resolveAssetUrl('models/skater.glb'));
+
+      if (this.disposed) {
+        this.disposeObjectHierarchy(gltf.scene);
+        return;
+      }
+
+      const baseScene = gltf.scene;
+      baseScene.position.set(0, 0, 0);
+      baseScene.rotation.set(0, 0, 0);
+      baseScene.scale.set(1, 1, 1);
+
+      // Strip skateboard meshes once from the shared base scene and dispose them immediately
+      const toRemove: THREE.Object3D[] = [];
+      baseScene.traverse((child) => {
+        if (isSkateboardNode(child.name)) {
+          toRemove.push(child);
+        }
+      });
+      for (const obj of toRemove) {
+        obj.removeFromParent();
+        this.disposeObjectHierarchy(obj);
+      }
+
+      baseScene.updateMatrixWorld(true);
+      this.baseGltfScene = baseScene;
+
+      for (let i = 0; i < this.allRigs.length; i++) {
+        this.instantiateMakeHumanRig(this.allRigs[i], baseScene);
+      }
+
+      this.baseModelLoaded = true;
+      this.updateInternal(0.001);
+    } catch (err) {
+      console.warn('[PacificBeachLife] Failed to load MakeHuman GLB:', err);
+    } finally {
+      this.baseModelLoading = false;
+    }
+  }
+
+  private instantiateMakeHumanRig(rig: BeachPersonRig, baseScene: THREE.Object3D): void {
+    const modelRoot = SkeletonUtils.clone(baseScene);
+    const s = rig.heightScale;
+
+    // Reset rig.root to identity while precomputing bone-local axes so axis vectors
+    // are strictly in rig.root local space regardless of initial path yaw.
+    rig.root.position.set(0, 0, 0);
+    rig.root.rotation.set(0, 0, 0);
+
+    // Bind-pose character faces -X and soles sit at y = 0.162.
+    // Rotate +PI/2 around Y so character faces +Z in rig.root space, and drop soles to y = 0.
+    modelRoot.rotation.set(0, Math.PI / 2, 0);
+    modelRoot.scale.setScalar(s);
+    modelRoot.position.set(0, -BASE_MODEL_SOLE_Y * s, 0);
+    rig.root.add(modelRoot);
+
+    const bonesByName: Record<string, THREE.Bone> = {};
+    modelRoot.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          const skinned = mesh as THREE.SkinnedMesh;
+          skinned.frustumCulled = false;
+          if (skinned.skeleton) {
+            this.clonedSkins.push(skinned.skeleton);
+          }
+        }
+        this.customizeBeachMesh(rig.appearance, mesh);
+      } else if ((child as THREE.Bone).isBone) {
+        const bone = child as THREE.Bone;
+        bonesByName[bone.name] = bone;
+      }
+    });
+
+    rig.root.updateMatrixWorld(true);
+
+    const makeCtrl = (name: string): MakeHumanBoneCtrl | null => {
+      const bone = bonesByName[name];
+      if (!bone) return null;
+      bone.getWorldQuaternion(this.tmpQuatA);
+      this.tmpQuatB.copy(this.tmpQuatA).invert();
+      return {
+        bone,
+        restQuat: bone.quaternion.clone(),
+        ax: new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQuatB).normalize(),
+        ay: new THREE.Vector3(0, 1, 0).applyQuaternion(this.tmpQuatB).normalize(),
+        az: new THREE.Vector3(0, 0, 1).applyQuaternion(this.tmpQuatB).normalize(),
+      };
+    };
+
+    const pelvis = makeCtrl('pelvis');
+    const spine1 = makeCtrl('spine_01');
+    const spine2 = makeCtrl('spine_02');
+    const neck = makeCtrl('neck_01');
+    const head = makeCtrl('head');
+    const thighL = makeCtrl('thigh_l');
+    const calfL = makeCtrl('calf_l');
+    const footL = makeCtrl('foot_l');
+    const thighR = makeCtrl('thigh_r');
+    const calfR = makeCtrl('calf_r');
+    const footR = makeCtrl('foot_r');
+    const upperarmL = makeCtrl('upperarm_l');
+    const lowerarmL = makeCtrl('lowerarm_l');
+    const upperarmR = makeCtrl('upperarm_r');
+    const lowerarmR = makeCtrl('lowerarm_r');
+
+    if (
+      pelvis &&
+      spine1 &&
+      spine2 &&
+      neck &&
+      head &&
+      thighL &&
+      calfL &&
+      footL &&
+      thighR &&
+      calfR &&
+      footR &&
+      upperarmL &&
+      lowerarmL &&
+      upperarmR &&
+      lowerarmR
+    ) {
+      const pelvisUpLocal = new THREE.Vector3(0, 1, 0);
+      if (pelvis.bone.parent) {
+        pelvis.bone.parent.getWorldQuaternion(this.tmpQuatA);
+        this.tmpQuatA.invert();
+        pelvisUpLocal.applyQuaternion(this.tmpQuatA).normalize();
+      }
+
+      rig.skeleton = {
+        pelvis,
+        spine1,
+        spine2,
+        neck,
+        head,
+        thighL,
+        calfL,
+        footL,
+        thighR,
+        calfR,
+        footR,
+        upperarmL,
+        lowerarmL,
+        upperarmR,
+        lowerarmR,
+        pelvisRestPos: pelvis.bone.position.clone(),
+        pelvisUpLocal,
+      };
+
+      this.attachHeadgearAndHair(rig, head.bone);
+
+      if (rig.appearance.surfboard) {
+        this.attachSurfboardMount(rig, spine2.bone);
+        // Gently curl right-hand fingers around surfboard rail once at setup
+        const handR = bonesByName['hand_r'];
+        if (handR) {
+          handR.traverse((f) => {
+            if (f !== handR && (f as THREE.Bone).isBone) {
+              f.rotateX(0.32);
+            }
+          });
+        }
+      }
+    }
+  }
+
+  private customizeBeachMesh(appearance: FigureAppearance, mesh: THREE.Mesh): void {
+    // Hide winter beanie and heavy skate hoodie collar across all sunny California beachgoers
+    if (
+      mesh.name === 'SkaterBeanie' ||
+      mesh.name === 'SkaterBeanieCuff' ||
+      mesh.name === 'SkaterHood'
+    ) {
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
+    // Small facial details (eyes, eyebrows, eyelashes) skip shadow pass for rock-solid 60 FPS
+    if (
+      mesh.name === 'Skater_eyebrow001' ||
+      mesh.name === 'Skater_eyelashes01' ||
+      mesh.name === 'Skater_low-poly'
+    ) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+
+    if (!mesh.material) return;
+    const isArray = Array.isArray(mesh.material);
+    const srcMats: THREE.Material[] = isArray
+      ? (mesh.material as THREE.Material[])
+      : [mesh.material as THREE.Material];
+    const clonedMats = srcMats.map((m) => {
+      const c = m.clone();
+      this.trackedMaterials.push(c);
+      return c;
+    });
+    mesh.material = isArray ? clonedMats : clonedMats[0];
+
+    for (const rawMat of clonedMats) {
+      const mat = rawMat as THREE.MeshStandardMaterial;
+      if (!mat) continue;
+
+      if (mat.name === 'Human.body') {
+        mat.color.setHex(appearance.skinTintHex);
+        mat.roughness = 0.72;
+        mat.metalness = 0.02;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'Human.male_casualsuit02') {
+        this.applyBeachOutfitShader(mat, appearance);
+        mat.roughness = appearance.outfitStyle === 'wetsuit' ? 0.56 : 0.82;
+        mat.metalness = appearance.outfitStyle === 'wetsuit' ? 0.06 : 0.02;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'Human.shoes06') {
+        mat.color.setHex(appearance.shoeHex);
+        mat.roughness = appearance.outfitStyle === 'wetsuit' ? 0.64 : 0.74;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'SkaterShoeSole') {
+        mat.color.setHex(appearance.soleHex);
+        mat.roughness = 0.78;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'SkaterShoeFoxing') {
+        mat.color.setHex(
+          appearance.outfitStyle === 'wetsuit' ? appearance.shoeHex : appearance.soleHex
+        );
+        mat.roughness = 0.72;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * Customizes `Human.male_casualsuit02` in bind-pose space into varied summer California beachwear
+   * (tank tops, t-shirts, boardshorts, sundress, 2-vs-2 soccer kits, and wetsuits) with exposed
+   * forearms, calves, and open scoop necklines seamlessly matching the character's exact skin tone.
+   *
+   * All 12 clones share ONE compiled WebGLProgram (`PacificBeachOutfit_v1`) via `customProgramCacheKey`.
+   */
+  private applyBeachOutfitShader(
+    mat: THREE.MeshStandardMaterial,
+    appearance: FigureAppearance
+  ): void {
+    const topCol = new THREE.Color(appearance.topHex);
+    const bottomCol = new THREE.Color(appearance.bottomHex);
+    const accentCol = new THREE.Color(appearance.accentHex);
+    const skinCol = new THREE.Color(BASE_SKIN_HEX).multiply(new THREE.Color(appearance.skinTintHex));
+    const styleCode =
+      appearance.outfitStyle === 'wetsuit'
+        ? 1.0
+        : appearance.outfitStyle === 'soccer'
+          ? 2.0
+          : appearance.outfitStyle === 'sundress'
+            ? 3.0
+            : 0.0;
+
+    mat.customProgramCacheKey = () => 'PacificBeachOutfit_v1';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTopColor = { value: topCol };
+      shader.uniforms.uBottomColor = { value: bottomCol };
+      shader.uniforms.uAccentColor = { value: accentCol };
+      shader.uniforms.uSkinColor = { value: skinCol };
+      shader.uniforms.uSleeveCutoffZ = { value: appearance.sleeveCutoffZ };
+      shader.uniforms.uShortsCutoffY = { value: appearance.shortsCutoffY };
+      shader.uniforms.uNeckOpen = { value: appearance.neckOpen ? 1.0 : 0.0 };
+      shader.uniforms.uStyleMode = { value: styleCode };
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vOutfitRestPos;\n`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvOutfitRestPos = position;\n`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vOutfitRestPos;
+uniform vec3 uTopColor;
+uniform vec3 uBottomColor;
+uniform vec3 uAccentColor;
+uniform vec3 uSkinColor;
+uniform float uSleeveCutoffZ;
+uniform float uShortsCutoffY;
+uniform float uNeckOpen;
+uniform float uStyleMode;
+`
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+float fabricLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+// Suppress the circular Munich chest emblem from the source hoodie texture while keeping natural cloth folds
+float chestLogoDist = length(vec2(vOutfitRestPos.z, vOutfitRestPos.y - 1.38));
+float inChestLogo = step(vOutfitRestPos.x, -0.04) * (1.0 - smoothstep(0.09, 0.14, chestLogoDist));
+float cleanLuma = mix(min(fabricLuma, 0.21), 0.165, inChestLogo);
+float fabricShade = clamp(0.86 + (cleanLuma - 0.15) * 0.95, 0.76, 1.05);
+float skinShade = mix(1.0, fabricShade, 0.10);
+
+float isTop = smoothstep(1.09, 1.13, vOutfitRestPos.y);
+vec3 clothCol = mix(uBottomColor, uTopColor, isTop);
+
+if (uStyleMode > 0.5 && uStyleMode < 1.5) {
+  // Wetsuit / spring rashguard shoulder & chest panel + collar trim
+  float yoke = smoothstep(1.48, 1.54, vOutfitRestPos.y) * smoothstep(0.08, 0.18, abs(vOutfitRestPos.z));
+  float collarBand = smoothstep(1.62, 1.65, vOutfitRestPos.y);
+  clothCol = mix(clothCol, uAccentColor, clamp(yoke * 0.85 + collarBand * 0.7, 0.0, 1.0));
+} else if (uStyleMode >= 1.5 && uStyleMode < 2.5) {
+  // 2-vs-2 Beach Soccer athletic chest band + shorts side stripe
+  float chestBand = smoothstep(0.032, 0.01, abs(vOutfitRestPos.y - 1.38)) * step(1.22, vOutfitRestPos.y);
+  float shortSide = (1.0 - isTop) * (1.0 - smoothstep(0.015, 0.035, abs(vOutfitRestPos.x + 0.03)));
+  clothCol = mix(clothCol, uAccentColor, clamp(chestBand * 0.92 + shortSide * 0.72, 0.0, 1.0));
+} else if (uStyleMode >= 2.5) {
+  // Coastal romper / dress top with braided waist sash
+  float belt = smoothstep(0.025, 0.008, abs(vOutfitRestPos.y - 1.12));
+  clothCol = mix(clothCol, uAccentColor, belt * 0.88);
+} else {
+  // Casual beach tee / shorts trim
+  float hemLine = smoothstep(0.020, 0.005, abs(vOutfitRestPos.y - 1.13));
+  clothCol = mix(clothCol, uAccentColor, hemLine * 0.55);
+}
+
+float isArmSkin = step(1.24, vOutfitRestPos.y) * smoothstep(uSleeveCutoffZ - 0.012, uSleeveCutoffZ + 0.012, abs(vOutfitRestPos.z));
+float isLegSkin = step(0.02, uShortsCutoffY) * (1.0 - smoothstep(uShortsCutoffY - 0.012, uShortsCutoffY + 0.012, vOutfitRestPos.y)) * step(vOutfitRestPos.y, 1.08);
+float neckDist = length(vec2(vOutfitRestPos.z / 0.105, (vOutfitRestPos.y - 1.65) / 0.12));
+float isNeckSkin = step(0.5, uNeckOpen) * (1.0 - smoothstep(0.74, 0.95, neckDist)) * smoothstep(0.01, -0.05, vOutfitRestPos.x);
+float skinMask = clamp(max(max(isArmSkin, isLegSkin), isNeckSkin), 0.0, 1.0);
+
+vec3 finalFabric = clothCol * fabricShade;
+vec3 finalSkin = uSkinColor * skinShade;
+diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
+`
+        );
+    };
+  }
+
+  private attachHeadgearAndHair(rig: BeachPersonRig, headBone: THREE.Bone): void {
+    const app = rig.appearance;
+    const hairMat = this.getMaterial(app.hairHex, 0.82, 0.02);
+
+    // Sculpted natural hair covering crown, temples & hairline (no exposed bald scalp)
+    const hair = new THREE.Mesh(this.hairCrownGeo, hairMat);
+    hair.position.set(0, 0.062, -0.010);
+    hair.scale.set(0.96, 0.96, 1.01);
+    hair.castShadow = false;
+    hair.receiveShadow = false;
+    headBone.add(hair);
+
+    if (app.headgear === 'short_hair' || app.headgear === 'ponytail') {
+      const fringe = new THREE.Mesh(this.hairFringeGeo, hairMat);
+      fringe.position.set(0, 0.098, 0.022);
+      fringe.scale.set(0.95, 0.54, 0.88);
+      fringe.rotation.x = 0.16;
+      fringe.castShadow = false;
+      fringe.receiveShadow = false;
+      headBone.add(fringe);
+    }
+
+    if (app.headgear === 'ponytail') {
+      const mount = new THREE.Group();
+      mount.position.set(0, 0.05, -0.105);
+      mount.rotation.x = 0.28;
+      headBone.add(mount);
+
+      const tail = new THREE.Mesh(this.ponytailGeo, hairMat);
+      tail.castShadow = false;
+      tail.receiveShadow = false;
+      mount.add(tail);
+      rig.ponytailMount = mount;
+    } else if (app.headgear === 'cap') {
+      const capMat = this.getMaterial(app.accentHex, 0.78, 0.03);
+      const crown = new THREE.Mesh(this.capCrownGeo, capMat);
+      crown.position.set(0, 0.072, -0.004);
+      crown.castShadow = false;
+      crown.receiveShadow = false;
+
+      const brim = new THREE.Mesh(this.capBrimGeo, capMat);
+      brim.position.set(0, 0.078, 0.068);
+      brim.rotation.x = 0.14;
+      brim.castShadow = false;
+      brim.receiveShadow = false;
+      headBone.add(crown, brim);
+    } else if (app.headgear === 'sunhat') {
+      const strawMat = this.getMaterial(0xd9be8a, 0.86, 0.01);
+      const ribbonMat = this.getMaterial(app.accentHex, 0.76, 0.02);
+
+      const crown = new THREE.Mesh(this.sunhatCrownGeo, strawMat);
+      crown.position.set(0, 0.132, -0.006);
+      crown.castShadow = true;
+      crown.receiveShadow = false;
+
+      const ribbon = new THREE.Mesh(this.sunhatCrownGeo, ribbonMat);
+      ribbon.scale.set(1.04, 0.24, 1.04);
+      ribbon.position.set(0, 0.102, -0.006);
+      ribbon.castShadow = false;
+      ribbon.receiveShadow = false;
+
+      const brim = new THREE.Mesh(this.sunhatBrimGeo, strawMat);
+      brim.position.set(0, 0.094, -0.004);
+      brim.rotation.x = -0.06;
+      brim.castShadow = true;
+      brim.receiveShadow = false;
+
+      headBone.add(crown, ribbon, brim);
+    }
+
+    if (app.sunglasses) {
+      const frameMat = this.getMaterial(0x181c22, 0.35, 0.35);
+      const lensMat = this.getMaterial(0x090d14, 0.12, 0.75);
+
+      const glassesGroup = new THREE.Group();
+      glassesGroup.position.set(0, 0.026, 0.104);
+      headBone.add(glassesGroup);
+
+      const lensL = new THREE.Mesh(this.shadesLensGeo, lensMat);
+      lensL.position.set(0.027, 0, 0);
+      const lensR = new THREE.Mesh(this.shadesLensGeo, lensMat);
+      lensR.position.set(-0.027, 0, 0);
+      const bridge = new THREE.Mesh(this.shadesBridgeGeo, frameMat);
+      bridge.position.set(0, 0.008, 0);
+      const armL = new THREE.Mesh(this.shadesArmGeo, frameMat);
+      armL.position.set(0.052, 0.006, -0.044);
+      const armR = new THREE.Mesh(this.shadesArmGeo, frameMat);
+      armR.position.set(-0.052, 0.006, -0.044);
+
+      glassesGroup.add(lensL, lensR, bridge, armL, armR);
+    }
+  }
+
+  private attachSurfboardMount(rig: BeachPersonRig, spine2Bone: THREE.Bone): void {
+    const livery = rig.appearance.surfboard;
+    if (!livery) return;
+    const boardGeo = this.surfboardGeos.get(livery);
+    if (!boardGeo) return;
+
+    // Align boardMount upright with rig.root (+X, +Y, +Z) inside spine_02
+    spine2Bone.getWorldQuaternion(this.tmpQuatA);
+    const boardMount = new THREE.Group();
+    boardMount.quaternion.copy(this.tmpQuatA).invert();
+    spine2Bone.add(boardMount);
+
+    const boardMesh = new THREE.Mesh(boardGeo, this.surfboardMat);
+    // Tucked snugly between right ribcage (-0.18) and cradled right forearm/hand (-0.29..-0.31)
+    boardMesh.position.set(-0.264, -0.015, 0.14);
+    boardMesh.rotation.order = 'YXZ';
+    boardMesh.rotation.z = -Math.PI * 0.45;
+    boardMesh.rotation.x = -0.15;
+    boardMesh.rotation.y = 0.04;
+    boardMesh.castShadow = true;
+    boardMesh.receiveShadow = false;
+    boardMount.add(boardMesh);
+  }
+
+  private applyBoneAngles(
+    ctrl: MakeHumanBoneCtrl,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    const q = ctrl.bone.quaternion;
+    q.copy(ctrl.restQuat);
+    if (rx !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.ax, rx);
+      q.multiply(this.tmpQuatA);
+    }
+    if (ry !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.ay, ry);
+      q.multiply(this.tmpQuatA);
+    }
+    if (rz !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.az, rz);
+      q.multiply(this.tmpQuatA);
+    }
+  }
+
+  private applyPelvisOffset(
+    sk: MakeHumanSkeletonRig,
+    deltaY: number,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    sk.pelvis.bone.position
+      .copy(sk.pelvisRestPos)
+      .addScaledVector(sk.pelvisUpLocal, deltaY);
+    this.applyBoneAngles(sk.pelvis, rx, ry, rz);
   }
 
   private buildVignetteStrollers(): void {
@@ -894,30 +1293,41 @@ export class PacificBeachLife {
       'centripetal'
     );
 
-    const partnerA = this.buildPersonRig(
+    const partnerA = this.createPersonSlot(
       {
-        heightScale: 1.03,
-        skinHex: 0xc98a63,
+        targetHeightM: 1.82,
+        skinTintHex: 0xf4dcc8,
         topHex: 0xf4f1e8,
         bottomHex: 0x1d405c,
         hairHex: 0x2e2119,
         shoeHex: 0xc8a472,
+        soleHex: 0xf2efe6,
         accentHex: 0x1f7f8c,
+        sleeveCutoffZ: 0.31,
+        shortsCutoffY: 0.74,
+        neckOpen: true,
+        outfitStyle: 'casual',
         headgear: 'cap',
+        sunglasses: true,
       },
       1.1
     );
-    const partnerB = this.buildPersonRig(
+    const partnerB = this.createPersonSlot(
       {
-        heightScale: 0.97,
-        skinHex: 0xdfa27a,
+        targetHeightM: 1.69,
+        skinTintHex: 0xffe6d2,
         topHex: 0xe66f58,
-        bottomHex: 0xe66f58,
-        hairHex: 0x4f301b,
+        bottomHex: 0xf4efe4,
+        hairHex: 0x5c371f,
         shoeHex: 0xd9be8a,
+        soleHex: 0xe8dcc2,
         accentHex: 0x1f7f8c,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.78,
+        neckOpen: true,
+        outfitStyle: 'sundress',
         headgear: 'sunhat',
-        isSundress: true,
+        sunglasses: true,
       },
       2.3
     );
@@ -950,14 +1360,20 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const walkerRig = this.buildPersonRig(
+    const walkerRig = this.createPersonSlot(
       {
-        heightScale: 1.0,
-        skinHex: 0x8c563a,
+        targetHeightM: 1.77,
+        skinTintHex: 0x9b6446,
         topHex: 0xf2c852,
         bottomHex: 0x207b88,
-        hairHex: 0x1a1615,
+        hairHex: 0x191514,
         shoeHex: 0x3b3d44,
+        soleHex: 0xe8e4da,
+        accentHex: 0x164e63,
+        sleeveCutoffZ: 0.31,
+        shortsCutoffY: 0.74,
+        neckOpen: true,
+        outfitStyle: 'casual',
         headgear: 'short_hair',
       },
       3.7
@@ -990,14 +1406,20 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const joggerRig = this.buildPersonRig(
+    const joggerRig = this.createPersonSlot(
       {
-        heightScale: 1.02,
-        skinHex: 0xdca57c,
+        targetHeightM: 1.72,
+        skinTintHex: 0xffebd8,
         topHex: 0x1a7f8c,
         bottomHex: 0x232a36,
-        hairHex: 0x3a2617,
+        hairHex: 0x422a19,
         shoeHex: 0xf2f0ea,
+        soleHex: 0x22d3ee,
+        accentHex: 0x38bdf8,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.80,
+        neckOpen: true,
+        outfitStyle: 'casual',
         headgear: 'ponytail',
       },
       5.1
@@ -1041,16 +1463,22 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const westWalkerRig = this.buildPersonRig(
+    const westWalkerRig = this.createPersonSlot(
       {
-        heightScale: 0.99,
-        skinHex: 0xc2835c,
+        targetHeightM: 1.79,
+        skinTintHex: 0xd9ad8a,
         topHex: 0x203b58,
         bottomHex: 0xe8d9b8,
         hairHex: 0x221b17,
         shoeHex: 0x997950,
+        soleHex: 0xf0ece0,
         accentHex: 0xe66f58,
+        sleeveCutoffZ: 0.31,
+        shortsCutoffY: 0.75,
+        neckOpen: true,
+        outfitStyle: 'casual',
         headgear: 'cap',
+        sunglasses: true,
       },
       6.4
     );
@@ -1079,17 +1507,21 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const surfer1 = this.buildPersonRig(
+    const surfer1 = this.createPersonSlot(
       {
-        heightScale: 1.04,
-        skinHex: 0xcf916a,
-        topHex: 0x262930,
+        targetHeightM: 1.84,
+        skinTintHex: 0xf5d6bc,
+        topHex: 0x242832,
         bottomHex: 0x1b7f8d,
-        hairHex: 0x5c3c22,
-        shoeHex: 0xc79d70,
+        hairHex: 0x6a4728,
+        shoeHex: 0x1c2028,
+        soleHex: 0x11151b,
         accentHex: 0x23a2b0,
+        sleeveCutoffZ: 1.0,
+        shortsCutoffY: 0.74,
+        neckOpen: false,
+        outfitStyle: 'wetsuit',
         headgear: 'short_hair',
-        isWetsuit: true,
         surfboard: 'turquoise_stripe',
       },
       8.1
@@ -1121,17 +1553,22 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const surfer2 = this.buildPersonRig(
+    const surfer2 = this.createPersonSlot(
       {
-        heightScale: 1.01,
-        skinHex: 0x8f593c,
-        topHex: 0x232830,
+        targetHeightM: 1.80,
+        skinTintHex: 0xa16747,
+        topHex: 0x1e242d,
         bottomHex: 0xe6be4a,
-        hairHex: 0x161414,
-        shoeHex: 0x8f593c,
+        hairHex: 0x181515,
+        shoeHex: 0x1e232b,
+        soleHex: 0x12151a,
         accentHex: 0xd9563b,
+        sleeveCutoffZ: 0.34,
+        shortsCutoffY: 0.73,
+        neckOpen: false,
+        outfitStyle: 'wetsuit',
         headgear: 'short_hair',
-        isWetsuit: true,
+        sunglasses: true,
         surfboard: 'yellow_red_longboard',
       },
       9.4
@@ -1163,17 +1600,21 @@ export class PacificBeachLife {
       true,
       'centripetal'
     );
-    const surfer3 = this.buildPersonRig(
+    const surfer3 = this.createPersonSlot(
       {
-        heightScale: 0.98,
-        skinHex: 0xdba078,
+        targetHeightM: 1.71,
+        skinTintHex: 0xffebd6,
         topHex: 0x1c536d,
         bottomHex: 0xea6d49,
         hairHex: 0x452b19,
-        shoeHex: 0xdba078,
+        shoeHex: 0x1c222a,
+        soleHex: 0xf4f0e4,
         accentHex: 0xf4f0e4,
+        sleeveCutoffZ: 1.0,
+        shortsCutoffY: 0.76,
+        neckOpen: false,
+        outfitStyle: 'wetsuit',
         headgear: 'ponytail',
-        isWetsuit: true,
         surfboard: 'sunset_orange',
       },
       10.8
@@ -1195,42 +1636,67 @@ export class PacificBeachLife {
   }
 
   private buildVignetteSoccer(): void {
+    // Contrasting 2-vs-2 summer beach-soccer kits:
+    // Team Coral-Orange (players 0 & 2) vs Team Turquoise-Blue (players 1 & 3)
     const playerAppearances: FigureAppearance[] = [
       {
-        heightScale: 1.02,
-        skinHex: 0xc98a63,
-        topHex: 0xe66b4c,
-        bottomHex: 0x1f3a56,
+        targetHeightM: 1.81,
+        skinTintHex: 0xf4d3b6,
+        topHex: 0xf05d3b,
+        bottomHex: 0x1c2d42,
         hairHex: 0x261a14,
         shoeHex: 0xf2efe8,
+        soleHex: 0xf05d3b,
+        accentHex: 0xfaf6ec,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.78,
+        neckOpen: true,
+        outfitStyle: 'soccer',
         headgear: 'short_hair',
       },
       {
-        heightScale: 0.99,
-        skinHex: 0x8b5538,
-        topHex: 0xf4c74f,
-        bottomHex: 0x232933,
+        targetHeightM: 1.76,
+        skinTintHex: 0x9c6244,
+        topHex: 0x1394a3,
+        bottomHex: 0x1e242d,
         hairHex: 0x161414,
         shoeHex: 0x1e2025,
-        accentHex: 0x1f7f8c,
+        soleHex: 0x1394a3,
+        accentHex: 0xfaf6ec,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.78,
+        neckOpen: true,
+        outfitStyle: 'soccer',
         headgear: 'cap',
       },
       {
-        heightScale: 1.03,
-        skinHex: 0xdfa278,
-        topHex: 0x1d8a96,
-        bottomHex: 0xf3efe4,
-        hairHex: 0x4b2e1b,
-        shoeHex: 0xdfa278,
+        targetHeightM: 1.78,
+        skinTintHex: 0xffe7d2,
+        topHex: 0xf05d3b,
+        bottomHex: 0x1c2d42,
+        hairHex: 0x704b27,
+        shoeHex: 0xf2efe8,
+        soleHex: 0x1c2d42,
+        accentHex: 0xfaf6ec,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.78,
+        neckOpen: true,
+        outfitStyle: 'soccer',
         headgear: 'short_hair',
       },
       {
-        heightScale: 0.98,
-        skinHex: 0xb8764f,
-        topHex: 0xf4f0e6,
-        bottomHex: 0x1d405c,
+        targetHeightM: 1.70,
+        skinTintHex: 0xd49d78,
+        topHex: 0x1394a3,
+        bottomHex: 0x1e242d,
         hairHex: 0x231915,
-        shoeHex: 0x303642,
+        shoeHex: 0xeae6dc,
+        soleHex: 0x1394a3,
+        accentHex: 0xfaf6ec,
+        sleeveCutoffZ: 0.215,
+        shortsCutoffY: 0.78,
+        neckOpen: true,
+        outfitStyle: 'soccer',
         headgear: 'ponytail',
       },
     ];
@@ -1239,7 +1705,7 @@ export class PacificBeachLife {
       const ang = (i / 4) * Math.PI * 2 + 0.18;
       const ax = SOCCER_CENTER_X + Math.cos(ang) * SOCCER_RING_RADIUS;
       const az = SOCCER_CENTER_Z + Math.sin(ang) * SOCCER_RING_RADIUS;
-      const rig = this.buildPersonRig(playerAppearances[i], 12 + i * 1.7);
+      const rig = this.createPersonSlot(playerAppearances[i], 12 + i * 1.7);
       this.soccerPlayers.push({
         rig,
         anchorX: ax,
@@ -1332,13 +1798,19 @@ export class PacificBeachLife {
         rig.yaw = yaw;
 
         const phase = agent.stridePhase + i * 0.45;
-        this.applyLocomotionPose(rig, phase, agent.isJogger ? 1.35 : 1.0, 0, agent.isJogger);
+        const partnerGlance =
+          agent.rigs.length === 2
+            ? (i === 0 ? -0.14 : 0.14) + Math.sin(this.elapsedSec * 0.7 + rig.seed) * 0.16
+            : 0;
 
-        // Couple occasionally turns head slightly toward partner
-        if (agent.rigs.length === 2) {
-          const glance = Math.sin(this.elapsedSec * 0.7 + rig.seed) * 0.16;
-          rig.headPivot.rotation.y += (i === 0 ? -0.14 : 0.14) + glance;
-        }
+        this.applyLocomotionPose(
+          rig,
+          phase,
+          agent.isJogger ? 1.35 : 1.0,
+          0,
+          agent.isJogger,
+          partnerGlance
+        );
       }
     }
   }
@@ -1360,8 +1832,7 @@ export class PacificBeachLife {
         s.progress = (s.progress + (s.speed * speedFactor * dt) / s.curveLen) % 1;
         s.gazeBlend = Math.max(0, s.gazeBlend - dt * 2.4);
 
-        const crossedPause =
-          prevU < s.pauseU && s.progress >= s.pauseU;
+        const crossedPause = prevU < s.pauseU && s.progress >= s.pauseU;
         if (crossedPause) {
           s.progress = s.pauseU;
           s.isPaused = true;
@@ -1383,7 +1854,7 @@ export class PacificBeachLife {
       s.rig.worldZ = this.tmpPos.z;
       s.rig.yaw = yaw;
 
-      this.applyLocomotionPose(s.rig, s.stridePhase, 1 - s.gazeBlend, s.gazeBlend, false);
+      this.applyLocomotionPose(s.rig, s.stridePhase, 1 - s.gazeBlend, s.gazeBlend, false, 0);
     }
   }
 
@@ -1456,8 +1927,16 @@ export class PacificBeachLife {
       let windUp = 0;
       if (i === this.passToIdx && u > 0.68) {
         const approach = smoothstep5((u - 0.68) / 0.32);
-        targetX = THREE.MathUtils.lerp(p.anchorX, this.passEnd.x - (this.passEnd.x - SOCCER_CENTER_X) * 0.08, approach * 0.65);
-        targetZ = THREE.MathUtils.lerp(p.anchorZ, this.passEnd.z - (this.passEnd.z - SOCCER_CENTER_Z) * 0.08, approach * 0.65);
+        targetX = THREE.MathUtils.lerp(
+          p.anchorX,
+          this.passEnd.x - (this.passEnd.x - SOCCER_CENTER_X) * 0.08,
+          approach * 0.65
+        );
+        targetZ = THREE.MathUtils.lerp(
+          p.anchorZ,
+          this.passEnd.z - (this.passEnd.z - SOCCER_CENTER_Z) * 0.08,
+          approach * 0.65
+        );
         windUp = approach;
       }
 
@@ -1478,66 +1957,153 @@ export class PacificBeachLife {
     phase: number,
     moveBlend: number,
     gazeBlend: number,
-    isJogger: boolean
+    isJogger: boolean,
+    extraHeadYaw: number
   ): void {
+    const sk = rig.skeleton;
+    if (!sk) return;
+
     const sinP = Math.sin(phase);
     const cosP = Math.cos(phase);
 
-    const hipAmp = (isJogger ? 0.46 : 0.34) * moveBlend;
-    const kneeAmp = (isJogger ? 0.72 : 0.44) * moveBlend;
+    const hipAmp = (isJogger ? 0.40 : 0.32) * moveBlend;
+    const kneeAmp = (isJogger ? 0.56 : 0.44) * moveBlend;
 
-    // Legs (negative rotation.x swings forward +Z, positive rotation.x bends knee backward -Z)
-    const leftHipRx = -hipAmp * sinP + 0.04 * gazeBlend;
-    const rightHipRx = hipAmp * sinP - 0.04 * gazeBlend;
+    // Legs: -rx swings forward (+Z), +rx swings backward (-Z); +rx bends knee backward (-Z)
+    const leftHipDelta = -hipAmp * sinP + 0.04 * gazeBlend;
+    const rightHipDelta = hipAmp * sinP - 0.04 * gazeBlend;
 
     const leftSwing = Math.max(0, cosP);
     const rightSwing = Math.max(0, -cosP);
-    const leftKneeRx = (kneeAmp * leftSwing + 0.06 * moveBlend) * (1 - gazeBlend);
-    const rightKneeRx = (kneeAmp * rightSwing + 0.06 * moveBlend) * (1 - gazeBlend);
+    const leftKneeDelta = (kneeAmp * leftSwing + 0.05 * moveBlend) * (1 - gazeBlend);
+    const rightKneeDelta = (kneeAmp * rightSwing + 0.05 * moveBlend) * (1 - gazeBlend);
 
-    rig.leftHipPivot.rotation.x = leftHipRx;
-    rig.leftHipPivot.rotation.z = 0.03 * gazeBlend;
-    rig.leftKneePivot.rotation.x = leftKneeRx;
+    // Subtle ankle roll: heel-strike dorsiflexion & push-off plantarflexion
+    const leftFootDelta =
+      -(leftHipDelta + leftKneeDelta) * 0.48 - 0.10 * sinP * moveBlend;
+    const rightFootDelta =
+      -(rightHipDelta + rightKneeDelta) * 0.48 + 0.10 * sinP * moveBlend;
 
-    rig.rightHipPivot.rotation.x = rightHipRx;
-    rig.rightHipPivot.rotation.z = -0.03 * gazeBlend;
-    rig.rightKneePivot.rotation.x = rightKneeRx;
+    this.applyBoneAngles(
+      sk.thighL,
+      LEG_REST_THIGH_RX + leftHipDelta,
+      0,
+      -LEG_REST_THIGH_RZ + 0.03 * gazeBlend
+    );
+    this.applyBoneAngles(
+      sk.calfL,
+      LEG_REST_CALF_RX + leftKneeDelta,
+      0,
+      -LEG_REST_CALF_RZ
+    );
+    this.applyBoneAngles(
+      sk.footL,
+      LEG_REST_FOOT_RX + leftFootDelta,
+      0,
+      LEG_REST_FOOT_RZ
+    );
 
-    // Exact planted-foot (heel/toe) ground constraint in pelvis local Y
-    const leftRelY = computeFootMinRelY(leftHipRx, leftKneeRx);
-    const rightRelY = computeFootMinRelY(rightHipRx, rightKneeRx);
-    rig.pelvisGroup.position.y = -Math.min(leftRelY, rightRelY);
+    this.applyBoneAngles(
+      sk.thighR,
+      LEG_REST_THIGH_RX + rightHipDelta,
+      0,
+      LEG_REST_THIGH_RZ - 0.03 * gazeBlend
+    );
+    this.applyBoneAngles(
+      sk.calfR,
+      LEG_REST_CALF_RX + rightKneeDelta,
+      0,
+      LEG_REST_CALF_RZ
+    );
+    this.applyBoneAngles(
+      sk.footR,
+      LEG_REST_FOOT_RX + rightFootDelta,
+      0,
+      -LEG_REST_FOOT_RZ
+    );
 
-    // Natural counter-rotation & subtle torso sway (positive torso rotation.x leans forward +Z)
-    rig.torsoPivot.rotation.x = (isJogger ? 0.14 : 0.03) * moveBlend + 0.02 * Math.sin(this.elapsedSec * 1.4 + rig.seed) * gazeBlend;
-    rig.torsoPivot.rotation.y = -0.10 * moveBlend * sinP;
-    rig.torsoPivot.rotation.z = 0.035 * moveBlend * cosP;
+    // Exact planted-foot ground constraint in pelvis local space (prevents sand floating or sinking)
+    const leftRelY = computeFootMinRelY(leftHipDelta, leftKneeDelta, leftFootDelta * 0.35);
+    const rightRelY = computeFootMinRelY(rightHipDelta, rightKneeDelta, rightFootDelta * 0.35);
+    const pelvisBob = -MH_NEUTRAL_LEG_SPAN - Math.min(leftRelY, rightRelY);
 
-    // Head scanning out toward waves during surfer pause or relaxed coastal glance while strolling
-    rig.headPivot.rotation.y =
-      gazeBlend > 0.1
+    this.applyPelvisOffset(
+      sk,
+      pelvisBob,
+      0,
+      0.06 * moveBlend * sinP,
+      0.03 * moveBlend * cosP
+    );
+
+    // Spine twist & natural forward jog/walk lean
+    const spineLean =
+      (isJogger ? 0.07 : 0.02) * moveBlend +
+      0.018 * Math.sin(this.elapsedSec * 1.4 + rig.seed) * gazeBlend;
+    const spineTwist = -0.055 * moveBlend * sinP;
+    const spineSway = 0.018 * moveBlend * cosP;
+    this.applyBoneAngles(sk.spine1, spineLean, spineTwist, spineSway);
+    this.applyBoneAngles(sk.spine2, spineLean * 0.7, spineTwist, spineSway * 0.6);
+
+    // Head gaze & bob stabilization
+    const headYaw =
+      (gazeBlend > 0.1
         ? 0.28 * Math.sin(this.elapsedSec * 0.65 + rig.seed) * gazeBlend
-        : 0.08 * Math.sin(this.elapsedSec * 0.9 + rig.seed) * moveBlend;
-    rig.headPivot.rotation.x = -0.04 * gazeBlend + (isJogger ? -0.06 : 0.0);
+        : 0.08 * Math.sin(this.elapsedSec * 0.9 + rig.seed) * moveBlend) + extraHeadYaw;
+    const headPitch = -0.04 * gazeBlend + (isJogger ? -0.05 : 0.0);
+    this.applyBoneAngles(sk.neck, headPitch * 0.4, headYaw * 0.4, 0);
+    this.applyBoneAngles(sk.head, headPitch * 0.6, headYaw * 0.6, 0);
 
-    // Arms
-    const armAmp = (isJogger ? 0.65 : 0.30) * moveBlend;
-    rig.leftShoulderPivot.rotation.x = armAmp * sinP;
-    rig.leftShoulderPivot.rotation.z = 0.07 + 0.03 * moveBlend;
-    rig.leftElbowPivot.rotation.x = isJogger ? -1.25 : -0.18 - 0.12 * Math.max(0, -sinP) * moveBlend;
+    // Dynamic ponytail sway when jogging or walking
+    if (rig.ponytailMount) {
+      rig.ponytailMount.rotation.x =
+        0.26 + (isJogger ? 0.22 + 0.12 * Math.abs(cosP) : 0.06 * Math.abs(cosP)) * moveBlend;
+      rig.ponytailMount.rotation.z = 0.08 * sinP * moveBlend;
+    }
+
+    // Arms: counter-swinging left arm & optional cradled surfboard on right arm
+    const armAmp = (isJogger ? 0.60 : 0.30) * moveBlend;
+    const leftElbowBend = isJogger
+      ? -0.92
+      : -0.14 * Math.max(0, -sinP) * moveBlend;
+    this.applyBoneAngles(
+      sk.upperarmL,
+      ARM_REST_UPPER_RX + armAmp * sinP,
+      0,
+      -ARM_REST_UPPER_RZ - 0.03 * moveBlend
+    );
+    this.applyBoneAngles(
+      sk.lowerarmL,
+      ARM_REST_LOWER_RX + leftElbowBend,
+      ARM_REST_LOWER_RY,
+      ARM_REST_LOWER_RZ
+    );
 
     if (rig.hasSurfboard) {
-      // Right arm securely cradles surfboard tucked under right ribcage/hip
-      const bounce = 0.025 * cosP * moveBlend;
-      rig.rightShoulderPivot.rotation.z = -0.25 + bounce;
-      rig.rightShoulderPivot.rotation.x = 0.08 + 0.04 * sinP * moveBlend;
-      rig.rightElbowPivot.rotation.x = -1.26;
-      rig.rightElbowPivot.rotation.z = 0.20;
+      // Right shoulder & elbow securely cradle the tucked 3D surfboard
+      const carryBounce = 0.025 * cosP * moveBlend;
+      this.applyBoneAngles(
+        sk.upperarmR,
+        0.14 + 0.04 * sinP * moveBlend,
+        0,
+        0.36 + carryBounce
+      );
+      this.applyBoneAngles(sk.lowerarmR, -0.42, 0.65, -0.35);
     } else {
-      rig.rightShoulderPivot.rotation.x = -armAmp * sinP;
-      rig.rightShoulderPivot.rotation.z = -0.07 - 0.03 * moveBlend;
-      rig.rightElbowPivot.rotation.x = isJogger ? -1.25 : -0.18 - 0.12 * Math.max(0, sinP) * moveBlend;
-      rig.rightElbowPivot.rotation.z = 0;
+      const rightElbowBend = isJogger
+        ? -0.92
+        : -0.14 * Math.max(0, sinP) * moveBlend;
+      this.applyBoneAngles(
+        sk.upperarmR,
+        ARM_REST_UPPER_RX - armAmp * sinP,
+        0,
+        ARM_REST_UPPER_RZ + 0.03 * moveBlend
+      );
+      this.applyBoneAngles(
+        sk.lowerarmR,
+        ARM_REST_LOWER_RX + rightElbowBend,
+        -ARM_REST_LOWER_RY,
+        -ARM_REST_LOWER_RZ
+      );
     }
   }
 
@@ -1547,63 +2113,73 @@ export class PacificBeachLife {
     windUp: number,
     kickTimer: number
   ): void {
+    const sk = rig.skeleton;
+    if (!sk) return;
+
     const toeBounce = Math.sin(idlePhase);
-    let rightHipRx = -0.05 + 0.04 * toeBounce;
-    let rightKneeRx = 0.12 + 0.06 * (0.5 + 0.5 * toeBounce);
-    let leftHipRx = 0.05 - 0.03 * toeBounce;
-    let leftKneeRx = 0.10 + 0.06 * (0.5 - 0.5 * toeBounce);
-    let torsoRx = 0.06;
+    let rightHipDelta = -0.05 + 0.04 * toeBounce;
+    let rightKneeDelta = 0.12 + 0.06 * (0.5 + 0.5 * toeBounce);
+    let leftHipDelta = 0.05 - 0.03 * toeBounce;
+    let leftKneeDelta = 0.10 + 0.06 * (0.5 - 0.5 * toeBounce);
+    let torsoRx = 0.05;
     let torsoRy = 0.0;
     let leftArmRx = -0.22 + 0.08 * toeBounce;
     let rightArmRx = -0.18 - 0.08 * toeBounce;
 
     if (kickTimer > 0) {
-      // Crisp kick follow-through (0.46s -> 0.0s)
+      // Crisp kick swing & follow-through (0.46s -> 0.0s)
       const k = 1 - kickTimer / 0.46;
-      const swing = k < 0.36 ? Math.sin((k / 0.36) * Math.PI * 0.5) : Math.cos(((k - 0.36) / 0.64) * Math.PI * 0.5);
-      rightHipRx = THREE.MathUtils.lerp(rightHipRx, -0.86, swing);
-      rightKneeRx = THREE.MathUtils.lerp(rightKneeRx, 0.10, swing);
-      leftHipRx = 0.14 * swing;
-      leftKneeRx = 0.22 * swing;
-      torsoRx = -0.12 * swing;
-      torsoRy = -0.24 * swing;
-      leftArmRx = -0.68 * swing;
-      rightArmRx = 0.48 * swing;
+      const swing =
+        k < 0.36
+          ? Math.sin((k / 0.36) * Math.PI * 0.5)
+          : Math.cos(((k - 0.36) / 0.64) * Math.PI * 0.5);
+      rightHipDelta = THREE.MathUtils.lerp(rightHipDelta, -0.84, swing);
+      rightKneeDelta = THREE.MathUtils.lerp(rightKneeDelta, 0.10, swing);
+      leftHipDelta = 0.14 * swing;
+      leftKneeDelta = 0.22 * swing;
+      torsoRx = -0.08 * swing;
+      torsoRy = -0.20 * swing;
+      leftArmRx = -0.65 * swing;
+      rightArmRx = 0.46 * swing;
     } else if (windUp > 0.01) {
-      rightHipRx = THREE.MathUtils.lerp(rightHipRx, 0.44, windUp);
-      rightKneeRx = THREE.MathUtils.lerp(rightKneeRx, 0.68, windUp);
-      leftHipRx = -0.12 * windUp;
-      leftKneeRx = 0.20 * windUp;
-      torsoRx = 0.10 * windUp;
-      leftArmRx = -0.35 * windUp;
+      rightHipDelta = THREE.MathUtils.lerp(rightHipDelta, 0.42, windUp);
+      rightKneeDelta = THREE.MathUtils.lerp(rightKneeDelta, 0.66, windUp);
+      leftHipDelta = -0.12 * windUp;
+      leftKneeDelta = 0.20 * windUp;
+      torsoRx = 0.08 * windUp;
+      leftArmRx = -0.34 * windUp;
       rightArmRx = 0.28 * windUp;
     }
 
-    rig.leftHipPivot.rotation.x = leftHipRx;
-    rig.leftHipPivot.rotation.z = 0.06;
-    rig.leftKneePivot.rotation.x = leftKneeRx;
+    this.applyBoneAngles(sk.thighL, LEG_REST_THIGH_RX + leftHipDelta, 0, -LEG_REST_THIGH_RZ - 0.04);
+    this.applyBoneAngles(sk.calfL, LEG_REST_CALF_RX + leftKneeDelta, 0, -LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footL, LEG_REST_FOOT_RX - leftHipDelta * 0.35, 0, LEG_REST_FOOT_RZ);
 
-    rig.rightHipPivot.rotation.x = rightHipRx;
-    rig.rightHipPivot.rotation.z = -0.06;
-    rig.rightKneePivot.rotation.x = rightKneeRx;
+    this.applyBoneAngles(sk.thighR, LEG_REST_THIGH_RX + rightHipDelta, 0, LEG_REST_THIGH_RZ + 0.04);
+    this.applyBoneAngles(sk.calfR, LEG_REST_CALF_RX + rightKneeDelta, 0, LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footR, LEG_REST_FOOT_RX - rightHipDelta * 0.25, 0, -LEG_REST_FOOT_RZ);
 
-    const leftRelY = computeFootMinRelY(leftHipRx, leftKneeRx);
-    const rightRelY = computeFootMinRelY(rightHipRx, rightKneeRx);
-    rig.pelvisGroup.position.y = -Math.min(leftRelY, rightRelY);
+    const leftRelY = computeFootMinRelY(leftHipDelta, leftKneeDelta);
+    const rightRelY = computeFootMinRelY(rightHipDelta, rightKneeDelta);
+    const pelvisBob = -MH_NEUTRAL_LEG_SPAN - Math.min(leftRelY, rightRelY);
 
-    rig.torsoPivot.rotation.x = torsoRx;
-    rig.torsoPivot.rotation.y = torsoRy;
-    rig.torsoPivot.rotation.z = 0;
-    rig.headPivot.rotation.x = 0.10;
-    rig.headPivot.rotation.y = 0;
+    this.applyPelvisOffset(sk, pelvisBob, 0, torsoRy * 0.4, 0);
 
-    rig.leftShoulderPivot.rotation.x = leftArmRx;
-    rig.leftShoulderPivot.rotation.z = 0.18;
-    rig.leftElbowPivot.rotation.x = -0.62;
+    this.applyBoneAngles(sk.spine1, torsoRx, torsoRy * 0.5, 0);
+    this.applyBoneAngles(sk.spine2, torsoRx * 0.6, torsoRy * 0.5, 0);
+    this.applyBoneAngles(sk.neck, 0.04, -torsoRy * 0.4, 0);
+    this.applyBoneAngles(sk.head, 0.08, -torsoRy * 0.4, 0);
 
-    rig.rightShoulderPivot.rotation.x = rightArmRx;
-    rig.rightShoulderPivot.rotation.z = -0.18;
-    rig.rightElbowPivot.rotation.x = -0.58;
+    if (rig.ponytailMount) {
+      rig.ponytailMount.rotation.x = 0.28 + 0.1 * Math.abs(toeBounce);
+      rig.ponytailMount.rotation.z = 0;
+    }
+
+    this.applyBoneAngles(sk.upperarmL, ARM_REST_UPPER_RX + leftArmRx, 0, -ARM_REST_UPPER_RZ - 0.12);
+    this.applyBoneAngles(sk.lowerarmL, ARM_REST_LOWER_RX - 0.48, ARM_REST_LOWER_RY, ARM_REST_LOWER_RZ);
+
+    this.applyBoneAngles(sk.upperarmR, ARM_REST_UPPER_RX + rightArmRx, 0, ARM_REST_UPPER_RZ + 0.12);
+    this.applyBoneAngles(sk.lowerarmR, ARM_REST_LOWER_RX - 0.44, -ARM_REST_LOWER_RY, -ARM_REST_LOWER_RZ);
   }
 
   private applyFigureSeparationAndGround(dt: number): void {
