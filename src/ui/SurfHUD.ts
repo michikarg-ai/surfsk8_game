@@ -1150,26 +1150,26 @@ export class SurfHUD {
       #hud-coach-hint.idle { color: #f5f5f5; }
       #hud-coach-hint.bail { color: #ff4d4d; border: 1px solid rgba(255, 77, 77, 0.45); }
       #hud-snap-hint {
-        position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%) skewX(-11deg);
+        position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%) skewX(-11deg);
         font: 800 16px 'Barlow Condensed', sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
         pointer-events: none; z-index: 55;
         background: rgba(20, 18, 16, 0.82); padding: 5px 16px;
         opacity: 0; transition: opacity 0.15s ease, bottom 0.15s ease;
       }
       body.combo-active #hud-snap-hint {
-        bottom: 106px;
+        bottom: 90px;
       }
       body.reel-mode #hud-snap-hint {
-        bottom: 72px;
+        bottom: 24px;
       }
       body.reel-mode.combo-active #hud-snap-hint {
-        bottom: 106px;
+        bottom: 82px;
       }
       body.has-touch-controls #hud-snap-hint {
-        bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       }
       body.combo-active.has-touch-controls #hud-snap-hint {
-        bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(74px + env(safe-area-inset-bottom, 0px));
       }
       #hud-snap-hint.visible { opacity: 1; }
       #hud-snap-hint.ready { color: #f2cc26; border-left: 3px solid #f2cc26; }
@@ -1193,10 +1193,10 @@ export class SurfHUD {
         body.reel-mode #hud-snap-hint,
         body.has-touch-controls #hud-snap-hint,
         body.reel-mode.has-touch-controls #hud-snap-hint {
-          bottom: calc(46px + env(safe-area-inset-bottom, 0px));
-          font-size: 12px;
-          padding: 3px 10px;
-          max-width: min(44vw, 280px);
+          bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+          font-size: 11px;
+          padding: 2.5px 9px;
+          max-width: min(38vw, 220px);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -1206,18 +1206,21 @@ export class SurfHUD {
         body.combo-active.reel-mode #hud-snap-hint,
         body.combo-active.has-touch-controls #hud-snap-hint,
         body.combo-active.reel-mode.has-touch-controls #hud-snap-hint {
-          bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(52px + env(safe-area-inset-bottom, 0px));
         }
       }
       @media (max-width: 900px) and (orientation: portrait) {
+        body.combo-active #hud-snap-hint {
+          bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+        }
         body.has-touch-controls #hud-snap-hint,
         body.reel-mode.has-touch-controls #hud-snap-hint {
-          bottom: calc(214px + env(safe-area-inset-bottom, 0px));
-          max-width: min(86vw, 300px);
+          bottom: calc(242px + env(safe-area-inset-bottom, 0px));
+          max-width: min(84vw, 260px);
         }
         body.combo-active.has-touch-controls #hud-snap-hint,
         body.combo-active.reel-mode.has-touch-controls #hud-snap-hint {
-          bottom: calc(296px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(284px + env(safe-area-inset-bottom, 0px));
         }
       }
     `;

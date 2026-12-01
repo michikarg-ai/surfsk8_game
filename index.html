@@ -171,7 +171,15 @@
       body.reel-mode .flow-card {
         width: 168px;
       }
-      body.reel-mode .dock-toggle .toggle-label,
+      body.reel-mode .dock-toggle .key-cap {
+        padding: 5px 8px;
+        font-size: 11px;
+      }
+      body.reel-mode .dock-toggle .toggle-label {
+        padding: 5px 9px;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+      }
       body.reel-mode .garage-toggle .toggle-label {
         padding: 6px 10px;
         font-size: 11px;
@@ -525,16 +533,17 @@
 
       /* ---------- THPS combo (bottom-center) ---------- */
       #hud-combo-box {
+        grid-column: 2;
         justify-self: center;
-        min-width: 260px;
-        max-width: 520px;
+        min-width: 196px;
+        max-width: 400px;
         text-align: center;
-        padding: 6px 18px 8px;
+        padding: 4px 14px 6px;
         opacity: 0;
         transform: translateY(14px) skewX(var(--skew)) scale(0.95);
         transition: opacity 0.18s ease, transform 0.18s ease;
         background: var(--dark-1);
-        border-left: 4px solid var(--orange);
+        border-left: 3px solid var(--orange);
       }
       #hud-combo-box.active {
         opacity: 1;
@@ -546,24 +555,25 @@
       }
       #hud-combo-string {
         font-family: var(--font-hud);
-        font-size: 16px;
+        font-size: 12.5px;
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;
         color: var(--muted);
-        line-height: 1.2;
-        margin-bottom: 2px;
+        line-height: 1.15;
+        margin-bottom: 1px;
       }
       #hud-combo-points {
         font-family: var(--font-hud);
-        font-size: 28px;
+        font-size: 21px;
         font-weight: 900;
+        line-height: 1.05;
         color: var(--yellow);
-        margin-bottom: 5px;
+        margin-bottom: 4px;
       }
       .combo-bar-bg {
         width: 100%;
-        height: 4px;
+        height: 3px;
         background: rgba(255, 255, 255, 0.15);
         overflow: hidden;
       }
@@ -590,7 +600,7 @@
         opacity: 1;
       }
       #hud-wall-cue {
-        bottom: 38px;
+        bottom: 28px;
         background: rgba(14, 18, 24, 0.86);
         color: #67e8f9;
         border-left: 3px solid #22d3ee;
@@ -604,7 +614,7 @@
         box-shadow: 0 0 18px rgba(242, 204, 38, 0.52), 0 4px 14px rgba(0, 0, 0, 0.55);
       }
       #hud-context-trick {
-        bottom: 38px;
+        bottom: 28px;
         background: rgba(16, 14, 12, 0.86);
         color: #f8fafc;
         border: 1px solid rgba(242, 116, 31, 0.55);
@@ -613,23 +623,23 @@
       }
       body.combo-active #hud-wall-cue,
       body.combo-active #hud-context-trick {
-        bottom: 106px;
+        bottom: 90px;
       }
       body.reel-mode #hud-wall-cue,
       body.reel-mode #hud-context-trick {
-        bottom: 72px;
+        bottom: 24px;
       }
       body.reel-mode.combo-active #hud-wall-cue,
       body.reel-mode.combo-active #hud-context-trick {
-        bottom: 106px;
+        bottom: 82px;
       }
       body.has-touch-controls #hud-wall-cue,
       body.has-touch-controls #hud-context-trick {
-        bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       }
       body.combo-active.has-touch-controls #hud-wall-cue,
       body.combo-active.has-touch-controls #hud-context-trick {
-        bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(74px + env(safe-area-inset-bottom, 0px));
       }
       #hud-context-trick.is-snap,
       #hud-context-trick.is-reverse360 {
@@ -644,15 +654,17 @@
         background: var(--orange);
       }
 
-      /* ---------- Foldable tricks & options dock (bottom-right) ---------- */
+      /* ---------- Foldable tricks & options dock (top-right, below Garage row) ---------- */
       .dock {
+        position: relative;
         justify-self: end;
         pointer-events: auto;
-        width: 380px;
-        max-width: 44vw;
+        width: auto;
+        max-width: none;
         display: flex;
-        flex-direction: column-reverse;
+        flex-direction: column;
         align-items: flex-end;
+        z-index: 60;
       }
       .dock-toggle,
       .garage-toggle {
@@ -677,7 +689,17 @@
       .garage-toggle:hover {
         transform: skewX(var(--skew)) translateY(-2px);
       }
-      .dock-toggle .key-cap,
+      .dock-toggle .key-cap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #efefef;
+        color: #121212;
+        padding: 6px 10px;
+        font-family: var(--font-hud);
+        font-size: 12.5px;
+        font-weight: 900;
+      }
       .garage-toggle .key-cap {
         display: flex;
         align-items: center;
@@ -689,7 +711,19 @@
         font-size: 14px;
         font-weight: 900;
       }
-      .dock-toggle .toggle-label,
+      .dock-toggle .toggle-label {
+        display: flex;
+        align-items: center;
+        background: var(--dark-1);
+        color: var(--white);
+        padding: 6px 15px;
+        font-family: var(--font-hud);
+        font-size: 12.5px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
       .garage-toggle .toggle-label {
         display: flex;
         align-items: center;
@@ -860,18 +894,25 @@
       }
 
       .dock-body {
-        position: relative;
-        width: 100%;
-        background: rgba(20, 18, 16, 0.92);
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        width: min(380px, calc(100vw - 32px));
+        background: rgba(20, 18, 16, 0.94);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
         border-left: 4px solid var(--orange);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-        margin-bottom: 10px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+        margin-bottom: 0;
         padding: 14px 18px;
-        max-height: 60vh;
+        max-height: min(65vh, calc(var(--app-height, 100dvh) - 125px));
         overflow: hidden auto;
-        transform-origin: bottom right;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        transform-origin: top right;
+        z-index: 200;
         transition: opacity 0.2s ease, max-height 0.22s ease,
-          padding 0.22s ease, margin 0.22s ease, border-width 0.22s ease;
+          padding 0.22s ease, border-width 0.22s ease;
       }
       .dock.collapsed .dock-body {
         opacity: 0;
@@ -880,6 +921,7 @@
         padding-bottom: 0;
         margin-bottom: 0;
         border-width: 0;
+        overflow: hidden;
         pointer-events: none;
       }
       .dock-section-title {
@@ -962,7 +1004,11 @@
         border-color: var(--orange);
         background: rgba(242, 116, 31, 0.25);
       }
-      body.reel-mode .dock { width: auto; max-width: 70vw; }
+      body.reel-mode .dock { width: auto; max-width: none; }
+      body.reel-mode .dock-body {
+        width: min(320px, calc(100vw - 28px));
+        max-height: calc(var(--app-height, 100dvh) - 108px);
+      }
 
       /* ---------- Loading Screen ---------- */
       #loading-overlay {
@@ -2918,49 +2964,24 @@
         gap: 16px;
         transition: transform 0.2s ease, top 0.2s ease, left 0.2s ease;
       }
-      body.has-touch-controls .dock {
-        position: absolute !important;
-        left: 50% !important;
-        transform: translateX(-50%) !important;
-        bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
-        margin-bottom: 0 !important;
-        width: auto !important;
-        max-width: calc(100vw - 32px) !important;
-        display: flex !important;
-        flex-direction: column-reverse !important;
-        align-items: center !important;
-        z-index: 60 !important;
-        pointer-events: auto !important;
-      }
       body.has-touch-controls .dock-toggle .key-cap {
         display: none !important;
       }
-      body.has-touch-controls .dock-body {
-        width: min(540px, calc(100vw - 28px)) !important;
-        max-height: calc(var(--app-height, 100dvh) - 100px) !important;
-        overflow-y: auto !important;
-        -webkit-overflow-scrolling: touch;
-        touch-action: pan-y;
-        z-index: 200 !important;
-        margin-bottom: 8px !important;
-        box-sizing: border-box !important;
-        background: rgba(18, 16, 14, 0.97) !important;
-        backdrop-filter: blur(12px) !important;
-        -webkit-backdrop-filter: blur(12px) !important;
+      body.has-touch-controls .dock-toggle .toggle-label {
+        padding: 5px 11px;
+        font-size: 11px;
+        letter-spacing: 0.07em;
       }
-      body.has-touch-controls .dock.collapsed .dock-body {
-        display: none !important;
-        max-height: 0 !important;
-        padding: 0 !important;
-        margin-bottom: 0 !important;
-        border-width: 0 !important;
-        pointer-events: none !important;
+      body.has-touch-controls .dock-body {
+        width: min(420px, calc(100vw - 24px));
+        max-height: calc(var(--app-height, 100dvh) - 104px);
+        background: rgba(18, 16, 14, 0.97);
       }
       body.has-touch-controls #hud-combo-box {
         position: absolute;
         left: 50%;
         transform: translateX(-50%) skewX(var(--skew)) translateY(14px) scale(0.95);
-        bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       }
       body.has-touch-controls #hud-combo-box.active {
         transform: translateX(-50%) skewX(var(--skew)) translateY(0) scale(1);
@@ -2971,11 +2992,6 @@
         left: max(12px, env(safe-area-inset-left, 12px));
         transform: scale(0.68);
         transform-origin: top left;
-      }
-      body.reel-mode.has-touch-controls .dock {
-        margin-bottom: 0 !important;
-        transform: translateX(-50%) scale(0.85) !important;
-        transform-origin: bottom center !important;
       }
 
       /* Left zone: Ergonomic 4-Way Carve Rocker & Push/Brake Steuerkreuz (#touch-left) */
@@ -3356,39 +3372,25 @@
         body.has-touch-controls .flow-card {
           width: 184px;
         }
-        .dock {
-          position: absolute !important;
-          left: 50% !important;
-          transform: translateX(-50%) !important;
-          bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
-          margin-bottom: 0 !important;
-          width: auto !important;
-          max-width: calc(100vw - 32px) !important;
-          display: flex !important;
-          flex-direction: column-reverse !important;
-          align-items: center !important;
-          z-index: 60 !important;
-        }
         body.has-touch-controls .dock-toggle .toggle-label {
-          padding: 7px 14px;
-          font-size: 12px;
-          letter-spacing: 0.08em;
+          padding: 5px 10px;
+          font-size: 10.5px;
+          letter-spacing: 0.06em;
         }
         .dock-toggle .key-cap {
           display: none !important;
         }
         .dock-body {
-          width: min(540px, calc(100vw - 28px)) !important;
-          max-height: calc(var(--app-height, 100dvh) - 100px) !important;
-          overflow-y: auto !important;
+          width: min(420px, calc(100vw - 24px));
+          max-height: calc(var(--app-height, 100dvh) - 96px);
+          overflow-y: auto;
           -webkit-overflow-scrolling: touch;
           touch-action: pan-y;
-          z-index: 200 !important;
-          margin-bottom: 8px !important;
-          box-sizing: border-box !important;
-          background: rgba(18, 16, 14, 0.97) !important;
-          backdrop-filter: blur(12px) !important;
-          -webkit-backdrop-filter: blur(12px) !important;
+          z-index: 200;
+          box-sizing: border-box;
+          background: rgba(18, 16, 14, 0.97);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
         }
         .dock.collapsed .dock-body {
           display: none !important;
@@ -3483,8 +3485,14 @@
           white-space: nowrap;
         }
         .hud-top-right-stack {
+          gap: 6px;
           transform: scale(0.85);
           transform-origin: top right;
+        }
+        .dock-body,
+        body.has-touch-controls .dock-body {
+          width: min(440px, calc((100vw - 24px) / 0.85));
+          max-height: calc((var(--app-height, 100dvh) - 88px) / 0.85);
         }
       }
       @media (max-height: 430px) {
@@ -3510,30 +3518,30 @@
         #hud-combo-box {
           min-width: 0;
           width: auto;
-          max-width: min(34vw, 250px);
-          padding: 3px 10px 4px;
-          border-left-width: 3px;
+          max-width: min(30vw, 200px);
+          padding: 2.5px 8px 3.5px;
+          border-left-width: 2.5px;
           pointer-events: none;
         }
         #hud-combo-string {
-          font-size: 10.5px;
+          font-size: 8.5px;
           letter-spacing: 0.04em;
-          line-height: 1.15;
+          line-height: 1.1;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
           margin-bottom: 1px;
         }
         #hud-combo-points {
-          font-size: 16px;
-          line-height: 1.1;
-          margin-bottom: 3px;
+          font-size: 12.5px;
+          line-height: 1.05;
+          margin-bottom: 2px;
         }
         .combo-bar-bg {
-          height: 3px;
+          height: 2.5px;
         }
         body.has-touch-controls #hud-combo-box {
-          bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(10px + env(safe-area-inset-bottom, 0px));
         }
         #hud-pump-badge {
           font-size: 14px;
@@ -3541,9 +3549,9 @@
           top: 24%;
         }
         .hud-action-pill {
-          font-size: 11.5px;
-          padding: 3px 10px;
-          max-width: min(44vw, 250px);
+          font-size: 11px;
+          padding: 2.5px 9px;
+          max-width: min(38vw, 220px);
           overflow: hidden;
           text-overflow: ellipsis;
         }
@@ -3555,7 +3563,7 @@
         body.has-touch-controls #hud-context-trick,
         body.reel-mode.has-touch-controls #hud-wall-cue,
         body.reel-mode.has-touch-controls #hud-context-trick {
-          bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(12px + env(safe-area-inset-bottom, 0px));
         }
         body.combo-active #hud-wall-cue,
         body.combo-active #hud-context-trick,
@@ -3565,29 +3573,38 @@
         body.combo-active.has-touch-controls #hud-context-trick,
         body.combo-active.reel-mode.has-touch-controls #hud-wall-cue,
         body.combo-active.reel-mode.has-touch-controls #hud-context-trick {
-          bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(52px + env(safe-area-inset-bottom, 0px));
         }
       }
       @media (max-width: 900px) and (orientation: portrait) {
+        .dock-body,
+        body.has-touch-controls .dock-body {
+          width: min(320px, calc(100vw - 24px));
+          max-height: calc(var(--app-height, 100dvh) - 104px);
+        }
         #hud-combo-box {
-          max-width: min(86vw, 300px);
+          max-width: min(82vw, 250px);
+        }
+        body.combo-active #hud-wall-cue,
+        body.combo-active #hud-context-trick {
+          bottom: calc(56px + env(safe-area-inset-bottom, 0px));
         }
         body.has-touch-controls #hud-combo-box,
         body.reel-mode.has-touch-controls #hud-combo-box {
-          bottom: calc(246px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(242px + env(safe-area-inset-bottom, 0px));
         }
         body.has-touch-controls #hud-wall-cue,
         body.reel-mode.has-touch-controls #hud-wall-cue,
         body.has-touch-controls #hud-context-trick,
         body.reel-mode.has-touch-controls #hud-context-trick {
-          bottom: calc(214px + env(safe-area-inset-bottom, 0px));
-          max-width: min(86vw, 300px);
+          bottom: calc(242px + env(safe-area-inset-bottom, 0px));
+          max-width: min(84vw, 260px);
         }
         body.combo-active.has-touch-controls #hud-wall-cue,
         body.combo-active.reel-mode.has-touch-controls #hud-wall-cue,
         body.combo-active.has-touch-controls #hud-context-trick,
         body.combo-active.reel-mode.has-touch-controls #hud-context-trick {
-          bottom: calc(296px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(284px + env(safe-area-inset-bottom, 0px));
         }
       }
 
@@ -6938,6 +6955,78 @@
                 <span class="toggle-label"><span data-i18n="hud.garage">Garage</span></span>
               </button>
             </div>
+            <div class="dock collapsed" id="hud-dock">
+              <button class="dock-toggle" id="dock-toggle" title="Show / hide tricks &amp; options [H]" data-i18n-title="dock.toggleTitle">
+                <span class="key-cap"><span>H</span></span>
+                <span class="toggle-label"><span data-i18n="dock.toggleLabel">Tricks &amp; Options</span></span>
+              </button>
+              <div class="dock-body">
+                <div>
+                  <div class="dock-section-title" id="dock-rank-title">Surf-Challenges • 🥉 LVL 1 GROM</div>
+                  <div id="dock-missions-list" style="margin-bottom:8px;"></div>
+
+                  <div class="dock-section-title" data-i18n="dock.tricksTitle">Tricks</div>
+                  <div id="dock-tricks-list">
+                    <div id="dock-tricks-keyboard">
+                      <div class="trick-row"><span class="key">C</span><span class="trick-name">Smart Surf Trick</span><span class="trick-how">auto-picks Snap, Bert, Layback or 360</span></div>
+                      <div class="trick-row"><span class="key">Q</span><span class="trick-name">Snap</span><span class="trick-how">top of a wall, right speed</span></div>
+                      <div class="trick-row"><span class="key">W</span><span class="trick-name">Layback</span><span class="trick-how">hold in a fast, deep turn</span></div>
+                      <div class="trick-row"><span class="key">A</span><span class="trick-name">Bertslide</span><span class="trick-how">hold while leaning into a turn</span></div>
+                      <div class="trick-row"><span class="key">S</span><span class="trick-name">FS Reverse 360</span><span class="trick-how">while carving → with speed</span></div>
+                      <div class="trick-row"><span class="key">␣</span> / <span class="key">I</span><span class="trick-name">Indy Grab</span><span class="trick-how">ollie off a wall, hold in air</span></div>
+                    </div>
+                    <div id="dock-tricks-mobile">
+                      <div class="trick-row"><span class="key">OLLIE</span><span class="trick-name">Ollie (Air)</span><span class="trick-how">pop off the lip / airs</span></div>
+                      <div class="trick-row"><span class="key">HOLD OLLIE</span><span class="trick-name">Indy Grab (Air)</span><span class="trick-how">hold in mid-air</span></div>
+                      <div class="trick-row"><span class="key">TRICK</span><span class="trick-name">360 Spin / Flip (Air)</span><span class="trick-how">air spin &amp; coping snap</span></div>
+                      <div class="trick-row"><span class="key">◀ / ▶ + TRICK</span><span class="trick-name">Bert Slide (Wall)</span><span class="trick-how">hold while carving a turn</span></div>
+                      <div class="trick-row"><span class="key">TRICK (COPING)</span><span class="trick-name">Lip Trick / Stall</span><span class="trick-how">on the bowl coping</span></div>
+                      <div class="trick-row"><span class="key">COMPRESS</span><span class="trick-name">Crouch &amp; Speed Pump</span><span class="trick-how">crouch before transition</span></div>
+                    </div>
+                  </div>
+
+                  <div class="dock-section-title" data-i18n="dock.ridingTitle">Riding</div>
+                  <div id="dock-riding-list">
+                    <div id="dock-riding-keyboard">
+                      <div class="ctrl-row"><span class="key">↑</span> one push-off from a standstill</div>
+                      <div class="ctrl-row"><span class="key">←</span><span class="key">→</span> carve — alternate in rhythm to pump</div>
+                      <div class="ctrl-row"><span class="key">↓</span><span class="key">SHIFT</span> compress / crouch in transitions &amp; walls</div>
+                      <div class="ctrl-row"><span class="key">ALT</span> brake &amp; slow down</div>
+                      <div class="ctrl-row"><span class="key">␣</span> ollie</div>
+                      <div class="ctrl-row"><span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4/O</span> camera positions & 3D orbit</div>
+                      <div class="ctrl-row"><span class="key">Tab</span> switch to WASD driving</div>
+                      <div class="ctrl-row"><span class="key">M</span> mute music / <span class="key">N</span> next song</div>
+                    </div>
+                    <div id="dock-riding-mobile">
+                      <div class="ctrl-row"><span class="key">◀</span><span class="key">▶</span> carve — surf the bowl walls</div>
+                      <div class="ctrl-row"><span class="key">▲ PUMP</span> push off &amp; pump for speed</div>
+                      <div class="ctrl-row"><span class="key">▼ BRAKE</span> brake &amp; control speed</div>
+                      <div class="ctrl-row"><span class="key">OLLIE</span> pop off the lip / airs</div>
+                      <div class="ctrl-row"><span class="key">TRICK</span> Snap, Bert, Layback &amp; 360</div>
+                      <div class="ctrl-row"><span class="key">COMPRESS</span> crouch before transition</div>
+                    </div>
+                  </div>
+
+                  <div class="dock-section-title" data-i18n="dock.optionsTitle">Options</div>
+                  <div class="options-grid">
+                    <button class="hud-btn" id="btn-controls">🎮 Controls: Arrow Keys [Tab]</button>
+                    <button class="hud-btn" id="btn-aspect">🖥️ 16:9 Desktop [R]</button>
+                    <button class="hud-btn" id="btn-atmosphere">🌙 Floodlit Munich Night</button>
+                    <button class="hud-btn" id="btn-camera">🎥 Follow Cam [1]</button>
+                    <button class="hud-btn" id="btn-truckfeel">🛹 Truck: Balanced [T]</button>
+                    <button class="hud-btn" id="btn-music">🎵 Track 1/3 [M] [N]</button>
+                    <button class="hud-btn" id="btn-autoflow">🎮 Manual Control [J]</button>
+                    <button class="hud-btn hidden" id="btn-dock-flow-rec" data-i18n="dock.recFlowLine">🔴 Rec Flow Line [L]</button>
+                    <button class="hud-btn" id="btn-quality">⚡ Quality: AUTO [U]</button>
+                    <button class="hud-btn" id="btn-fps" title="Live Framerate">📊 60 FPS</button>
+                    <button class="hud-btn" id="btn-reset" data-i18n="dock.respawn">↺ Respawn [X]</button>
+                    <button class="hud-btn" id="btn-fullscreen" data-i18n="dock.fullscreen">Fullscreen</button>
+                    <button class="hud-btn" id="btn-touch">📱 Touch Controls: AUTO</button>
+                    <button class="hud-btn" id="btn-garage" data-i18n="dock.garage">🏠 Garage Selector [ESC]</button>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div class="hud-wanted-bar hidden" id="hud-wanted-bar">
               <div class="hud-wanted-stars-pill">
                 <span id="hud-wanted-stars">★☆☆☆☆</span>
@@ -6962,7 +7051,7 @@
         <div id="hud-wall-cue" class="hud-action-pill" aria-live="polite"></div>
         <div id="hud-context-trick" class="hud-action-pill" aria-live="polite"></div>
 
-        <!-- Bottom Row: speedo + flow + lean | combo | tricks & options dock -->
+        <!-- Bottom Row: speedo + flow + lean | combo -->
         <div class="hud-bottom">
           <div class="bottom-left-cluster" id="hud-bottom-left">
             <div class="speedo" id="hud-speedo">
@@ -7008,79 +7097,6 @@
             <div id="hud-combo-points">0 × 1</div>
             <div class="combo-bar-bg">
               <div id="hud-combo-bar"></div>
-            </div>
-          </div>
-
-          <div class="dock collapsed" id="hud-dock">
-            <button class="dock-toggle" id="dock-toggle" title="Show / hide tricks &amp; options [H]" data-i18n-title="dock.toggleTitle">
-              <span class="key-cap"><span>H</span></span>
-              <span class="toggle-label"><span data-i18n="dock.toggleLabel">Tricks &amp; Options</span></span>
-            </button>
-            <div class="dock-body">
-              <div>
-                <div class="dock-section-title" id="dock-rank-title">Surf-Challenges • 🥉 LVL 1 GROM</div>
-                <div id="dock-missions-list" style="margin-bottom:8px;"></div>
-
-                <div class="dock-section-title" data-i18n="dock.tricksTitle">Tricks</div>
-                <div id="dock-tricks-list">
-                  <div id="dock-tricks-keyboard">
-                    <div class="trick-row"><span class="key">C</span><span class="trick-name">Smart Surf Trick</span><span class="trick-how">auto-picks Snap, Bert, Layback or 360</span></div>
-                    <div class="trick-row"><span class="key">Q</span><span class="trick-name">Snap</span><span class="trick-how">top of a wall, right speed</span></div>
-                    <div class="trick-row"><span class="key">W</span><span class="trick-name">Layback</span><span class="trick-how">hold in a fast, deep turn</span></div>
-                    <div class="trick-row"><span class="key">A</span><span class="trick-name">Bertslide</span><span class="trick-how">hold while leaning into a turn</span></div>
-                    <div class="trick-row"><span class="key">S</span><span class="trick-name">FS Reverse 360</span><span class="trick-how">while carving → with speed</span></div>
-                    <div class="trick-row"><span class="key">␣</span> / <span class="key">I</span><span class="trick-name">Indy Grab</span><span class="trick-how">ollie off a wall, hold in air</span></div>
-                  </div>
-                  <div id="dock-tricks-mobile">
-                    <div class="trick-row"><span class="key">OLLIE</span><span class="trick-name">Ollie (Air)</span><span class="trick-how">pop off the lip / airs</span></div>
-                    <div class="trick-row"><span class="key">HOLD OLLIE</span><span class="trick-name">Indy Grab (Air)</span><span class="trick-how">hold in mid-air</span></div>
-                    <div class="trick-row"><span class="key">TRICK</span><span class="trick-name">360 Spin / Flip (Air)</span><span class="trick-how">air spin &amp; coping snap</span></div>
-                    <div class="trick-row"><span class="key">◀ / ▶ + TRICK</span><span class="trick-name">Bert Slide (Wall)</span><span class="trick-how">hold while carving a turn</span></div>
-                    <div class="trick-row"><span class="key">TRICK (COPING)</span><span class="trick-name">Lip Trick / Stall</span><span class="trick-how">on the bowl coping</span></div>
-                    <div class="trick-row"><span class="key">COMPRESS</span><span class="trick-name">Crouch &amp; Speed Pump</span><span class="trick-how">crouch before transition</span></div>
-                  </div>
-                </div>
-
-                <div class="dock-section-title" data-i18n="dock.ridingTitle">Riding</div>
-                <div id="dock-riding-list">
-                  <div id="dock-riding-keyboard">
-                    <div class="ctrl-row"><span class="key">↑</span> one push-off from a standstill</div>
-                    <div class="ctrl-row"><span class="key">←</span><span class="key">→</span> carve — alternate in rhythm to pump</div>
-                    <div class="ctrl-row"><span class="key">↓</span><span class="key">SHIFT</span> compress / crouch in transitions &amp; walls</div>
-                    <div class="ctrl-row"><span class="key">ALT</span> brake &amp; slow down</div>
-                    <div class="ctrl-row"><span class="key">␣</span> ollie</div>
-                    <div class="ctrl-row"><span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4/O</span> camera positions & 3D orbit</div>
-                    <div class="ctrl-row"><span class="key">Tab</span> switch to WASD driving</div>
-                    <div class="ctrl-row"><span class="key">M</span> mute music / <span class="key">N</span> next song</div>
-                  </div>
-                  <div id="dock-riding-mobile">
-                    <div class="ctrl-row"><span class="key">◀</span><span class="key">▶</span> carve — surf the bowl walls</div>
-                    <div class="ctrl-row"><span class="key">▲ PUMP</span> push off &amp; pump for speed</div>
-                    <div class="ctrl-row"><span class="key">▼ BRAKE</span> brake &amp; control speed</div>
-                    <div class="ctrl-row"><span class="key">OLLIE</span> pop off the lip / airs</div>
-                    <div class="ctrl-row"><span class="key">TRICK</span> Snap, Bert, Layback &amp; 360</div>
-                    <div class="ctrl-row"><span class="key">COMPRESS</span> crouch before transition</div>
-                  </div>
-                </div>
-
-                <div class="dock-section-title" data-i18n="dock.optionsTitle">Options</div>
-                <div class="options-grid">
-                  <button class="hud-btn" id="btn-controls">🎮 Controls: Arrow Keys [Tab]</button>
-                  <button class="hud-btn" id="btn-aspect">🖥️ 16:9 Desktop [R]</button>
-                  <button class="hud-btn" id="btn-atmosphere">🌙 Floodlit Munich Night</button>
-                  <button class="hud-btn" id="btn-camera">🎥 Follow Cam [1]</button>
-                  <button class="hud-btn" id="btn-truckfeel">🛹 Truck: Balanced [T]</button>
-                  <button class="hud-btn" id="btn-music">🎵 Track 1/3 [M] [N]</button>
-                  <button class="hud-btn" id="btn-autoflow">🎮 Manual Control [J]</button>
-                  <button class="hud-btn hidden" id="btn-dock-flow-rec" data-i18n="dock.recFlowLine">🔴 Rec Flow Line [L]</button>
-                  <button class="hud-btn" id="btn-quality">⚡ Quality: AUTO [U]</button>
-                  <button class="hud-btn" id="btn-fps" title="Live Framerate">📊 60 FPS</button>
-                  <button class="hud-btn" id="btn-reset" data-i18n="dock.respawn">↺ Respawn [X]</button>
-                  <button class="hud-btn" id="btn-fullscreen" data-i18n="dock.fullscreen">Fullscreen</button>
-                  <button class="hud-btn" id="btn-touch">📱 Touch Controls: AUTO</button>
-                  <button class="hud-btn" id="btn-garage" data-i18n="dock.garage">🏠 Garage Selector [ESC]</button>
-                </div>
-              </div>
             </div>
           </div>
         </div>
