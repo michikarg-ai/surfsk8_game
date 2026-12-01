@@ -52,6 +52,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/im_gefilde_thumb.png',
   'textures/landing_page_background.jpeg',
   'textures/night_sky_alps.jpg',
+  'textures/pacific_park_landing_page_background.jpeg',
   'textures/pacifica_bowl_thumb.png',
   'textures/pacifica_skybox_360.jpeg',
   'textures/skatepark_multi_tex0.jpg',

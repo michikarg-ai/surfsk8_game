@@ -101,6 +101,8 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
 export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
 
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
+const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
+const PACIFICA_LANDING_BG = 'textures/pacific_park_landing_page_background.jpeg';
 
 export class LandingPage {
   public isVisible = true;
@@ -217,6 +219,8 @@ export class LandingPage {
   private namePromptInputEl: HTMLInputElement | null = null;
   private namePromptErrorEl: HTMLElement | null = null;
   private namePromptAttempted = false;
+  private activeLandingBgUrl = '';
+  private preloadedLandingBgs = new Set<string>();
 
   private getModeDesc(mode: GameModeId): string {
     switch (mode) {
@@ -379,6 +383,7 @@ export class LandingPage {
     this.updateSkaterDisplay();
     this.updateParkDisplay();
     this.updateBoardDisplay();
+    this.preloadAlternativeBackground();
     await this.skaterVisuals.load(currentSkater.modelUrl);
   }
 
@@ -412,6 +417,26 @@ export class LandingPage {
     if (this.parkThumbImgEl) {
       this.parkThumbImgEl.src = resolveAssetUrl(park.thumbUrl);
       this.parkThumbImgEl.alt = park.name;
+    }
+    this.updateLandingBackground(park.id);
+  }
+
+  private updateLandingBackground(parkId: string): void {
+    const bgPath = parkId === 'pacifica_bowl' ? PACIFICA_LANDING_BG : DEFAULT_LANDING_BG;
+    const bgUrl = resolveAssetUrl(bgPath);
+    this.preloadedLandingBgs.add(bgUrl);
+    if (this.activeLandingBgUrl === bgUrl) return;
+    this.activeLandingBgUrl = bgUrl;
+    this.overlayEl.style.setProperty('--landing-bg', `url('${bgUrl}')`);
+  }
+
+  private preloadAlternativeBackground(): void {
+    for (const bgPath of [DEFAULT_LANDING_BG, PACIFICA_LANDING_BG]) {
+      const bgUrl = resolveAssetUrl(bgPath);
+      if (this.preloadedLandingBgs.has(bgUrl)) continue;
+      this.preloadedLandingBgs.add(bgUrl);
+      const img = new Image();
+      img.src = bgUrl;
     }
   }
 

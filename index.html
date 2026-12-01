@@ -1154,12 +1154,13 @@
         height: var(--app-height, 100dvh);
         padding-bottom: env(safe-area-inset-bottom);
         z-index: 40;
-        background: #0d0f14 url('./textures/landing_page_background.jpeg') center center / cover no-repeat;
+        --landing-bg: url('./textures/landing_page_background.jpeg');
+        background: #0d0f14 var(--landing-bg) center center / cover no-repeat;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
         overflow: hidden;
-        transition: opacity 0.35s ease, visibility 0.35s ease;
+        transition: opacity 0.35s ease, visibility 0.35s ease, background-image 0.35s ease;
       }
       #landing-overlay.hidden {
         opacity: 0;
