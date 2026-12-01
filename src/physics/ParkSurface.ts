@@ -34,6 +34,14 @@ interface LidarGridPayload {
  * Mirrors `scripts/build_park.py` and loads `/models/im_gefilde_lidar.json`.
  */
 export class ParkSurface {
+  private static readonly PACIFICA_POOL_ZONES: ReadonlyArray<readonly [string, number, number]> = [
+    ['Pacifica Deep End (-3.1m)', -18.6, 4.4],
+    ['NW Clover Cradle', -7.8, -6.8],
+    ['Mid-South Snake Bowl', -4.6, 9.8],
+    ['Snake Bend Bowl', 7.4, 4.6],
+    ['Entry Roll-In Pool', 14.0, -7.2],
+  ];
+
   public readonly copingSegments: CopingSegment[] = [];
   private lidarData: LidarGridPayload | null = null;
   private parkId: string = 'im_gefilde';
@@ -242,13 +250,24 @@ export class ParkSurface {
       return 'Airport Street Plaza';
     }
     if (this.parkId === 'pacifica_bowl') {
-      if (x < -10.5 && z > 0.5 && h < -0.8) return 'Pacifica Deep Bowl';
-      if (x < -4.0 && z > -13.0 && z < 8.5 && h < -0.25) return 'Clover Pool';
-      if (x > 16.0) return 'East Big Wave Wall';
-      if (Math.hypot(x - 3.2, z - 1.2) < 4.5) return 'Central Surf Hip';
-      if (x > 6.0 && z < 14.0 && h < -0.1) return 'Pacifica Snake-Run';
-      if (z < -12.0 || z > 13.5) return 'Pacific Boardwalk Plaza';
-      return 'Pacifica Beach Bowl';
+      if (h > 0.08 && x > 19.5 && z > -9.0 && z < 18.0) {
+        return 'East Big Wave Wall';
+      }
+      if (h < -0.12) {
+        let bestName = 'Pacifica Boardwalk Plaza';
+        let bestDistSq = Infinity;
+        for (const [name, px, pz] of ParkSurface.PACIFICA_POOL_ZONES) {
+          const dx = x - px;
+          const dz = z - pz;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestName = name;
+          }
+        }
+        return bestName;
+      }
+      return 'Pacifica Boardwalk Plaza';
     }
     if (Math.hypot(x + 6.4, z + 13.5) < 6.0) return 'NW Over-Vert Cradle';
     if (Math.hypot(x - 18.5, z - 4.6) < 6.2) return 'East Sunset Palm Mural Wall';

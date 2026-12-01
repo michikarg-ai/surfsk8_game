@@ -12,6 +12,7 @@ import { SurfAudio } from './audio/SurfAudio';
 import { PretzelCollectibles } from './world/PretzelCollectibles';
 import { FlowLineChallenge } from './world/FlowLineChallenge';
 import { AirportFlyover } from './world/AirportFlyover';
+import { PacificPelicanFlyover } from './world/PacificPelicanFlyover';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -45,6 +46,7 @@ class SurfskateMunichGame {
   public pretzels: PretzelCollectibles;
   public flowLine: FlowLineChallenge;
   public airportFlyover: AirportFlyover;
+  public pelicanFlyover: PacificPelicanFlyover;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -196,6 +198,7 @@ class SurfskateMunichGame {
     this.hotSpotZone = new HotSpotZone(this.scene, this.parkSurface);
 
     this.airportFlyover = new AirportFlyover(this.scene, this.audio);
+    this.pelicanFlyover = new PacificPelicanFlyover(this.scene);
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
       this.parkSurface,
@@ -302,6 +305,7 @@ class SurfskateMunichGame {
         ? 'golden_hour'
         : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
+    this.pelicanFlyover.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
@@ -333,10 +337,11 @@ class SurfskateMunichGame {
     if (parkId === 'airport_skatepark') {
       this.controller.setSpawn(2.94, 11.32, -0.175);
     } else if (parkId === 'pacifica_bowl') {
-      this.controller.setSpawn(1.0, -14.5, 2.82);
+      this.controller.setSpawn(15.5, -18.8, 2.88);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
+    this.pelicanFlyover.setEnabled(parkId === 'pacifica_bowl');
     (this.flowLine as unknown as { refreshSurfaceHeights: (parkId?: string) => void }).refreshSurfaceHeights(
       parkId
     );
@@ -1636,6 +1641,7 @@ class SurfskateMunichGame {
     }
 
     this.airportFlyover.update(dt, activeParkId);
+    this.pelicanFlyover.update(dt, activeParkId);
     this.scooterRider.update(dt, timeSec, activeParkId);
 
     this.surfCamera.update(realDt, this.controller);

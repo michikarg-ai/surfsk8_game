@@ -37,59 +37,61 @@ OUTPUT_THUMB = os.path.join(ROOT_DIR, "public", "textures", "pacifica_bowl_thumb
 # ---------------------------------------------------------------------------
 # Park Dimensions (Three.js World Coordinates, meters)
 # ---------------------------------------------------------------------------
-PLAYABLE_MIN_X = -26.0
-PLAYABLE_MAX_X = 26.0
-PLAYABLE_MIN_Z = -19.0
-PLAYABLE_MAX_Z = 19.0
+PLAYABLE_MIN_X = -32.0
+PLAYABLE_MAX_X = 32.0
+PLAYABLE_MIN_Z = -22.0
+PLAYABLE_MAX_Z = 22.0
 
 # LiDAR heightfield covers playable concrete deck + 2.0m perimeter sand buffer
-LIDAR_MIN_X = -28.0
-LIDAR_MAX_X = 28.0
-LIDAR_MIN_Z = -21.0
-LIDAR_MAX_Z = 21.0
+LIDAR_MIN_X = -34.0
+LIDAR_MAX_X = 34.0
+LIDAR_MIN_Z = -24.0
+LIDAR_MAX_Z = 24.0
 LIDAR_STEP = 0.25
-LIDAR_NX = int(round((LIDAR_MAX_X - LIDAR_MIN_X) / LIDAR_STEP)) + 1  # 225
-LIDAR_NZ = int(round((LIDAR_MAX_Z - LIDAR_MIN_Z) / LIDAR_STEP)) + 1  # 169
+LIDAR_NX = int(round((LIDAR_MAX_X - LIDAR_MIN_X) / LIDAR_STEP)) + 1  # 273
+LIDAR_NZ = int(round((LIDAR_MAX_Z - LIDAR_MIN_Z) / LIDAR_STEP)) + 1  # 193
 
 # UV texture domain covering the concrete deck + coastal beach surroundings
-TEX_MIN_X = -46.0
-TEX_MAX_X = 46.0
-TEX_MIN_Z = -38.0
-TEX_MAX_Z = 38.0
+TEX_MIN_X = -52.0
+TEX_MAX_X = 52.0
+TEX_MIN_Z = -41.0
+TEX_MAX_Z = 41.0
 
 # Outer visual sand skirt extending seamlessly toward skyDome radius
 FAR_SAND_MIN_X = -650.0
 FAR_SAND_MAX_X = 650.0
 FAR_SAND_MIN_Z = -420.0
-FAR_SAND_MAX_Z = 38.0
+FAR_SAND_MAX_Z = 41.0
 
-# Key Bowl & Wave Geometry Constants (Three.js X, Z)
-DEEP_BOWL_CENTER = (-14.8, 6.2)
-DEEP_BOWL_R = 7.4
-DEEP_BOWL_DEPTH = 2.10
+# Grand 5-Pool Interconnected Snake-Run Geometry Constants (Three.js X, Z)
+# (cx, cz, radius, depth, wall_width, blend_scale)
+POOL_SPECS = [
+    ( 14.0, -7.2, 6.2, 1.45, 2.75, 4.4),  # Pool 1: Entry Round Pool (East/NE, Shallow Roll-In)
+    (  7.4,  4.6, 6.8, 1.95, 3.15, 5.2),  # Pool 2: Snake Bend Round Pool (Center-East, S-bend)
+    ( -4.6,  9.8, 7.4, 2.45, 3.60, 5.8),  # Pool 3: Mid-South Round Pool (Center-South)
+    ( -7.8, -6.8, 6.6, 2.20, 3.35, 5.2),  # Pool 4: NW Clover / Cradle Round Pool (Center-NW branch)
+    (-18.6,  4.4, 8.6, 3.10, 4.30, 6.8),  # Pool 5: Signature Deep-End Round Pool (West/SW, -3.10m)
+]
 
-SHALLOW_BOWL_CENTER = (-14.2, -4.4)
-SHALLOW_BOWL_R = 6.2
-SHALLOW_BOWL_DEPTH = 1.25
+# Smooth S-curved connecting Snake-Run channels + Pool 4 Clover/Cradle branch: (ax, az, bx, bz, half_width)
+SNAKE_CHANNELS = [
+    ( 14.0, -7.2,  12.4, -0.8, 3.55),  # Pool 1 -> East S-bend
+    ( 12.4, -0.8,   7.4,  4.6, 3.70),  # East S-bend -> Pool 2
+    (  7.4,  4.6,   1.6,  8.8, 4.00),  # Pool 2 -> South S-bend
+    (  1.6,  8.8,  -4.6,  9.8, 4.15),  # South S-bend -> Pool 3
+    ( -4.6,  9.8, -11.6,  7.4, 4.45),  # Pool 3 -> Deep-End approach
+    (-11.6,  7.4, -18.6,  4.4, 4.65),  # Deep-End throat -> Pool 5
+    (-11.6,  6.0, -10.8, -0.8, 4.05),  # Main snake junction -> Pool 4 Clover/Cradle branch
+    (-10.8, -0.8,  -7.8, -6.8, 4.05),  # Clover branch -> Pool 4
+]
 
-CLOVER_POCKET_CENTER = (-6.8, 3.4)
-CLOVER_POCKET_R = 5.4
-CLOVER_POCKET_DEPTH = 1.45
+ROLLIN_TOP = (14.8, -15.8)
+ROLLIN_BOT = (13.2, -7.8)
+ROLLIN_HALF_W = 2.05
 
-ROLLIN_TOP = (-7.6, -11.6)
-ROLLIN_BOT = (-12.8, -5.6)
-ROLLIN_HALF_W = 1.65
-
-VOLCANO_CENTER = (3.2, 1.2)
-VOLCANO_RX = 3.8
-VOLCANO_RZ = 4.2
-VOLCANO_HEIGHT = 0.90
-
-WAVE_ARC_CENTER = (8.8, 2.0)
-WAVE_ARC_RX = 13.4
-WAVE_ARC_RZ = 12.6
-
-COUNTER_BERM_CENTER = (12.0, 2.8)
+WAVE_ARC_CENTER = (16.5, 2.2)
+WAVE_ARC_RX = 11.8
+WAVE_ARC_RZ = 14.0
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +107,17 @@ def smin_cubic(a, b, k):
     return np.minimum(a, b) - h * h * h * k * (1.0 / 6.0)
 
 
+def sd_capsule(x, z, ax, az, bx, bz, r):
+    """Exact 2D signed distance to a rounded capsule segment between (ax, az) and (bx, bz)."""
+    pax = x - ax
+    paz = z - az
+    bax = bx - ax
+    baz = bz - az
+    denom = bax * bax + baz * baz
+    h = np.clip((pax * bax + paz * baz) / denom, 0.0, 1.0)
+    return np.hypot(pax - bax * h, paz - baz * h) - r
+
+
 def rounded_box_sdf(x, z, hx, hz, r):
     """Exact 2D signed distance to a rounded rectangle centered at origin."""
     qx = np.abs(x) - (hx - r)
@@ -117,28 +130,24 @@ def rounded_box_sdf(x, z, hx, hz, r):
 def evaluate_bowl_sdf(x, z):
     """
     Returns (d_bowl, bowl_depth, wall_width, w_rollin, rollin_y) for the
-    3-lobe Clover / Kidney Swimming-Pool Bowl + North-East Roll-In Ramp.
+    5-Pool Interconnected Round-Pool Snake-Run Complex + North Boardwalk Roll-In Ramp.
     d_bowl < 0 inside the bowl coping rim, d_bowl == 0 at the coping lip.
     """
-    d_deep = np.hypot(x - DEEP_BOWL_CENTER[0], z - DEEP_BOWL_CENTER[1]) - DEEP_BOWL_R
-    d_shal = np.hypot(x - SHALLOW_BOWL_CENTER[0], z - SHALLOW_BOWL_CENTER[1]) - SHALLOW_BOWL_R
-    d_pock = np.hypot(x - CLOVER_POCKET_CENTER[0], z - CLOVER_POCKET_CENTER[1]) - CLOVER_POCKET_R
+    d_bowl = np.full_like(x, 1e6, dtype=np.float64)
+    for cx, cz, r, _, _, _ in POOL_SPECS:
+        di = np.hypot(x - cx, z - cz) - r
+        d_bowl = smin_cubic(d_bowl, di, 2.4)
+    for ax, az, bx, bz, r_ch in SNAKE_CHANNELS:
+        dc = sd_capsule(x, z, ax, az, bx, bz, r_ch)
+        d_bowl = smin_cubic(d_bowl, dc, 2.4)
 
-    d12 = smin_cubic(d_deep, d_shal, 3.0)
-    d_bowl = smin_cubic(d12, d_pock, 3.0)
-
-    w_deep = np.exp(-((x - DEEP_BOWL_CENTER[0]) ** 2 + (z - DEEP_BOWL_CENTER[1]) ** 2) / (5.2 ** 2))
-    w_shal = np.exp(-((x - SHALLOW_BOWL_CENTER[0]) ** 2 + (z - SHALLOW_BOWL_CENTER[1]) ** 2) / (4.8 ** 2)) + 1e-12
-    w_pock = np.exp(-((x - CLOVER_POCKET_CENTER[0]) ** 2 + (z - CLOVER_POCKET_CENTER[1]) ** 2) / (4.4 ** 2))
-    w_sum = w_deep + w_shal + w_pock
-
-    bowl_depth = (
-        w_deep * DEEP_BOWL_DEPTH
-        + w_shal * SHALLOW_BOWL_DEPTH
-        + w_pock * CLOVER_POCKET_DEPTH
-    ) / w_sum
-
-    wall_width = (w_deep * 2.95 + w_shal * 2.50 + w_pock * 2.60) / w_sum
+    weights = [
+        np.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (sc ** 2)) + 1e-12
+        for cx, cz, _, _, _, sc in POOL_SPECS
+    ]
+    w_sum = sum(weights)
+    bowl_depth = sum(weights[i] * POOL_SPECS[i][3] for i in range(len(POOL_SPECS))) / w_sum
+    wall_width = sum(weights[i] * POOL_SPECS[i][4] for i in range(len(POOL_SPECS))) / w_sum
 
     ax, az = ROLLIN_TOP
     bx, bz = ROLLIN_BOT
@@ -153,9 +162,9 @@ def evaluate_bowl_sdf(x, z):
     lat = np.abs(rx * px + rz * pz)
 
     s_along = np.clip(along / seg_len, 0.0, 1.0)
-    rollin_profile = -SHALLOW_BOWL_DEPTH * smoothstep5(s_along)
+    rollin_profile = -POOL_SPECS[0][3] * smoothstep5(s_along)
 
-    w_lat = 1.0 - smoothstep5((lat - ROLLIN_HALF_W) / 1.45)
+    w_lat = 1.0 - smoothstep5((lat - ROLLIN_HALF_W) / 1.55)
     w_start = smoothstep5((along + 0.6) / 1.2)
     w_end = 1.0 - smoothstep5((along - (seg_len + 0.6)) / 1.8)
     w_rollin = w_lat * w_start * w_end
@@ -171,72 +180,58 @@ def evaluate_surface_details(x, z):
     x = np.asarray(x, dtype=np.float64)
     z = np.asarray(z, dtype=np.float64)
 
-    # 1. Clover / Kidney Swimming-Pool Bowl
+    # 1. 5-Pool Interconnected Snake-Run Complex + North Boardwalk Roll-In
     d_bowl, bowl_depth, wall_width, w_rollin, rollin_y = evaluate_bowl_sdf(x, z)
     u_wall = np.clip(-d_bowl / wall_width, 0.0, 1.0)
     bowl_wall_y = -bowl_depth * smoothstep5(u_wall)
-    # Smoothly carve the roll-in ramp downward into the shallow bowl lip with zero ridge artifacts
-    carved_rollin = smin_cubic(bowl_wall_y, rollin_y, 0.22)
+    # Smoothly carve the roll-in ramp downward into Pool 1 lip with zero ridge artifacts
+    carved_rollin = smin_cubic(bowl_wall_y, rollin_y, 0.24)
     bowl_y = bowl_wall_y * (1.0 - w_rollin) + carved_rollin * w_rollin
 
-    # 2. Central Surf Hip / Volcano Dome at (+3.2, +1.2)
-    r_volc_sq = ((x - VOLCANO_CENTER[0]) / VOLCANO_RX) ** 2 + ((z - VOLCANO_CENTER[1]) / VOLCANO_RZ) ** 2
-    volcano_y = np.where(r_volc_sq < 1.0, VOLCANO_HEIGHT * (1.0 - r_volc_sq) ** 3, 0.0)
-    volcano_y *= smoothstep5((d_bowl - 0.4) / 1.4)
-
-    # 3. East Sweeping Surf-Wave Crescent Wall (Point-Break Quarterpipe Berm)
+    # 2. East Outer Surf-Wave Bank (+1.6m smooth wave berm on far-east concrete deck)
     dx_w = (x - WAVE_ARC_CENTER[0]) / WAVE_ARC_RX
     dz_w = (z - WAVE_ARC_CENTER[1]) / WAVE_ARC_RZ
     phi = np.arctan2(dz_w, dx_w)
 
-    r_mod = 1.0 + 0.035 * np.sin(3.0 * phi + 0.4)
+    r_mod = 1.0 + 0.025 * np.sin(3.0 * phi + 0.3)
     ellip_scale = np.hypot(WAVE_ARC_RX * np.cos(phi), WAVE_ARC_RZ * np.sin(phi))
     r_norm = np.hypot(dx_w, dz_w)
     d_wave = (r_norm - r_mod) * ellip_scale
 
-    phi_start = -0.45 * math.pi
-    phi_end = 0.62 * math.pi
-    w_arc_start = smoothstep5((phi - phi_start) / (0.14 * math.pi))
-    w_arc_end = 1.0 - smoothstep5((phi - (phi_end - 0.14 * math.pi)) / (0.14 * math.pi))
+    phi_start = -0.26 * math.pi
+    phi_end = 0.44 * math.pi
+    w_arc_start = smoothstep5((phi - phi_start) / (0.12 * math.pi))
+    w_arc_end = 1.0 - smoothstep5((phi - (phi_end - 0.12 * math.pi)) / (0.12 * math.pi))
     w_arc = np.where((phi >= phi_start) & (phi <= phi_end), w_arc_start * w_arc_end, 0.0)
 
-    h_base = 1.62 + 0.28 * np.exp(-((phi - 0.05) / 0.45) ** 2) - 0.18 * smoothstep5((phi - 0.5) / 0.8)
+    h_base = 1.50 + 0.11 * np.exp(-((phi - 0.05) / 0.38) ** 2)
     crest_h = h_base * w_arc
 
-    w_in = 3.10
-    w_out = 2.45
+    w_in = 3.25
+    w_out = 2.55
     t_wave = np.where(
         d_wave < 0.0,
         smoothstep5(1.0 + d_wave / w_in),
         smoothstep5(1.0 - d_wave / w_out),
     )
-    wave_y = crest_h * t_wave
+    wave_y = crest_h * t_wave * smoothstep5((d_bowl - 0.6) / 1.4)
 
-    # 4. Inner S-Curve Snake-Run Counter-Berm at (+12.0, +2.8), tilted -18 deg
-    ang_b = -0.32
-    cb, sb = math.cos(ang_b), math.sin(ang_b)
-    bx_loc = (x - COUNTER_BERM_CENTER[0]) * cb + (z - COUNTER_BERM_CENTER[1]) * sb
-    bz_loc = -(x - COUNTER_BERM_CENTER[0]) * sb + (z - COUNTER_BERM_CENTER[1]) * cb
-    bx_curved = bx_loc - 0.10 * (bz_loc ** 2) * 0.15
-    r_berm_sq = (bx_curved / 2.65) ** 2 + (bz_loc / 4.85) ** 2
-    berm_y = np.where(r_berm_sq < 1.0, 1.25 * (1.0 - r_berm_sq) ** 3, 0.0)
+    concrete_y = bowl_y + wave_y
 
-    concrete_y = bowl_y + volcano_y + np.maximum(wave_y, berm_y)
-
-    # 5. Concrete Deck vs Beach Sand Perimeter Transition
-    d_deck = rounded_box_sdf(x, z, 26.0, 19.0, 3.0)
+    # 3. Concrete Deck (64m x 44m) vs Beach Sand Perimeter Transition
+    d_deck = rounded_box_sdf(x, z, 32.0, 22.0, 3.2)
     concrete_mask = 1.0 - smoothstep5(d_deck / 0.55)
 
     sand_dunes = (
         0.22 * np.sin(x * 0.13 + 0.5) * np.cos(z * 0.15 - 0.3)
         + 0.14 * np.cos((x + z) * 0.19)
-        + 0.32 * smoothstep5((np.maximum(np.abs(x) - 29.0, -z - 22.0)) / 8.0)
+        + 0.32 * smoothstep5((np.maximum(np.abs(x) - 35.0, -z - 25.0)) / 8.0)
     )
-    dune_weight = smoothstep5((d_deck - 2.2) / 5.0) * (1.0 - smoothstep5((z - 17.0) / 6.0))
+    dune_weight = smoothstep5((d_deck - 2.2) / 5.0) * (1.0 - smoothstep5((z - 20.0) / 6.0))
     # Fade dunes out far offshore / far back for clean horizon blend
-    far_fade = 1.0 - smoothstep5((np.hypot(x, z) - 55.0) / 30.0)
+    far_fade = 1.0 - smoothstep5((np.hypot(x, z) - 62.0) / 30.0)
 
-    ocean_slope = -0.92 * smoothstep5((z - 19.5) / 14.5)
+    ocean_slope = -0.92 * smoothstep5((z - 22.5) / 14.5)
     sand_base = -0.09 * smoothstep5(d_deck / 0.90) + ocean_slope + dune_weight * far_fade * sand_dunes
 
     final_y = concrete_y * concrete_mask + sand_base * (1.0 - concrete_mask)
@@ -248,8 +243,6 @@ def evaluate_surface_details(x, z):
         "d_deck": d_deck,
         "concrete_mask": concrete_mask,
         "wave_y": wave_y,
-        "berm_y": berm_y,
-        "volcano_y": volcano_y,
     }
 
 
@@ -261,9 +254,9 @@ def evaluate_surface_height(x, z):
 # ---------------------------------------------------------------------------
 # Shoreline & Ocean Layout Constants (shared with Wave 2 Three.js Shaders)
 # ---------------------------------------------------------------------------
-WET_SAND_START_Z = 21.00      # Dry sand -> wet sand surf wash zone begins (varies +-0.9m organically along X)
-OCEAN_MESH_START_Z = 25.50    # Pacifica_Ocean_Water mesh start (tucked under wet sand at y=-0.46m; glTF v=0)
-OCEAN_WATERLINE_Z = 25.98     # Exact centimeter-accurate intersection where ocean (y=-0.46) meets wet sand
+WET_SAND_START_Z = 24.00      # Dry sand -> wet sand surf wash zone begins (varies +-0.9m organically along X)
+OCEAN_MESH_START_Z = 28.50    # Pacifica_Ocean_Water mesh start (tucked under wet sand at y=-0.46m; glTF v=0)
+OCEAN_WATERLINE_Z = 28.98     # Exact centimeter-accurate intersection where ocean (y=-0.46) meets wet sand
 OCEAN_HORIZON_Z = 450.0       # Pacifica_Ocean_Water offshore extent (glTF v=1)
 OCEAN_MEAN_Y = -0.46          # Mean ocean water elevation in Three.js Y-up coordinates
 
@@ -488,7 +481,7 @@ def generate_concrete_textures():
     slab_normal = numpy_to_blender_image("Pacifica_ConcreteSlab_Normal", height_to_normal(slab_h, strength=3.3), non_color=True)
     conc_actual_lin = srgb_to_linear(base_rgb).mean(axis=(0, 1))
 
-    # --- Park-wide Macro Roughness & AO/Wear Maps (1536 x 1152 over [-28..28] x [-21..21], ~3.6cm/px) ---
+    # --- Park-wide Macro Roughness & AO/Wear Maps (1536 x 1152 over [-34..34] x [-24..24], ~4.4cm/px) ---
     mw, mh = 1536, 1152
     myy, mxx = np.mgrid[0:mh, 0:mw].astype(np.float32)
     mu = (mxx + 0.5) / mw
@@ -502,8 +495,6 @@ def generate_concrete_textures():
     w_rollin = info["w_rollin"]
     d_deck = info["d_deck"]
     wave_y = info["wave_y"]
-    berm_y = info["berm_y"]
-    volcano_y = info["volcano_y"]
 
     mn_macro = periodic_fbm(mh, mw, base_freq=8, octaves=4, seed=201)
     mn_fine = periodic_fbm(mh, mw, base_freq=64, octaves=3, seed=202)
@@ -512,12 +503,11 @@ def generate_concrete_textures():
     sand_drift = 0.48 * mn_macro + 0.14 * mn_fine
     sand_over_conc = smoothstep5((d_deck + sand_drift + 1.15) / 1.55)
 
-    # Skated/polished flow paths (bowl walls, roll-in, wave walls, volcano) vs matte concrete pores
+    # Skated/polished flow paths (5-pool snake-run walls, roll-in, wave bank) vs matte concrete pores
     skated_bowl = smoothstep5((u_wall - 0.12) / 0.28) * (1.0 - 0.45 * smoothstep5((u_wall - 0.88) / 0.12)) * (d_bowl < 0.0)
-    skated_wave = np.clip(np.maximum(wave_y, berm_y) / 0.45, 0.0, 1.0)
-    skated_volc = np.clip(volcano_y / 0.30, 0.0, 1.0)
+    skated_wave = np.clip(wave_y / 0.45, 0.0, 1.0)
     skated_roll = w_rollin * 0.85
-    skated_mask = np.clip(np.maximum(np.maximum(skated_bowl, skated_wave), np.maximum(skated_volc, skated_roll)), 0.0, 1.0)
+    skated_mask = np.clip(np.maximum(skated_bowl, np.maximum(skated_wave, skated_roll)), 0.0, 1.0)
 
     # Roughness: 0.82-0.88 matte deck -> 0.56-0.68 smooth troweled/skated bowl & waves -> 0.91 windblown sand edge
     rough = 0.83 + 0.06 * mn_fine + 0.03 * mn_macro
@@ -527,41 +517,34 @@ def generate_concrete_textures():
 
     # Analytical Grounded Ambient Occlusion + Crisp Urethane Wheel Carve Arcs
     ao = np.ones((mh, mw), dtype=np.float32)
-    # Bowl floor & deep pocket occlusion
-    bowl_depth_ao = np.clip(-ty / 2.10, 0.0, 1.0)
+    # Bowl floor & deep pocket occlusion (calibrated to -3.10m Deep End)
+    bowl_depth_ao = np.clip(-ty / 3.10, 0.0, 1.0)
     bowl_curve_ao = np.exp(-((u_wall - 0.72) / 0.26) ** 2) * (d_bowl < 0.0)
     ao *= 1.0 - 0.24 * bowl_depth_ao - 0.10 * bowl_curve_ao
-    # Wave, counter-berm & volcano concave base crease occlusion
+    # East Surf-Wave Bank concave base crease occlusion
     ao *= 1.0 - 0.14 * np.exp(-((wave_y - 0.16) / 0.22) ** 2) * np.clip(wave_y / 0.05, 0.0, 1.0)
-    ao *= 1.0 - 0.12 * np.exp(-((berm_y - 0.14) / 0.20) ** 2) * np.clip(berm_y / 0.05, 0.0, 1.0)
-    ao *= 1.0 - 0.10 * np.exp(-((volcano_y - 0.12) / 0.18) ** 2) * np.clip(volcano_y / 0.05, 0.0, 1.0)
 
-    # Sweeping urethane wheel carve marks along bowl walls and wave faces
+    # Sweeping urethane wheel carve marks along all 5 round pools and East Wave face
     carve_mask = np.zeros((mh, mw), dtype=np.float32)
-    for cx, cz, r_min, r_max, freq_t, ph in [
-        (DEEP_BOWL_CENTER[0], DEEP_BOWL_CENTER[1], 4.8, 6.7, 3.0, 0.3),
-        (SHALLOW_BOWL_CENTER[0], SHALLOW_BOWL_CENTER[1], 4.0, 5.6, 2.0, 1.4),
-        (CLOVER_POCKET_CENTER[0], CLOVER_POCKET_CENTER[1], 3.4, 4.9, 3.0, 2.1),
-    ]:
+    for idx_p, (cx, cz, rad_p, _, ww_p, _) in enumerate(POOL_SPECS):
         rr = np.hypot(wx - cx, wz - cz)
         tt = np.arctan2(wz - cz, wx - cx)
+        r_min = rad_p - ww_p * 0.78
+        r_max = rad_p - 0.45
+        freq_t = 2.0 + (idx_p % 2)
+        ph = idx_p * 0.9 + 0.3
         for tr_idx in range(4):
-            r_track = r_min + (r_max - r_min) * (0.18 + 0.22 * tr_idx) + 0.36 * np.sin(tt * freq_t + ph + tr_idx * 1.1)
+            r_track = r_min + (r_max - r_min) * (0.18 + 0.22 * tr_idx) + 0.32 * np.sin(tt * freq_t + ph + tr_idx * 1.1)
             band = np.exp(-((rr - r_track) / 0.085) ** 2)
-            # Only carve inside bowl walls (not across flat deck)
             in_wall = (d_bowl < -0.20) & (u_wall < 0.92) & (w_rollin < 0.35)
             carve_mask = np.maximum(carve_mask, band * in_wall * (0.55 + 0.45 * np.sin(tt * 2.0 + tr_idx)))
 
-    # Wave & counter-berm surf carve arcs
+    # East Wave Bank surf carve arcs
     phi_w = np.arctan2((wz - WAVE_ARC_CENTER[1]) / WAVE_ARC_RZ, (wx - WAVE_ARC_CENTER[0]) / WAVE_ARC_RX)
     for tr_idx in range(4):
-        target_y = 0.45 + tr_idx * 0.26 + 0.14 * np.sin(phi_w * 4.0 + tr_idx * 1.5)
+        target_y = 0.40 + tr_idx * 0.25 + 0.12 * np.sin(phi_w * 4.0 + tr_idx * 1.5)
         band = np.exp(-((wave_y - target_y) / 0.09) ** 2) * (wave_y > 0.22)
         carve_mask = np.maximum(carve_mask, band * 0.85)
-    for tr_idx in range(3):
-        target_by = 0.35 + tr_idx * 0.24
-        band = np.exp(-((berm_y - target_by) / 0.09) ** 2) * (berm_y > 0.20)
-        carve_mask = np.maximum(carve_mask, band * 0.80)
 
     ao *= 1.0 - 0.18 * carve_mask * (0.6 + 0.4 * mn_fine)
     ao_rgb = np.repeat(np.clip(ao, 0.45, 1.0)[:, :, None], 3, axis=-1).astype(np.float32)
@@ -1130,8 +1113,6 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     w_rollin = info["w_rollin"]
     d_deck = info["d_deck"]
     wave_y = info["wave_y"]
-    berm_y = info["berm_y"]
-    volcano_y = info["volcano_y"]
 
     conc_base_mult = srgb_to_linear(CONC_TARGET_SRGB) / np.maximum(1e-4, conc_actual_lin)
     sand_match_mult = sand_actual_lin / np.maximum(1e-4, conc_actual_lin)
@@ -1153,17 +1134,16 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_g = conc_base_mult[1] * (1.0 + 0.060 * slab_var + 0.032 * n_drift)
     c_b = conc_base_mult[2] * (1.0 + 0.052 * slab_var + 0.026 * n_drift)
 
-    # Crest highlight & base crease AO on wave walls / volcano / counter-berm
-    crest = 0.08 * np.clip(np.maximum(wave_y, berm_y) / 1.7, 0.0, 1.0) + 0.05 * np.clip(volcano_y / 0.9, 0.0, 1.0)
+    # Crest highlight & base crease AO on East Surf-Wave Bank
+    crest = 0.08 * np.clip(wave_y / 1.6, 0.0, 1.0)
     base_ao = 1.0 - 0.16 * np.exp(-((wave_y - 0.16) / 0.22) ** 2) * np.clip(wave_y / 0.05, 0.0, 1.0)
-    base_ao *= 1.0 - 0.14 * np.exp(-((berm_y - 0.14) / 0.20) ** 2) * np.clip(berm_y / 0.05, 0.0, 1.0)
     c_r = (c_r + crest) * base_ao
     c_g = (c_g + crest * 0.95) * base_ao
     c_b = (c_b + crest * 0.88) * base_ao
 
-    # Pool marcite plaster tint + deep bowl AO
+    # Pool marcite plaster tint + deep bowl AO (calibrated to -3.10m Deep End)
     inside_bowl = smoothstep5((-d_bowl) / 0.55) * (1.0 - w_rollin * 0.85)
-    depth_ao = 1.0 - 0.30 * np.clip(-yy / 2.10, 0.0, 1.0)
+    depth_ao = 1.0 - 0.30 * np.clip(-yy / 3.10, 0.0, 1.0)
     wall_curve_ao = 1.0 - 0.11 * np.exp(-((u_wall - 0.72) / 0.25) ** 2) * (d_bowl < 0.0)
     plaster_mult = srgb_to_linear(np.array([0.62, 0.73, 0.78])) / np.maximum(1e-4, conc_actual_lin)
     c_r = c_r * (1.0 - 0.70 * inside_bowl) + plaster_mult[0] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
@@ -1171,7 +1151,7 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_b = c_b * (1.0 - 0.70 * inside_bowl) + plaster_mult[2] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
 
     # Visible sweeping urethane wheel carve tracks along bowl walls and wave faces
-    wave_carve = np.clip(np.maximum(wave_y, berm_y) / 1.15, 0.0, 1.0) * np.exp(-((np.maximum(wave_y, berm_y) - 0.88) / 0.38) ** 2)
+    wave_carve = np.clip(wave_y / 1.15, 0.0, 1.0) * np.exp(-((wave_y - 0.88) / 0.38) ** 2)
     bowl_carve = np.exp(-((u_wall - 0.50) / 0.22) ** 2) * (d_bowl < -0.20) * (1.0 - w_rollin)
     carve_streaks = 0.55 + 0.45 * np.sin(xx * 0.95 + zz * 1.15)
     patina = np.clip(wave_carve + 0.9 * bowl_carve, 0.0, 1.0) * carve_streaks
@@ -1215,27 +1195,27 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
 def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actual_lin):
     """
     Builds the continuous concrete + sand apron heightfield mesh using a tensor-product grid:
-      - Exact 0.25m resolution across [-28..+28] x [-21..+21] (matches LiDAR 1:1!)
-      - Extra vertex resolution across wet-sand surf wash zone (z in [21..30])
-      - Progressive coastal sand skirt out to [-650..+650] x [-420..+38]
+      - Exact 0.25m resolution across [-34..+34] x [-24..+24] (matches LiDAR 1:1!)
+      - Extra vertex resolution across wet-sand surf wash zone (z in [24..33])
+      - Progressive coastal sand skirt out to [-650..+650] x [-420..+41]
     Assigns 3 seamless materials:
-      0: Pacifica_Concrete      (bowl, transitions, wave walls, volcano, sand-blended outer deck)
+      0: Pacifica_Concrete      (5-pool snake-run, transitions, wave bank, sand-blended outer deck)
       1: Pacifica_Concrete_Slab (flat 4m x 4m saw-cut expansion-joint deck slabs)
       2: Pacifica_Beach_Sand    (wind-rippled golden beach sand + glossy wet shoreline)
     """
-    xs_far_w = np.array([-650.0, -340.0, -180.0, -100.0, -58.0], dtype=np.float64)
-    xs_mid_w = np.linspace(-44.0, LIDAR_MIN_X, 13)[:-1]
+    xs_far_w = np.array([-650.0, -340.0, -180.0, -100.0, -64.0], dtype=np.float64)
+    xs_mid_w = np.linspace(-50.0, LIDAR_MIN_X, 13)[:-1]
     xs_core = np.linspace(LIDAR_MIN_X, LIDAR_MAX_X, LIDAR_NX)
-    xs_mid_e = np.linspace(LIDAR_MAX_X, 44.0, 13)[1:]
-    xs_far_e = np.array([58.0, 100.0, 180.0, 340.0, 650.0], dtype=np.float64)
+    xs_mid_e = np.linspace(LIDAR_MAX_X, 50.0, 13)[1:]
+    xs_far_e = np.array([64.0, 100.0, 180.0, 340.0, 650.0], dtype=np.float64)
     xs = np.concatenate([xs_far_w, xs_mid_w, xs_core, xs_mid_e, xs_far_e])
 
-    zs_far_n = np.array([-420.0, -240.0, -140.0, -82.0, -50.0], dtype=np.float64)
-    zs_mid_n = np.linspace(-38.0, LIDAR_MIN_Z, 12)[:-1]
+    zs_far_n = np.array([-420.0, -240.0, -140.0, -82.0, -52.0], dtype=np.float64)
+    zs_mid_n = np.linspace(-41.0, LIDAR_MIN_Z, 12)[:-1]
     zs_core = np.linspace(LIDAR_MIN_Z, LIDAR_MAX_Z, LIDAR_NZ)
     zs_mid_s = np.concatenate([
-        np.linspace(LIDAR_MAX_Z, 30.0, 13)[1:],  # 0.75m dense rows along wet-sand surf wash zone!
-        np.array([32.5, 35.5, 38.0], dtype=np.float64),
+        np.linspace(LIDAR_MAX_Z, 33.0, 13)[1:],  # 0.75m dense rows along wet-sand surf wash zone!
+        np.array([35.5, 38.5, 41.0], dtype=np.float64),
     ])
     zs = np.concatenate([zs_far_n, zs_mid_n, zs_core, zs_mid_s])
 
@@ -1282,8 +1262,6 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
     d_deck = info["d_deck"]
     d_bowl = info["d_bowl"]
     wave_y = info["wave_y"]
-    berm_y = info["berm_y"]
-    volcano_y = info["volcano_y"]
 
     for iz in range(nz_m - 1):
         r0 = verts[iz]
@@ -1300,8 +1278,6 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
                 q_bowl_min = min(d_bowl[iz, ix], d_bowl[iz + 1, ix], d_bowl[iz + 1, ix + 1], d_bowl[iz, ix + 1])
                 q_feat = max(
                     wave_y[iz, ix], wave_y[iz + 1, ix], wave_y[iz + 1, ix + 1], wave_y[iz, ix + 1],
-                    berm_y[iz, ix], berm_y[iz + 1, ix], berm_y[iz + 1, ix + 1], berm_y[iz, ix + 1],
-                    volcano_y[iz, ix], volcano_y[iz + 1, ix], volcano_y[iz + 1, ix + 1], volcano_y[iz, ix + 1],
                 )
                 is_flat_slab = (q_d_deck_max < -0.55) and (q_abs_y < 0.045) and (q_bowl_min > 0.35) and (q_feat < 0.04)
                 mat_idx = 1 if is_flat_slab else 0
@@ -1334,13 +1310,14 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
     return obj
 
 
-def extract_bowl_coping_contour(n_samples=240):
+def extract_bowl_coping_contour(n_samples=640):
     """
-    Extracts the smooth d_bowl(x, z) == 0 lip contour via marching squares,
-    chains segments into a closed ordered loop, smooths it, and excludes the Roll-In mouth.
+    Extracts the smooth d_bowl(x, z) == 0 lip contour via marching squares across the entire
+    5-pool Snake-Run complex, chains segments into a closed ordered loop, smooths it,
+    and excludes the Roll-In mouth.
     """
-    gx = np.linspace(-23.0, -0.5, 160)
-    gz = np.linspace(-12.0, 15.0, 190)
+    gx = np.linspace(-29.5, 22.5, 320)
+    gz = np.linspace(-16.5, 19.5, 220)
     xx, zz = np.meshgrid(gx, gz)
     d_bowl, _, _, _, _ = evaluate_bowl_sdf(xx, zz)
 
@@ -1391,6 +1368,8 @@ def extract_bowl_coping_contour(n_samples=240):
                 best_d = db
                 best_i = i
                 flip = True
+        if best_d > 0.5:
+            raise RuntimeError(f"Disconnected coping contour detected (gap={math.sqrt(best_d):.2f}m)")
         a, b = unused.pop(best_i)
         nxt = a if flip else b
         if (nxt[0] - loop[-1][0]) ** 2 + (nxt[1] - loop[-1][1]) ** 2 > 1e-6:
@@ -1407,7 +1386,7 @@ def extract_bowl_coping_contour(n_samples=240):
     rz = np.interp(s_new, cum, arr[:, 1], period=total_len)
 
     _, _, _, w_roll, _ = evaluate_bowl_sdf(rx, rz)
-    keep = w_roll < 0.02
+    keep = w_roll < 0.01
 
     breaks = np.where(~keep)[0]
     if len(breaks) > 0:
@@ -1438,9 +1417,9 @@ def build_pool_tiles(tile_mat):
     """
     Builds a crisp curved ceramic mosaic pool-tile band (`Pacifica_Pool_Tiles`) hugging
     the upper bowl wall (d_bowl from -0.02m under the coping down to -0.84m), with seamless
-    arc-length UVs so every turquoise ceramic tile curves cleanly around the 3-lobe bowl.
+    arc-length UVs so every turquoise ceramic tile curves cleanly around the 5-pool Snake-Run.
     """
-    pts = extract_bowl_coping_contour(n_samples=280)
+    pts = extract_bowl_coping_contour(n_samples=640)
     n_pts = len(pts)
 
     # Compute cumulative arc length along the coping contour
@@ -1517,9 +1496,9 @@ def build_pool_tiles(tile_mat):
 def build_pool_coping(coping_mat):
     """
     Builds the UV-mapped precast off-white bullnose pool coping rim tube (`Pacifica_PoolCoping`)
-    along the bowl lip with clean arc-length UVs for precast seams & grind scuff marks.
+    along the 5-pool Snake-Run lip with clean arc-length UVs for precast seams & grind scuff marks.
     """
-    pts = extract_bowl_coping_contour(n_samples=260)
+    pts = extract_bowl_coping_contour(n_samples=600)
     n_pts = len(pts)
     n_ring = 14
     rad = 0.088
@@ -1539,15 +1518,19 @@ def build_pool_coping(coping_mat):
     rings = []
     for i, (tx, tz) in enumerate(pts):
         _, gx, gz = _bowl_sdf_grad(tx, tz)  # (gx, gz) points outward onto deck in Three.js XZ
+        # Smooth end-taper right into the Roll-In concrete cheeks so coping ends sit flush with zero lip step
+        end_taper = float(smoothstep5(min(i / 5.0, (n_pts - 1 - i) / 5.0, 1.0)))
+        rad_i = rad * (0.35 + 0.65 * end_taper)
+        ty_surf = float(evaluate_surface_height(tx, tz))
         # In Blender coords: outward = (gx, -gz, 0), up = (0, 0, 1)
         out_vec = Vector((gx, -gz, 0.0)).normalized()
         up_vec = Vector((0.0, 0.0, 1.0))
-        center = Vector((tx, -tz, 0.015))
+        center = Vector((tx, -tz, ty_surf + 0.015 * end_taper - 0.025 * (1.0 - end_taper)))
         ring = []
         for k in range(n_ring):
             ang = (k / n_ring) * math.tau
             # Slight bullnose flattening on top/bottom
-            p = center + out_vec * (math.cos(ang) * rad) + up_vec * (math.sin(ang) * rad * 0.90)
+            p = center + out_vec * (math.cos(ang) * rad_i) + up_vec * (math.sin(ang) * rad_i * 0.90)
             ring.append(bm.verts.new(p))
         rings.append(ring)
 
@@ -1583,10 +1566,10 @@ def build_pool_coping(coping_mat):
 def build_ocean_strip(ocean_mat):
     """
     Builds the subdivided Pacific Ocean water mesh named `Pacifica_Ocean_Water` (140 x 70 quads):
-      - Starts at z = OCEAN_MESH_START_Z (25.50m) tucked beneath the sloping wet sand at y = -0.46m
-      - Emerges cleanly at exact shoreline waterline z = OCEAN_WATERLINE_Z (25.98m)
+      - Starts at z = OCEAN_MESH_START_Z (28.50m) tucked beneath the sloping wet sand at y = -0.46m
+      - Emerges cleanly at exact shoreline waterline z = OCEAN_WATERLINE_Z (28.98m)
       - Extends out to z = OCEAN_HORIZON_Z (450.0m)
-      - Proper glTF TEXCOORD_0 UVs: v = 0.0 at shoreline (z=25.50) -> v = 1.0 at open horizon (z=450.0)
+      - Proper glTF TEXCOORD_0 UVs: v = 0.0 at shoreline (z=28.50) -> v = 1.0 at open horizon (z=450.0)
         (Encoded in Blender as uv.y = 1.0 - v_gltf because Blender glTF exporter flips V!)
     """
     xs_far_w = np.linspace(-650.0, -110.0, 13)[:-1]
@@ -1594,8 +1577,8 @@ def build_ocean_strip(ocean_mat):
     xs_far_e = np.linspace(110.0, 650.0, 13)[1:]
     xs = np.concatenate([xs_far_w, xs_mid, xs_far_e])  # 141 points -> 140 X subdivisions
 
-    zs_near = np.linspace(OCEAN_MESH_START_Z, 85.0, 53)
-    zs_far = np.geomspace(85.0, OCEAN_HORIZON_Z, 19)[1:]
+    zs_near = np.linspace(OCEAN_MESH_START_Z, 88.0, 53)
+    zs_far = np.geomspace(88.0, OCEAN_HORIZON_Z, 19)[1:]
     zs = np.concatenate([zs_near, zs_far])  # 71 points -> 70 Z subdivisions
 
     mesh = bpy.data.meshes.new("Pacifica_Ocean_Water")
@@ -1607,8 +1590,8 @@ def build_ocean_strip(ocean_mat):
     verts = []
     for tz in zs:
         row = []
-        # Damp wave height smoothly at shoreline so z < 26.2 stays safely locked at OCEAN_MEAN_Y
-        shore_ramp = float(smoothstep5((float(tz) - 26.1) / 3.5))
+        # Damp wave height smoothly at shoreline so z < 29.2 stays safely locked at OCEAN_MEAN_Y
+        shore_ramp = float(smoothstep5((float(tz) - 29.1) / 3.5))
         far_damp = max(0.0, 1.0 - max(0.0, float(tz) - 70.0) / 80.0)
         for tx in xs:
             swell = (
@@ -1645,42 +1628,42 @@ def build_ocean_strip(ocean_mat):
 
 def build_california_palms(bark_mat, thatch_mat, frond_mat):
     """
-    Builds 18 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
-    heights 11.8m to 18.2m, clustered naturally outside the skatepark bounds:
+    Builds 20 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
+    heights 11.8m to 18.2m, clustered naturally outside the [-34, 34] x [-24, 24] skatepark bounds:
       1. `Pacifica_Palm_Trunks`: Slender curved tapering ringed-bark trunks
       2. `Pacifica_Palm_Thatch`: Classic shaggy dried-frond petticoat skirts directly under crowns
-      3. `Pacifica_Palm_Fronds`: 26 curved 3D palmate fan fronds per palm with uv.y=0 at trunk -> 1 at tip
+      3. `Pacifica_Palm_Fronds`: 28 curved 3D palmate fan fronds per palm with uv.y=0 at trunk -> 1 at tip
          for Wave 2 GPU wind-sway animation!
     """
     # (tx, tz, height, lean_x, lean_z, s_curve_x, yaw_rad)
     palm_specs = [
         # NW Boardwalk Grove (3)
-        (-31.5, -24.5, 16.6, 1.8, 0.9, -0.4, 0.4),
-        (-28.8, -26.2, 12.8, 0.8, 1.2, 0.3, 1.5),
-        (-33.8, -21.8, 14.5, 1.5, 0.4, -0.3, 2.7),
+        (-37.5, -27.5, 16.6, 1.8, 0.9, -0.4, 0.4),
+        (-34.8, -29.2, 12.8, 0.8, 1.2, 0.3, 1.5),
+        (-39.8, -24.8, 14.5, 1.5, 0.4, -0.3, 2.7),
         # North Boardwalk Pair (2)
-        (-14.6, -25.8, 15.8, -0.9, 1.3, 0.4, 1.1),
-        (-11.8, -27.2, 12.2, 0.7, 1.0, -0.2, 2.9),
+        (-16.6, -28.8, 15.8, -0.9, 1.3, 0.4, 1.1),
+        (-13.8, -30.2, 12.2, 0.7, 1.0, -0.2, 2.9),
         # North-Center Pair (2)
-        (2.2, -26.8, 16.8, -1.2, 1.1, 0.4, 0.8),
-        (-1.0, -28.0, 13.2, 0.6, 1.2, -0.3, 3.6),
+        (2.2, -29.8, 16.8, -1.2, 1.1, 0.4, 0.8),
+        (-1.0, -31.0, 13.2, 0.6, 1.2, -0.3, 3.6),
         # NE Boardwalk Grove (3) - safely behind/right of HeroCam
-        (28.4, -25.6, 18.0, -1.6, 1.1, 0.5, 2.2),
-        (31.4, -24.0, 14.0, -0.9, 0.7, -0.3, 4.1),
-        (30.6, -27.9, 11.8, -1.4, 1.4, 0.2, 0.5),
+        (36.5, -28.6, 17.6, -1.2, 0.8, 0.4, 2.2),
+        (39.2, -26.8, 14.0, -0.9, 0.7, -0.3, 4.1),
+        (37.8, -31.0, 11.8, -1.1, 1.0, 0.2, 0.5),
         # East Beach Grove (4)
-        (32.6, -11.5, 15.6, -1.7, 0.8, 0.4, 1.9),
-        (34.4, -8.4, 12.6, -1.0, -0.4, -0.2, 3.3),
-        (32.8, 7.6, 16.4, -1.8, 0.9, 0.4, 0.7),
-        (31.4, 17.5, 13.8, -1.3, 1.1, -0.3, 2.5),
+        (38.6, -11.5, 15.6, -1.7, 0.8, 0.4, 1.9),
+        (40.4, -8.4, 12.6, -1.0, -0.4, -0.2, 3.3),
+        (38.8, 7.6, 16.4, -1.8, 0.9, 0.4, 0.7),
+        (37.4, 20.5, 13.8, -1.3, 1.1, -0.3, 2.5),
         # West Beach Grove (4)
-        (-32.8, -10.5, 15.2, 1.6, 0.7, -0.4, 1.4),
-        (-34.6, -6.5, 12.4, 1.0, 0.9, 0.3, 4.5),
-        (-32.5, 8.2, 16.8, 1.9, 0.6, -0.5, 0.9),
-        (-34.8, 13.5, 13.0, 1.2, -0.5, 0.3, 3.1),
+        (-38.8, -10.5, 15.2, 1.6, 0.7, -0.4, 1.4),
+        (-40.6, -6.5, 12.4, 1.0, 0.9, 0.3, 4.5),
+        (-38.5, 8.2, 16.8, 1.9, 0.6, -0.5, 0.9),
+        (-40.8, 16.5, 13.0, 1.2, -0.5, 0.3, 3.1),
         # Far SW Coastal Pair behind Lifeguard Tower (2)
-        (-37.5, 22.0, 16.0, 1.5, 0.8, -0.4, 2.0),
-        (-35.6, 25.4, 12.8, 1.1, 0.5, 0.3, 0.6),
+        (-43.5, 25.0, 16.0, 1.5, 0.8, -0.4, 2.0),
+        (-41.6, 28.4, 12.8, 1.1, 0.5, 0.3, 0.6),
     ]
 
     bm_trunk = bmesh.new()
@@ -1865,14 +1848,14 @@ def add_box_uv(bm, uv_layer, center_three, size_three, mat_idx=0, rot_z=0.0, rot
 
 def build_lifeguard_tower(mats):
     """
-    Detailed SoCal Coastal Lifeguard Tower on the SW beach sand at (-30.8, y, +23.5)
+    Detailed SoCal Coastal Lifeguard Tower on the SW beach sand at (-36.8, y, +26.5)
     facing NE toward the skatepark & sunset:
       mats = [white_wood, pastel_blue_wood, dark_window, red_buoy, raw_timber]
     Features: support stilts + X-bracing, planked wrap-around deck + balusters + railings,
     dual-stringer stairs + handrails, angled trapezoidal cabin with panoramic reflective
     windows + corner mullions, sloped overhang roof + cupola vent, and red rescue buoy.
     """
-    tx0, tz0 = -30.8, 23.5
+    tx0, tz0 = -36.8, 26.5
     base_y = float(evaluate_surface_height(tx0, tz0))
     rot_z = -0.58
 
@@ -1969,25 +1952,25 @@ def build_lifeguard_tower(mats):
 
 def build_surfboard_rack_and_benches(mats):
     """
-    Builds weathered wooden boardwalk timber planks along the North perimeter (z in [-23.4..-21.8]),
-    an upgraded surfboard rack with 4 sculpted striped fiberglass surfboards at (-20.5, -22.6),
+    Builds weathered wooden boardwalk timber planks along the North perimeter (z in [-26.4..-24.6]),
+    an upgraded surfboard rack with 4 sculpted striped fiberglass surfboards at (-26.5, -25.5),
     and 3 coastal benches strictly outside playable & LiDAR bounds.
     mats = [timber, concrete_bench, surfboards_mat]
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Weathered Wooden Boardwalk Apron outside North LiDAR edge (z=-22.5, x in [-23.5..+21.5])
-    for bx in np.linspace(-22.5, 20.5, 15):
-        bz = -22.45
+    # 1. Weathered Wooden Boardwalk Apron outside North LiDAR edge (z=-25.45, x in [-28.5..+26.5])
+    for bx in np.linspace(-28.5, 26.5, 19):
+        bz = -25.45
         by = float(evaluate_surface_height(float(bx), bz)) + 0.04
         add_box_uv(bm, uv_layer, (float(bx), by, bz), (2.92, 0.09, 1.48), mat_idx=0, uv_scale=0.55)
-    for sx_b in np.linspace(-23.5, 21.5, 16):
-        by_b = float(evaluate_surface_height(float(sx_b), -22.45)) + 0.03
-        add_box_uv(bm, uv_layer, (float(sx_b), by_b, -23.15), (0.14, 0.14, 0.14), mat_idx=0, uv_scale=0.8)
+    for sx_b in np.linspace(-29.5, 27.5, 20):
+        by_b = float(evaluate_surface_height(float(sx_b), -25.45)) + 0.03
+        add_box_uv(bm, uv_layer, (float(sx_b), by_b, -26.15), (0.14, 0.14, 0.14), mat_idx=0, uv_scale=0.8)
 
-    # 2. Surfboard Rack at (-20.5, -22.5)
-    rx0, rz0 = -20.5, -22.5
+    # 2. Surfboard Rack at (-26.5, -25.5)
+    rx0, rz0 = -26.5, -25.5
     ry0 = float(evaluate_surface_height(rx0, rz0)) + 0.05
     for dx in (-1.08, 1.08):
         add_box_uv(bm, uv_layer, (rx0 + dx, ry0 + 0.68, rz0), (0.12, 1.38, 0.12), mat_idx=0, uv_scale=0.8)
@@ -2020,9 +2003,9 @@ def build_surfboard_rack_and_benches(mats):
 
     # 3. Coastal Boardwalk Benches outside LiDAR grid
     bench_specs = [
-        (-13.5, -22.2, 0.0),
-        (11.5, -22.2, 0.0),
-        (29.2, 2.0, math.pi * 0.5),
+        (-15.5, -25.2, 0.0),
+        (13.5, -25.2, 0.0),
+        (35.2, 2.0, math.pi * 0.5),
     ]
     for bx, bz, rot_z in bench_specs:
         by = float(evaluate_surface_height(bx, bz))
@@ -2066,8 +2049,8 @@ def export_and_verify_lidar_json():
     max_slope = float(np.max(slope_mag[playable_mask]))
     max_deg = math.degrees(math.atan(max_slope))
     print(f"Playable Concrete Slope Check: max |grad| = {max_slope:.3f} ({max_deg:.1f} deg)")
-    if max_deg >= 65.0:
-        raise RuntimeError(f"Slope exceeded 65 deg limit: {max_deg:.1f} deg")
+    if max_slope > 1.55:
+        raise RuntimeError(f"Playable slope exceeded ParkSurface safe gradient limit 1.55: {max_slope:.3f} ({max_deg:.1f} deg)")
 
     grid_list = [[round(float(yy[iz, ix]), 3) for ix in range(LIDAR_NX)] for iz in range(LIDAR_NZ)]
     payload = {
@@ -2194,17 +2177,17 @@ def render_hero_thumbnail():
     scene.collection.objects.link(fill_obj)
     fill_obj.rotation_euler = Vector((16.0, 22.0, 24.0)).normalized().to_track_quat("Z", "Y").to_euler()
 
-    # Elevated NE diagonal camera framing the wave banks, volcano, swimming-pool bowl,
-    # Washingtonia palms, detailed lifeguard tower, wet shoreline, and Pacific Ocean sunset horizon
+    # Elevated NE diagonal camera framing the entire 5-pool Snake-Run, East Wave Bank,
+    # Washingtonia palms, detailed lifeguard tower, boardwalk, wet shoreline, and Pacific sunset horizon
     cam_data = bpy.data.cameras.new("HeroCam")
-    cam_data.lens = 23.0
+    cam_data.lens = 21.0
     cam_data.clip_end = 950.0
     cam_obj = bpy.data.objects.new("HeroCam", cam_data)
     scene.collection.objects.link(cam_obj)
     scene.camera = cam_obj
 
-    cam_pos = Vector((23.8, 22.8, 11.4))
-    target_pos = Vector((-6.2, -1.8, -0.2))
+    cam_pos = Vector((29.2, 24.5, 15.2))
+    target_pos = Vector((-3.8, -1.5, -0.8))
     cam_obj.location = cam_pos
     cam_obj.rotation_euler = (target_pos - cam_pos).to_track_quat("-Z", "Y").to_euler()
 

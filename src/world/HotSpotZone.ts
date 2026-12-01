@@ -23,10 +23,10 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'gate_hip', name: '⚡ GATE TRANSFER HIP', x: -2.0, z: 8.0, radius: 5.5 },
   ],
   pacifica_bowl: [
-    { id: 'deep_bowl', name: '🌊 DEEP BOWL POCKET', x: -14.8, z: 6.2, radius: 5.5 },
-    { id: 'east_wave', name: '🏄 EAST BIG WAVE', x: 21.0, z: 2.5, radius: 5.5 },
-    { id: 'surf_hip', name: '🔥 CENTRAL SURF HIP', x: 3.2, z: 1.2, radius: 5.5 },
-    { id: 'clover_pocket', name: '🌴 CLOVER POCKET', x: -6.8, z: 3.4, radius: 5.5 },
+    { id: 'deep_end', name: '🌊 DEEP END (-3.1m)', x: -18.6, z: 4.4, radius: 5.5 },
+    { id: 'east_wave', name: '🏄 EAST BIG WAVE', x: 28.0, z: 2.2, radius: 5.5 },
+    { id: 'south_pool', name: '🔥 MID-SOUTH SNAKE BOWL', x: -4.6, z: 9.8, radius: 5.5 },
+    { id: 'clover_cradle', name: '🌴 NW CLOVER CRADLE', x: -7.8, z: -6.8, radius: 5.5 },
   ],
 };
 

@@ -109,7 +109,7 @@ const BONE_ALIASES: Record<string, string[]> = {
  * Verified flat LiDAR coordinates and reachable skateable collectible spots for all 3 parks:
  * - 'im_gefilde': Opa Sepp & Dackel Wasti at (12.2, -5.2), Wasti at (12.92, -4.85)
  * - 'airport_skatepark': Planespotter Michi at (11.2, 4.5)
- * - 'pacifica_bowl': Surfer-Coach Kai at (7.5, -15.8) facing (2.0, 0.0)
+ * - 'pacifica_bowl': Surfer-Coach Kai at (6.5, -18.2) facing (10.0, -6.0)
  */
 const PARK_CREW_CONFIGS: Record<CrewParkId, ParkCrewConfig> = {
   im_gefilde: {
@@ -140,13 +140,13 @@ const PARK_CREW_CONFIGS: Record<CrewParkId, ParkCrewConfig> = {
   pacifica_bowl: {
     parkId: 'pacifica_bowl',
     npcId: 'kai',
-    npcPos: { x: 7.5, z: -15.8 },
-    npcLookTarget: { x: 2.0, z: 0.0 },
+    npcPos: { x: 6.5, z: -18.2 },
+    npcLookTarget: { x: 10.0, z: -6.0 },
     spots: [
-      { x: -14.8, z: 6.2, label: 'Deep Bowl Pocket' },
-      { x: -6.8, z: 3.4, label: 'Clover Side Pocket' },
-      { x: 21.0, z: 2.5, label: 'East Big Wave Wall' },
-      { x: 3.2, z: 1.2, label: 'Central Surf Hip Peak' },
+      { x: 14.0, z: -7.2, label: 'Entry Roll-In Pool' },
+      { x: 7.4, z: 4.6, label: 'Snake Bend Bowl' },
+      { x: -18.6, z: 4.4, label: 'Pacifica Deep End (-3.1m)' },
+      { x: 28.3, z: 2.2, label: 'East Big Wave Wall' },
     ],
   },
 };

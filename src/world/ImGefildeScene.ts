@@ -482,15 +482,15 @@ export class ImGefildeScene {
 
         void main() {
           vec2 xz = position.xz;
-          // Lock z <= 26.15m cleanly under wet-sand shoreline, ramp up offshore, taper flat at far horizon
-          float shoreRamp = smoothstep(26.15, 34.0, xz.y);
+          // Lock z <= 29.15m cleanly under wet-sand shoreline, ramp up offshore, taper flat at far horizon
+          float shoreRamp = smoothstep(29.15, 37.0, xz.y);
           float farTaper = 1.0 - smoothstep(210.0, 415.0, xz.y);
           float latTaper = 1.0 - smoothstep(420.0, 620.0, abs(xz.x));
           float ampScale = shoreRamp * farTaper * latTaper;
 
           float swashPulse = 0.5 + 0.5 * sin(xz.x * 0.11 + uTime * 1.35);
-          float swashLift = smoothstep(25.75, 26.35, xz.y)
-                          * (1.0 - smoothstep(27.0, 31.5, xz.y))
+          float swashLift = smoothstep(28.75, 29.35, xz.y)
+                          * (1.0 - smoothstep(30.0, 34.5, xz.y))
                           * 0.045 * swashPulse;
 
           vec3 disp = vec3(0.0);
@@ -577,8 +577,8 @@ export class ImGefildeScene {
 
           vec3 N = normalize(vNormal + microPerturb);
 
-          // Exact physical shoreline at z = 25.98m (OCEAN_WATERLINE_Z) + gentle organic swash curve
-          float shoreLineZ = 25.98 + 0.25 * sin(0.13 * vWorldPos.x + 0.4) + 0.12 * cos(0.29 * vWorldPos.x - 0.7);
+          // Exact physical shoreline at z = 28.98m (OCEAN_WATERLINE_Z) + gentle organic swash curve
+          float shoreLineZ = 28.98 + 0.25 * sin(0.13 * vWorldPos.x + 0.4) + 0.12 * cos(0.29 * vWorldPos.x - 0.7);
           float shoreDist = max(0.0, vWorldPos.z - shoreLineZ);
 
           // Water depth gradient: luminous seafoam turquoise shallows -> deep Pacific cobalt/teal

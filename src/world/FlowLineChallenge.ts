@@ -638,93 +638,108 @@ export class FlowLineChallenge {
 
   /**
    * Verified Wave-Surfing Flow Lines for Pacifica Beach Bowl (`pacifica_bowl`).
-   * Spawn is at (1.0, -14.5, heading 2.82). Tier 0 & Tier 2 start at (3.8, -13.1) ahead on the
-   * North Boardwalk entry so the start gate never auto-triggers on spawn.
+   * Spawn is at (15.5, -18.8, heading 2.88) on North Boardwalk Plaza facing the Entry Roll-In.
    */
   public static readonly PACIFICA_WAYPOINTS_TIER_0: readonly THREE.Vector2[] = [
-    // Tier 0: Snake-Run & Plaza Flow
-    new THREE.Vector2(3.80, -13.10), // Start Gate (ahead of North Boardwalk spawn)
-    new THREE.Vector2(6.40, -11.80),
-    new THREE.Vector2(9.00, -10.50), // Snake-Run Entry
-    new THREE.Vector2(12.00, -9.20),
-    new THREE.Vector2(14.80, -7.80), // North Snake-Run Bank
-    new THREE.Vector2(16.05, -5.20),
-    new THREE.Vector2(16.50, -2.50), // Mid Snake-Run Berm
-    new THREE.Vector2(13.60, 0.10),
-    new THREE.Vector2(10.20, 2.50),  // Counter-Berm Trough
-    new THREE.Vector2(13.80, 2.75),
-    new THREE.Vector2(17.60, 2.65),
-    new THREE.Vector2(21.00, 2.50),  // East Big Wave Wall Apex
-    new THREE.Vector2(20.40, 6.20),
-    new THREE.Vector2(17.50, 10.20), // South-East Wave Exit
-    new THREE.Vector2(14.10, 11.75),
-    new THREE.Vector2(10.50, 12.60), // South Exit Bank
-    new THREE.Vector2(6.50, 12.40),
-    new THREE.Vector2(2.50, 12.00),  // Finish Gate (South Ocean Promenade)
+    // Tier 0: Entry Roll-In -> Snake Bend -> Mid-South Snake Bowl
+    new THREE.Vector2(14.70, -15.80),
+    new THREE.Vector2(14.15, -13.10),
+    new THREE.Vector2(13.60, -10.30),
+    new THREE.Vector2(13.80, -7.30),
+    new THREE.Vector2(15.20, -4.60),
+    new THREE.Vector2(14.20, -1.80),
+    new THREE.Vector2(12.20, 0.80),
+    new THREE.Vector2(10.80, 3.80),
+    new THREE.Vector2(9.60, 7.20),
+    new THREE.Vector2(6.60, 9.00),
+    new THREE.Vector2(3.20, 8.80),
+    new THREE.Vector2(-0.20, 10.20),
+    new THREE.Vector2(-3.40, 12.60),
+    new THREE.Vector2(-7.00, 12.80),
+    new THREE.Vector2(-9.40, 10.20),
+    new THREE.Vector2(-9.00, 7.20),
   ];
 
   public static readonly PACIFICA_WAYPOINTS_TIER_1: readonly THREE.Vector2[] = [
-    // Tier 1: Clover Pool Roll-In & Deep Carve
-    new THREE.Vector2(-6.80, -12.40), // Start Gate (Roll-In Deck)
-    new THREE.Vector2(-7.60, -11.60), // Roll-In Lip
-    new THREE.Vector2(-8.90, -10.10),
-    new THREE.Vector2(-10.20, -8.60), // Mid Roll-In
-    new THREE.Vector2(-11.50, -7.10),
-    new THREE.Vector2(-12.80, -5.60), // Roll-In Bottom into Shallow Lobe
-    new THREE.Vector2(-15.70, -5.20),
-    new THREE.Vector2(-18.50, -4.40), // Shallow West Wall
-    new THREE.Vector2(-16.90, -1.80),
-    new THREE.Vector2(-14.20, 0.80),  // Waist Transition into Deep End
-    new THREE.Vector2(-17.40, 3.30),
-    new THREE.Vector2(-20.00, 6.20),  // Deep Bowl West Apex
-    new THREE.Vector2(-18.40, 9.40),
-    new THREE.Vector2(-14.80, 11.40), // Deep Bowl South Wall
-    new THREE.Vector2(-10.90, 9.50),
-    new THREE.Vector2(-8.30, 6.60),
-    new THREE.Vector2(-6.80, 3.40),   // Finish Gate (Clover Side Pocket)
+    // Tier 1: Full 5-Pool Snake-Run -> Deep End (-3.1m) -> NW Clover Cradle
+    new THREE.Vector2(14.70, -15.80),
+    new THREE.Vector2(14.15, -13.10),
+    new THREE.Vector2(13.60, -10.30),
+    new THREE.Vector2(13.80, -7.30),
+    new THREE.Vector2(15.20, -4.60),
+    new THREE.Vector2(14.20, -1.80),
+    new THREE.Vector2(12.20, 0.80),
+    new THREE.Vector2(10.80, 3.80),
+    new THREE.Vector2(9.60, 7.20),
+    new THREE.Vector2(6.60, 9.00),
+    new THREE.Vector2(3.20, 8.80),
+    new THREE.Vector2(-0.20, 10.20),
+    new THREE.Vector2(-3.40, 12.60),
+    new THREE.Vector2(-7.20, 13.00),
+    new THREE.Vector2(-10.80, 10.60),
+    new THREE.Vector2(-14.60, 8.80),
+    new THREE.Vector2(-18.60, 8.80),
+    new THREE.Vector2(-22.00, 7.40),
+    new THREE.Vector2(-23.40, 4.40),
+    new THREE.Vector2(-22.20, 1.00),
+    new THREE.Vector2(-19.40, -0.60),
+    new THREE.Vector2(-16.00, -0.40),
+    new THREE.Vector2(-12.60, -1.20),
+    new THREE.Vector2(-10.80, -4.20),
+    new THREE.Vector2(-9.40, -7.80),
+    new THREE.Vector2(-6.80, -9.20),
+    new THREE.Vector2(-4.20, -7.80),
   ];
 
   public static readonly PACIFICA_WAYPOINTS_TIER_2: readonly THREE.Vector2[] = [
-    // Tier 2: Full Pacifica Endless Wave (Snake-Run -> Volcano -> Roll-In -> Deep Pool -> Clover Pocket)
-    new THREE.Vector2(3.80, -13.10),  // Start Gate
-    new THREE.Vector2(6.40, -11.80),
-    new THREE.Vector2(9.00, -10.50),
-    new THREE.Vector2(12.00, -9.20),
-    new THREE.Vector2(14.80, -7.80),
-    new THREE.Vector2(16.05, -5.20),
-    new THREE.Vector2(16.50, -2.50),
-    new THREE.Vector2(13.60, 0.10),
-    new THREE.Vector2(10.20, 2.50),
-    new THREE.Vector2(13.80, 2.75),
-    new THREE.Vector2(17.60, 2.65),
-    new THREE.Vector2(21.00, 2.50),   // East Big Wave Wall
-    new THREE.Vector2(20.40, 6.20),
-    new THREE.Vector2(17.50, 10.20),
-    new THREE.Vector2(14.10, 11.75),
-    new THREE.Vector2(10.50, 12.60),
-    new THREE.Vector2(7.60, 9.80),
-    new THREE.Vector2(5.40, 5.60),
-    new THREE.Vector2(3.20, 1.20),    // Central Surf Hip / Volcano Crest
-    new THREE.Vector2(0.80, -3.10),
-    new THREE.Vector2(-1.80, -7.60),
-    new THREE.Vector2(-4.40, -11.00),
-    new THREE.Vector2(-6.80, -12.40), // Clover Roll-In Approach
-    new THREE.Vector2(-7.60, -11.60),
-    new THREE.Vector2(-8.90, -10.10),
-    new THREE.Vector2(-10.20, -8.60),
-    new THREE.Vector2(-11.50, -7.10),
-    new THREE.Vector2(-12.80, -5.60),
-    new THREE.Vector2(-15.70, -5.20),
-    new THREE.Vector2(-18.50, -4.40),
-    new THREE.Vector2(-16.90, -1.80),
-    new THREE.Vector2(-14.20, 0.80),
-    new THREE.Vector2(-17.40, 3.30),
-    new THREE.Vector2(-20.00, 6.20),  // Deep End West Wall
-    new THREE.Vector2(-18.40, 9.40),
-    new THREE.Vector2(-14.80, 11.40), // Deep End South Wall
-    new THREE.Vector2(-10.90, 9.50),
-    new THREE.Vector2(-8.30, 6.60),
-    new THREE.Vector2(-6.80, 3.40),   // Finish Gate (Clover Pocket)
+    // Tier 2: East Big Wave Wall Carve -> Full 5-Pool Snake-Run -> Deep End -> NW Clover Cradle
+    new THREE.Vector2(18.60, -17.20),
+    new THREE.Vector2(21.40, -15.00),
+    new THREE.Vector2(23.80, -12.00),
+    new THREE.Vector2(25.60, -8.20),
+    new THREE.Vector2(27.20, -4.00),
+    new THREE.Vector2(28.20, 0.40),
+    new THREE.Vector2(28.30, 4.40),
+    new THREE.Vector2(26.80, 8.40),
+    new THREE.Vector2(24.40, 12.00),
+    new THREE.Vector2(21.20, 14.40),
+    new THREE.Vector2(17.80, 13.20),
+    new THREE.Vector2(17.60, 9.60),
+    new THREE.Vector2(19.60, 6.00),
+    new THREE.Vector2(21.40, 2.20),
+    new THREE.Vector2(22.00, -2.20),
+    new THREE.Vector2(22.00, -7.20),
+    new THREE.Vector2(21.20, -12.00),
+    new THREE.Vector2(20.00, -15.20),
+    new THREE.Vector2(17.80, -17.00),
+    new THREE.Vector2(15.60, -16.80),
+    new THREE.Vector2(14.50, -14.80),
+    new THREE.Vector2(14.00, -12.40),
+    new THREE.Vector2(13.60, -9.60),
+    new THREE.Vector2(13.80, -7.20),
+    new THREE.Vector2(15.20, -4.40),
+    new THREE.Vector2(14.20, -1.60),
+    new THREE.Vector2(12.20, 0.80),
+    new THREE.Vector2(10.80, 3.80),
+    new THREE.Vector2(9.60, 7.20),
+    new THREE.Vector2(6.60, 9.00),
+    new THREE.Vector2(3.20, 8.80),
+    new THREE.Vector2(-0.20, 10.20),
+    new THREE.Vector2(-3.40, 12.60),
+    new THREE.Vector2(-7.20, 13.00),
+    new THREE.Vector2(-10.80, 10.60),
+    new THREE.Vector2(-14.60, 8.80),
+    new THREE.Vector2(-18.60, 8.80),
+    new THREE.Vector2(-22.00, 7.40),
+    new THREE.Vector2(-23.40, 4.40),
+    new THREE.Vector2(-22.20, 1.00),
+    new THREE.Vector2(-19.40, -0.60),
+    new THREE.Vector2(-16.00, -0.40),
+    new THREE.Vector2(-12.60, -1.20),
+    new THREE.Vector2(-10.80, -4.20),
+    new THREE.Vector2(-9.40, -7.80),
+    new THREE.Vector2(-6.80, -9.20),
+    new THREE.Vector2(-4.20, -7.80),
   ];
 
   public static readonly NUM_SAMPLE_POINTS = 372;

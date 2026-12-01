@@ -72,11 +72,11 @@ export class PretzelCollectibles {
     z: number;
     yOffset?: number;
   }> = [
-    { id: 1, name: 'East Big Wave Crest', x: 21.5, z: 2.5, yOffset: 0.72 },
-    { id: 2, name: 'Central Surf Hip Peak', x: 3.2, z: 1.2, yOffset: 0.72 },
-    { id: 3, name: 'Deep Bowl West Pocket', x: -18.5, z: 7.8, yOffset: 0.72 },
-    { id: 4, name: 'Clover Side Pocket', x: -6.8, z: 3.4, yOffset: 0.72 },
-    { id: 5, name: 'Snake-Run South Bank', x: 14.5, z: 11.2, yOffset: 0.72 },
+    { id: 1, name: 'East Big Wave Wall', x: 28.3, z: 2.2, yOffset: 0.72 },
+    { id: 2, name: 'Entry Roll-In Pool', x: 14.0, z: -7.2, yOffset: 0.72 },
+    { id: 3, name: 'Mid-South Snake Bowl', x: -4.6, z: 9.8, yOffset: 0.72 },
+    { id: 4, name: 'NW Clover Cradle', x: -7.8, z: -6.8, yOffset: 0.72 },
+    { id: 5, name: 'Deep End West Lip', x: -24.0, z: 5.8, yOffset: 0.72 },
   ];
 
   constructor(
