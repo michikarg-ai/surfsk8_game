@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ParkSurface } from '../physics/ParkSurface';
 import { SurfskateController } from '../physics/SurfskateController';
 
 export type AspectMode = '16:9' | '9:16';
@@ -14,6 +15,7 @@ export class SurfCamera {
   private currentPos = new THREE.Vector3(19.0, 2.4, 5.2);
   private currentLookAt = new THREE.Vector3(12.0, 1.1, 3.2);
   private smoothHeading = 1.38;
+  private parkSurface: ParkSurface | null = null;
 
   /** 0..1 zoom-in amount used for the SNAP slow-motion moment. */
   private snapZoom = 0;
@@ -30,7 +32,8 @@ export class SurfCamera {
   private indyOrbitTimer = 0;
   private indyOrbitDuration = 0;
 
-  constructor(domElement?: HTMLElement) {
+  constructor(domElement?: HTMLElement, parkSurface?: ParkSurface) {
+    this.parkSurface = parkSurface ?? null;
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1800);
     this.camera.position.copy(this.currentPos);
 
@@ -100,8 +103,33 @@ export class SurfCamera {
     return this.cameraStyle;
   }
 
+  /**
+   * Sample max terrain height at the camera's (x, z) and two intermediate points
+   * along the skater-to-camera horizontal segment so steep bowl walls lift the camera cleanly.
+   */
+  private sampleCameraTerrainHeight(
+    surface: ParkSurface | null,
+    skaterPos: THREE.Vector3,
+    camX: number,
+    camZ: number,
+    fallbackHeight: number
+  ): number {
+    if (!surface) return fallbackHeight;
+    const hCam = surface.sample(camX, camZ).height;
+    const h85 = surface.sample(
+      skaterPos.x + (camX - skaterPos.x) * 0.85,
+      skaterPos.z + (camZ - skaterPos.z) * 0.85
+    ).height;
+    const h65 = surface.sample(
+      skaterPos.x + (camX - skaterPos.x) * 0.65,
+      skaterPos.z + (camZ - skaterPos.z) * 0.65
+    ).height;
+    return Math.max(hCam, h85, h65);
+  }
+
   /** Snap camera to a clean starting orientation behind the skater on reset. */
-  public reset(ctrl: SurfskateController): void {
+  public reset(ctrl: SurfskateController, parkSurface?: ParkSurface): void {
+    const surface = parkSurface ?? this.parkSurface;
     this.snapZoom = 0;
     this.snapZoomTimer = 0;
     this.bailShakeTimer = 0;
@@ -113,12 +141,24 @@ export class SurfCamera {
     const dist = this.aspectMode === '9:16' ? 4.3 : 3.85;
     const height = this.aspectMode === '9:16' ? 1.95 : 1.75;
     this.currentPos.copy(ctrl.position).addScaledVector(forward, -dist).add(new THREE.Vector3(0, height, 0));
+    const terrainY = this.sampleCameraTerrainHeight(
+      surface,
+      ctrl.position,
+      this.currentPos.x,
+      this.currentPos.z,
+      ctrl.currentSurface.height
+    );
+    this.currentPos.y = Math.max(this.currentPos.y, terrainY + 0.65);
     this.currentLookAt.copy(ctrl.position).addScaledVector(forward, 1.8).add(new THREE.Vector3(0, 0.85, 0));
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
   }
 
-  public update(dt: number, ctrl: SurfskateController): void {
+  public update(dt: number, ctrl: SurfskateController, parkSurface?: ParkSurface): void {
+    if (parkSurface) {
+      this.parkSurface = parkSurface;
+    }
+    const surface = parkSurface ?? this.parkSurface;
     if (this.cameraStyle === 'orbit') {
       if (this.orbitControls && this.orbitControls.enabled) {
         this.orbitControls.update();
@@ -270,14 +310,44 @@ export class SurfCamera {
       }
     }
 
-    // Prevent camera from clipping below the concrete surface
-    const groundY = ctrl.currentSurface.height + 0.42;
-    if (targetPos.y < groundY) targetPos.y = groundY;
+    // Terrain-aware ground clearance: sample concrete height at the camera's (x, z)
+    // and along the skater-to-camera segment so steep bowl walls lift the camera cleanly.
+    const targetTerrainY = this.sampleCameraTerrainHeight(
+      surface,
+      ctrl.position,
+      targetPos.x,
+      targetPos.z,
+      ctrl.currentSurface.height
+    );
+    const minSafeY = targetTerrainY + 0.65;
+    if (targetPos.y < minSafeY) targetPos.y = minSafeY;
 
     // Smooth position & look-at lerp for steady chase cam feel
     const posLerpRate = this.indyOrbitBlend > 0.05 ? 12.0 : this.cameraStyle === 'follow' ? 8.5 : 14.0;
     const lookLerpRate = this.indyOrbitBlend > 0.05 ? 14.0 : this.cameraStyle === 'follow' ? 10.0 : 18.0;
-    this.currentPos.lerp(targetPos, Math.min(1, posLerpRate * clampedDt));
+    const posLerpAlpha = Math.min(1, posLerpRate * clampedDt);
+    this.currentPos.x = THREE.MathUtils.lerp(this.currentPos.x, targetPos.x, posLerpAlpha);
+    this.currentPos.z = THREE.MathUtils.lerp(this.currentPos.z, targetPos.z, posLerpAlpha);
+
+    // Fast upward lift when approaching steep bowl walls, smooth decay back over open ground
+    const curTerrainY = this.sampleCameraTerrainHeight(
+      surface,
+      ctrl.position,
+      this.currentPos.x,
+      this.currentPos.z,
+      ctrl.currentSurface.height
+    );
+    const curMinSafeY = curTerrainY + 0.65;
+    const desiredY = Math.max(targetPos.y, curMinSafeY);
+    const yLerpRate = desiredY > this.currentPos.y
+      ? Math.max(posLerpRate, 20.0)
+      : Math.min(posLerpRate, 7.5);
+    this.currentPos.y = THREE.MathUtils.lerp(
+      this.currentPos.y,
+      desiredY,
+      Math.min(1, yLerpRate * clampedDt)
+    );
+    this.currentPos.y = Math.max(this.currentPos.y, curTerrainY + 0.45);
     this.currentLookAt.lerp(targetLook, Math.min(1, lookLerpRate * clampedDt));
 
     // Wipeout impact camera shake
@@ -293,6 +363,11 @@ export class SurfCamera {
     }
 
     this.camera.position.copy(this.currentPos);
+    // Hard safety floor after lerping & shake so single-sided concrete backface clipping is impossible
+    const finalGroundY = surface
+      ? surface.sample(this.camera.position.x, this.camera.position.z).height
+      : ctrl.currentSurface.height;
+    this.camera.position.y = Math.max(this.camera.position.y, finalGroundY + 0.45);
     this.camera.lookAt(this.currentLookAt);
 
     // Dynamic FOV boost with speed & Surf-Zone Overdrive (+6° to +8°) / Perfect Pump Kick

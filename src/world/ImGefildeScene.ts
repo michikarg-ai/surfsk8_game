@@ -264,7 +264,16 @@ export class ImGefildeScene {
         ${PACIFICA_SKY_SAMPLE_GLSL}
 
         void main() {
-          vec3 col = samplePacificaSky(uPacificaSkyTex, normalize(vWorldPos), uNightFactor, uMoonDir, 1.0);
+          vec3 dir = normalize(vWorldPos);
+          vec3 col = samplePacificaSky(uPacificaSkyTex, dir, uNightFactor, uMoonDir, 1.0);
+          // Eliminate vertical UV-clamped/horizon-stretched stripes in the lower hemisphere
+          if (dir.y < -0.01) {
+            float lowerBlend = smoothstep(-0.01, -0.14, dir.y);
+            vec3 goldenOceanMist = vec3(0.055, 0.075, 0.098);
+            vec3 nightDeepNavy = vec3(0.006, 0.014, 0.032);
+            vec3 lowerCol = mix(goldenOceanMist, nightDeepNavy, uNightFactor);
+            col = mix(col, lowerCol, lowerBlend);
+          }
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

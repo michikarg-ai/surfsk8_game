@@ -130,7 +130,7 @@ class SurfskateMunichGame {
     };
     this.worldScene = new ImGefildeScene(this.scene, this.renderer);
     this.skaterVisuals = new SkaterVisuals(this.scene);
-    this.surfCamera = new SurfCamera(this.renderer.domElement);
+    this.surfCamera = new SurfCamera(this.renderer.domElement, this.parkSurface);
 
     this.touchControls = new TouchControls({
       frameElement: this.viewportContainer,
@@ -1644,7 +1644,7 @@ class SurfskateMunichGame {
     this.pelicanFlyover.update(dt, activeParkId);
     this.scooterRider.update(dt, timeSec, activeParkId);
 
-    this.surfCamera.update(realDt, this.controller);
+    this.surfCamera.update(realDt, this.controller, this.parkSurface);
     this.worldScene.updateLensFlare(this.surfCamera.camera, realDt, timeSec, this.parkSurface);
     this.hud.update(dt, this.controller);
     this.progression.update(
