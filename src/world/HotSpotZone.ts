@@ -22,6 +22,12 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'tower_ext', name: '🔥 TOWER EXTENSION', x: 6.5, z: -3.0, radius: 5.5 },
     { id: 'gate_hip', name: '⚡ GATE TRANSFER HIP', x: -2.0, z: 8.0, radius: 5.5 },
   ],
+  pacifica_bowl: [
+    { id: 'deep_bowl', name: '🌊 DEEP BOWL POCKET', x: -14.8, z: 6.2, radius: 5.5 },
+    { id: 'east_wave', name: '🏄 EAST BIG WAVE', x: 21.0, z: 2.5, radius: 5.5 },
+    { id: 'surf_hip', name: '🔥 CENTRAL SURF HIP', x: 3.2, z: 1.2, radius: 5.5 },
+    { id: 'clover_pocket', name: '🌴 CLOVER POCKET', x: -6.8, z: 3.4, radius: 5.5 },
+  ],
 };
 
 export class HotSpotZone {

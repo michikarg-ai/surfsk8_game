@@ -88,6 +88,14 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     modelUrl: 'models/skatepark_multi.glb',
     lidarUrl: 'models/im_gefilde_lidar.json',
   },
+  {
+    id: 'pacifica_bowl',
+    name: 'PACIFICA BEACH BOWL',
+    subtitle: 'PACIFICA BEACH BOWL',
+    thumbUrl: 'textures/pacifica_bowl_thumb.png',
+    modelUrl: 'models/pacifica_bowl_game.glb',
+    lidarUrl: 'models/pacifica_bowl_lidar.json',
+  },
 ];
 
 export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
@@ -123,6 +131,9 @@ export class LandingPage {
         : null;
     if (p === 'im_gefilde' || p === 'wiesengrund' || p === 'im_wiesengrund' || p === '1') {
       return 1;
+    }
+    if (p === 'pacifica_bowl' || p === 'pacifica' || p === 'pacifica_beach_bowl' || p === '2') {
+      return 2;
     }
     return 0;
   })();

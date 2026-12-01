@@ -39,6 +39,8 @@ const PRODUCTION_PUBLIC_FILES = [
   'models/airport_skatepark_game.glb',
   'models/airport_skatepark_lidar.json',
   'models/im_gefilde_lidar.json',
+  'models/pacifica_bowl_game.glb',
+  'models/pacifica_bowl_lidar.json',
   'models/pumptrack_aschheim.glb',
   'models/skatepark_multi.glb',
   'models/skater.glb',
@@ -50,6 +52,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/im_gefilde_thumb.png',
   'textures/landing_page_background.jpeg',
   'textures/night_sky_alps.jpg',
+  'textures/pacifica_bowl_thumb.png',
   'textures/skatepark_multi_tex0.jpg',
 ];
 

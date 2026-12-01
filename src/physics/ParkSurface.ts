@@ -59,7 +59,13 @@ export class ParkSurface {
     parkId?: string
   ): Promise<void> {
     const token = ++this.lidarLoadToken;
-    const targetParkId = parkId || (url.includes('airport') ? 'airport_skatepark' : 'im_gefilde');
+    const targetParkId =
+      parkId ||
+      (url.includes('airport')
+        ? 'airport_skatepark'
+        : url.includes('pacifica')
+          ? 'pacifica_bowl'
+          : 'im_gefilde');
     this.parkId = targetParkId;
     try {
       const resp = await fetch(resolveAssetUrl(url));
@@ -212,7 +218,9 @@ export class ParkSurface {
           (Math.hypot(x - 16.5, z - 4.6) < 6.2 && h > 1.50) ||
           (Math.hypot(x - 0.8, z - 11.2) < 5.0 && h > 1.20) ||
           (Math.hypot(x - 11.6, z - 14.2) < 5.2 && h > 1.25)
-        : h > 0.35;
+        : this.parkId === 'pacifica_bowl'
+          ? h > 0.55
+          : h > 0.35;
 
     return {
       height: h,
@@ -232,6 +240,15 @@ export class ParkSurface {
       if (h < -0.45) return 'Airport Deep Bowl';
       if (h > 0.25) return 'Quarterpipe & Banks';
       return 'Airport Street Plaza';
+    }
+    if (this.parkId === 'pacifica_bowl') {
+      if (x < -10.5 && z > 0.5 && h < -0.8) return 'Pacifica Deep Bowl';
+      if (x < -4.0 && z > -13.0 && z < 8.5 && h < -0.25) return 'Clover Pool';
+      if (x > 16.0) return 'East Big Wave Wall';
+      if (Math.hypot(x - 3.2, z - 1.2) < 4.5) return 'Central Surf Hip';
+      if (x > 6.0 && z < 14.0 && h < -0.1) return 'Pacifica Snake-Run';
+      if (z < -12.0 || z > 13.5) return 'Pacific Boardwalk Plaza';
+      return 'Pacifica Beach Bowl';
     }
     if (Math.hypot(x + 6.4, z + 13.5) < 6.0) return 'NW Over-Vert Cradle';
     if (Math.hypot(x - 18.5, z - 4.6) < 6.2) return 'East Sunset Palm Mural Wall';

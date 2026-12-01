@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
-export type CrewParkId = 'im_gefilde' | 'airport_skatepark';
-export type CrewNpcId = 'sepp' | 'michi';
+export type CrewParkId = 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
+export type CrewNpcId = 'sepp' | 'michi' | 'kai';
 export type CrewQuestState = 'idle' | 'active' | 'completed';
 
 export interface CrewUpdateState {
@@ -106,9 +106,10 @@ const BONE_ALIASES: Record<string, string[]> = {
 };
 
 /**
- * Verified flat LiDAR coordinates and reachable skateable collectible spots for both parks:
+ * Verified flat LiDAR coordinates and reachable skateable collectible spots for all 3 parks:
  * - 'im_gefilde': Opa Sepp & Dackel Wasti at (12.2, -5.2), Wasti at (12.92, -4.85)
  * - 'airport_skatepark': Planespotter Michi at (11.2, 4.5)
+ * - 'pacifica_bowl': Surfer-Coach Kai at (7.5, -15.8) facing (2.0, 0.0)
  */
 const PARK_CREW_CONFIGS: Record<CrewParkId, ParkCrewConfig> = {
   im_gefilde: {
@@ -134,6 +135,18 @@ const PARK_CREW_CONFIGS: Record<CrewParkId, ParkCrewConfig> = {
       { x: -9.5, z: 2.5, label: 'West Bowl Pocket' },
       { x: 2.2, z: -7.2, label: 'Deep Bowl North' },
       { x: 10.0, z: -5.5, label: 'East Corner Bowl' },
+    ],
+  },
+  pacifica_bowl: {
+    parkId: 'pacifica_bowl',
+    npcId: 'kai',
+    npcPos: { x: 7.5, z: -15.8 },
+    npcLookTarget: { x: 2.0, z: 0.0 },
+    spots: [
+      { x: -14.8, z: 6.2, label: 'Deep Bowl Pocket' },
+      { x: -6.8, z: 3.4, label: 'Clover Side Pocket' },
+      { x: 21.0, z: 2.5, label: 'East Big Wave Wall' },
+      { x: 3.2, z: 1.2, label: 'Central Surf Hip Peak' },
     ],
   },
 };
@@ -178,6 +191,7 @@ export class ParkCrewEncounters {
   private crowdHypeCooldownByNpc: Record<CrewNpcId, number> = {
     sepp: 0,
     michi: 0,
+    kai: 0,
   };
   private cheerTimer = 0;
   private cheerNpcId: CrewNpcId | null = null;
@@ -187,8 +201,10 @@ export class ParkCrewEncounters {
   // NPC Groups & Rigs
   private seppRig: MakeHumanRig;
   private michiRig: MakeHumanRig;
+  private kaiRig: MakeHumanRig;
   private seppRoot = new THREE.Group();
   private michiRoot = new THREE.Group();
+  private kaiRoot = new THREE.Group();
   private seppCaneGroup: THREE.Group | null = null;
   private seppCaneRestPos = new THREE.Vector3(0.255, 0, 0.155);
 
@@ -223,9 +239,11 @@ export class ParkCrewEncounters {
   private collectiblesByPark: Record<CrewParkId, CollectibleRuntime[]> = {
     im_gefilde: [],
     airport_skatepark: [],
+    pacifica_bowl: [],
   };
   private seppCollectiblesGroup = new THREE.Group();
   private michiCollectiblesGroup = new THREE.Group();
+  private kaiCollectiblesGroup = new THREE.Group();
 
   // Lightweight Additive Particle Pool (1 InstancedMesh, zero PointLights)
   private burstMesh: THREE.InstancedMesh;
@@ -260,17 +278,21 @@ export class ParkCrewEncounters {
     // 1. Setup NPC container groups
     this.seppRoot.name = 'CrewNPC_OpaSepp';
     this.michiRoot.name = 'CrewNPC_PlanespotterMichi';
+    this.kaiRoot.name = 'CrewNPC_SurferCoachKai';
     this.wastiRoot.name = 'CrewNPC_DackelWasti';
     this.rootGroup.add(this.seppRoot);
     this.rootGroup.add(this.michiRoot);
+    this.rootGroup.add(this.kaiRoot);
     this.rootGroup.add(this.wastiRoot);
 
     this.seppRig = this.createEmptyRig('sepp', this.seppRoot, 0.97);
     this.michiRig = this.createEmptyRig('michi', this.michiRoot, 1.0);
+    this.kaiRig = this.createEmptyRig('kai', this.kaiRoot, 1.01);
 
     // Contact shadow decals under NPCs and Wasti
     this.seppRoot.add(this.buildShadowDecal(0.85, 0.85, 0.44));
     this.michiRoot.add(this.buildShadowDecal(0.85, 0.85, 0.44));
+    this.kaiRoot.add(this.buildShadowDecal(0.85, 0.85, 0.44));
     this.wastiRoot.add(this.buildShadowDecal(0.45, 0.68, 0.36));
 
     // Build sculpted 3D Dachshund Wasti & Michi's telephoto camera rig
@@ -280,6 +302,7 @@ export class ParkCrewEncounters {
     // Load real MakeHuman rigged characters (models/skater.glb)
     void this.loadMakeHumanNpc(this.seppRig);
     void this.loadMakeHumanNpc(this.michiRig);
+    void this.loadMakeHumanNpc(this.kaiRig);
 
     // 2. Floating 3D Overhead Marker Sprite & Crowd Hype Popup Sprite
     const marker = this.buildOverheadMarker();
@@ -295,13 +318,16 @@ export class ParkCrewEncounters {
     this.hypeMat = hypePopup.mat;
     this.rootGroup.add(this.hypeSprite);
 
-    // 3. Collectibles for both parks
+    // 3. Collectibles for all 3 parks
     this.seppCollectiblesGroup.name = 'CrewCollectibles_Sepp';
     this.michiCollectiblesGroup.name = 'CrewCollectibles_Michi';
+    this.kaiCollectiblesGroup.name = 'CrewCollectibles_Kai';
     this.rootGroup.add(this.seppCollectiblesGroup);
     this.rootGroup.add(this.michiCollectiblesGroup);
+    this.rootGroup.add(this.kaiCollectiblesGroup);
     this.buildCollectiblesForPark('im_gefilde');
     this.buildCollectiblesForPark('airport_skatepark');
+    this.buildCollectiblesForPark('pacifica_bowl');
 
     // 4. Shared Additive Particle Pool
     const particleGeo = this.trackGeo(new THREE.IcosahedronGeometry(0.052, 1));
@@ -338,12 +364,31 @@ export class ParkCrewEncounters {
     this.applyParkState(this.parkId, this.parkSurface);
   }
 
+  private getRigForPark(parkId: CrewParkId): MakeHumanRig {
+    if (parkId === 'im_gefilde') return this.seppRig;
+    if (parkId === 'airport_skatepark') return this.michiRig;
+    return this.kaiRig;
+  }
+
+  private getRigForNpc(npcId: CrewNpcId): MakeHumanRig {
+    if (npcId === 'sepp') return this.seppRig;
+    if (npcId === 'michi') return this.michiRig;
+    return this.kaiRig;
+  }
+
+  private getAccentColorForPark(parkId: CrewParkId): number {
+    if (parkId === 'im_gefilde') return 0xfbbf24;
+    if (parkId === 'airport_skatepark') return 0x22d3ee;
+    return 0xfb7185;
+  }
+
   public setPark(parkId: CrewParkId, parkSurface: ParkSurface): void {
     this.parkId = parkId;
     this.currentNpcId = PARK_CREW_CONFIGS[parkId].npcId;
     this.parkSurface = parkSurface;
     this.crowdHypeCooldownByNpc.sepp = 0;
     this.crowdHypeCooldownByNpc.michi = 0;
+    this.crowdHypeCooldownByNpc.kai = 0;
     this.applyParkState(parkId, parkSurface);
   }
 
@@ -364,7 +409,11 @@ export class ParkCrewEncounters {
     const michiSample = parkSurface.sample(michiCfg.npcPos.x, michiCfg.npcPos.z);
     this.michiRoot.position.set(michiCfg.npcPos.x, michiSample.height, michiCfg.npcPos.z);
 
-    for (const pId of ['im_gefilde', 'airport_skatepark'] as const) {
+    const kaiCfg = PARK_CREW_CONFIGS.pacifica_bowl;
+    const kaiSample = parkSurface.sample(kaiCfg.npcPos.x, kaiCfg.npcPos.z);
+    this.kaiRoot.position.set(kaiCfg.npcPos.x, kaiSample.height, kaiCfg.npcPos.z);
+
+    for (const pId of ['im_gefilde', 'airport_skatepark', 'pacifica_bowl'] as const) {
       for (const item of this.collectiblesByPark[pId]) {
         const s = parkSurface.sample(item.spot.x, item.spot.z);
         item.basePos.set(
@@ -386,6 +435,7 @@ export class ParkCrewEncounters {
     this.wastiHopTimer = 0;
     this.crowdHypeCooldownByNpc.sepp = 0;
     this.crowdHypeCooldownByNpc.michi = 0;
+    this.crowdHypeCooldownByNpc.kai = 0;
     this.cheerTimer = 0;
     this.cheerNpcId = null;
     this.hypePopupTimer = 0;
@@ -398,7 +448,7 @@ export class ParkCrewEncounters {
       this.seppCaneGroup.rotation.set(0, 0, 0);
     }
 
-    for (const pId of ['im_gefilde', 'airport_skatepark'] as const) {
+    for (const pId of ['im_gefilde', 'airport_skatepark', 'pacifica_bowl'] as const) {
       for (const item of this.collectiblesByPark[pId]) {
         item.collected = false;
         item.popping = false;
@@ -431,6 +481,9 @@ export class ParkCrewEncounters {
     if (this.crowdHypeCooldownByNpc.michi > 0) {
       this.crowdHypeCooldownByNpc.michi = Math.max(0, this.crowdHypeCooldownByNpc.michi - safeDt);
     }
+    if (this.crowdHypeCooldownByNpc.kai > 0) {
+      this.crowdHypeCooldownByNpc.kai = Math.max(0, this.crowdHypeCooldownByNpc.kai - safeDt);
+    }
     if (this.cheerTimer > 0) {
       this.cheerTimer = Math.max(0, this.cheerTimer - safeDt);
       if (this.cheerTimer <= 0) {
@@ -458,7 +511,7 @@ export class ParkCrewEncounters {
     }
 
     const cfg = PARK_CREW_CONFIGS[this.parkId];
-    const activeRig = this.parkId === 'im_gefilde' ? this.seppRig : this.michiRig;
+    const activeRig = this.getRigForPark(this.parkId);
     const npcPos = activeRig.group.position;
 
     // 1. Player proximity to active NPC
@@ -472,8 +525,10 @@ export class ParkCrewEncounters {
     // 2. Animate active NPC (MakeHuman skeleton + accessories)
     if (this.parkId === 'im_gefilde') {
       this.updateSeppAndWasti(safeDt, playerPos, playerSpeed, distNpcXZ);
-    } else {
+    } else if (this.parkId === 'airport_skatepark') {
       this.updateMichi(safeDt, playerPos, playerSpeed, distNpcXZ);
+    } else {
+      this.updateKai(safeDt, playerPos, playerSpeed, distNpcXZ);
     }
 
     // 3. Update Floating 3D Overhead Marker
@@ -560,7 +615,7 @@ export class ParkCrewEncounters {
         this.collectedCount++;
         newlyCollected = true;
 
-        this.burstMat.color.setHex(this.parkId === 'im_gefilde' ? 0xfbbf24 : 0x22d3ee);
+        this.burstMat.color.setHex(this.getAccentColorForPark(this.parkId));
         this.emitCollectBurst(item.container.position, 28);
 
         if (this.collectedCount >= ParkCrewEncounters.TOTAL_COLLECTIBLES) {
@@ -666,7 +721,7 @@ export class ParkCrewEncounters {
       return null;
     }
 
-    const activeRig = npcId === 'sepp' ? this.seppRig : this.michiRig;
+    const activeRig = this.getRigForNpc(npcId);
     const npcPos = activeRig.group.position;
     const distXZ = Math.hypot(playerPos.x - npcPos.x, playerPos.z - npcPos.z);
     if (distXZ > ParkCrewEncounters.CROWD_HYPE_RADIUS) {
@@ -737,12 +792,17 @@ export class ParkCrewEncounters {
   private applyParkState(parkId: CrewParkId, parkSurface: ParkSurface): void {
     this.currentNpcId = PARK_CREW_CONFIGS[parkId].npcId;
     const isSepp = parkId === 'im_gefilde';
+    const isMichi = parkId === 'airport_skatepark';
+    const isKai = parkId === 'pacifica_bowl';
     this.seppRoot.visible = isSepp;
     this.wastiRoot.visible = isSepp;
     this.seppCollectiblesGroup.visible = isSepp;
 
-    this.michiRoot.visible = !isSepp;
-    this.michiCollectiblesGroup.visible = !isSepp;
+    this.michiRoot.visible = isMichi;
+    this.michiCollectiblesGroup.visible = isMichi;
+
+    this.kaiRoot.visible = isKai;
+    this.kaiCollectiblesGroup.visible = isKai;
 
     // Set initial idle facing angles
     const seppCfg = PARK_CREW_CONFIGS.im_gefilde;
@@ -765,8 +825,16 @@ export class ParkCrewEncounters {
     this.michiRig.currentYaw = this.michiRig.baseYaw;
     this.michiRoot.rotation.y = this.michiRig.currentYaw;
 
+    const kaiCfg = PARK_CREW_CONFIGS.pacifica_bowl;
+    this.kaiRig.baseYaw = Math.atan2(
+      kaiCfg.npcLookTarget.x - kaiCfg.npcPos.x,
+      kaiCfg.npcLookTarget.z - kaiCfg.npcPos.z
+    );
+    this.kaiRig.currentYaw = this.kaiRig.baseYaw;
+    this.kaiRoot.rotation.y = this.kaiRig.currentYaw;
+
     // Update particle burst accent color for the park theme
-    this.burstMat.color.setHex(isSepp ? 0xfbbf24 : 0x22d3ee);
+    this.burstMat.color.setHex(this.getAccentColorForPark(parkId));
 
     this.refreshSurfaceHeights(parkSurface);
     this.resetSession();
@@ -960,9 +1028,12 @@ export class ParkCrewEncounters {
         if (rig.npcId === 'sepp') {
           this.attachSeppAccessories(rig);
           this.poseSepp(rig, 0.016, 0, false);
-        } else {
+        } else if (rig.npcId === 'michi') {
           this.attachMichiAccessories(rig);
           this.poseMichi(rig, 0.016, 0);
+        } else {
+          this.attachKaiAccessories(rig);
+          this.poseKai(rig, 0.016, 0, false);
         }
       }
     } catch (err) {
@@ -994,26 +1065,28 @@ export class ParkCrewEncounters {
       } else if (mat.name === 'SkaterHood') {
         if (npcId === 'sepp') {
           mat.color.setHex(0x364428); // Warm loden collar
+        } else if (npcId === 'kai') {
+          mat.color.setHex(0xf97316); // California sunset-coral surf collar
         } else {
           mat.color.setHex(0x0f172a); // Aviation navy collar
         }
         mat.roughness = 0.88;
         mat.needsUpdate = true;
       } else if (mat.name === 'SkaterBeanie') {
-        // Michi's aviation spotter cap
-        mat.color.setHex(0x0f172a);
+        // Michi's aviation spotter cap / Kai's coastal surf beanie
+        mat.color.setHex(npcId === 'kai' ? 0x0e7490 : 0x0f172a);
         mat.roughness = 0.78;
         mat.needsUpdate = true;
       } else if (mat.name === 'SkaterBeanieCuff') {
-        mat.color.setHex(0x0ea5e9); // MUC cyan accent stripe
+        mat.color.setHex(npcId === 'kai' ? 0xfb7185 : 0x0ea5e9);
         mat.roughness = 0.72;
         mat.needsUpdate = true;
       } else if (mat.name === 'Human.shoes06') {
-        mat.color.setHex(npcId === 'sepp' ? 0x5c361e : 0x334155);
+        mat.color.setHex(npcId === 'sepp' ? 0x5c361e : npcId === 'kai' ? 0xf8fafc : 0x334155);
         mat.roughness = npcId === 'sepp' ? 0.72 : 0.65;
         mat.needsUpdate = true;
       } else if (mat.name === 'SkaterShoeSole') {
-        mat.color.setHex(npcId === 'sepp' ? 0x261d17 : 0xe2e8f0);
+        mat.color.setHex(npcId === 'sepp' ? 0x261d17 : npcId === 'kai' ? 0x38bdf8 : 0xe2e8f0);
         mat.needsUpdate = true;
       } else if (mat.name === 'Human.eyebrow001' && npcId === 'sepp') {
         mat.color.setHex(0xd8dee9); // Silver-grey eyebrows for Opa Sepp
@@ -1034,8 +1107,12 @@ export class ParkCrewEncounters {
     mat: THREE.MeshStandardMaterial,
     npcId: CrewNpcId
   ): void {
-    const jacketCol = new THREE.Color(npcId === 'sepp' ? 0x5a6e38 : 0xeaf522);
-    const pantsCol = new THREE.Color(npcId === 'sepp' ? 0x3b281c : 0x1e3454);
+    const jacketCol = new THREE.Color(
+      npcId === 'sepp' ? 0x5a6e38 : npcId === 'kai' ? 0xfb7185 : 0xeaf522
+    );
+    const pantsCol = new THREE.Color(
+      npcId === 'sepp' ? 0x3b281c : npcId === 'kai' ? 0x0e7490 : 0x1e3454
+    );
     const stripeMode = npcId === 'michi' ? 1.0 : 0.0;
 
     mat.customProgramCacheKey = () => `ParkCrewOutfit_${npcId}`;
@@ -1266,6 +1343,63 @@ diffuseColor.rgb = outfitCol * fabricShade;
       strap.position.set(0, 0.14, 0.02);
       strap.rotation.x = Math.PI * 0.44;
       spine2.add(strap);
+    }
+  }
+
+  private attachKaiAccessories(rig: MakeHumanRig): void {
+    const head = rig.bones.Head;
+    if (head) {
+      const frameMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf97316, // California sunset-coral shades
+          metalness: 0.35,
+          roughness: 0.25,
+        })
+      );
+      const lensMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          emissive: 0x0ea5e9,
+          emissiveIntensity: 0.22,
+          metalness: 0.8,
+          roughness: 0.1,
+        })
+      );
+
+      const glassesGroup = new THREE.Group();
+      glassesGroup.position.set(0, 0.026, 0.104);
+      head.add(glassesGroup);
+
+      const lensGeo = this.trackGeo(new THREE.BoxGeometry(0.044, 0.03, 0.008));
+      const lensL = new THREE.Mesh(lensGeo, lensMat);
+      lensL.position.set(0.028, 0, 0);
+      glassesGroup.add(lensL);
+
+      const lensR = new THREE.Mesh(lensGeo, lensMat);
+      lensR.position.set(-0.028, 0, 0);
+      glassesGroup.add(lensR);
+
+      const bridgeGeo = this.trackGeo(new THREE.BoxGeometry(0.024, 0.006, 0.008));
+      const bridge = new THREE.Mesh(bridgeGeo, frameMat);
+      bridge.position.set(0, 0.009, 0.001);
+      glassesGroup.add(bridge);
+    }
+
+    // Shell / surf necklace around Spine2
+    const spine2 = rig.bones.Spine2;
+    if (spine2) {
+      const cordMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          roughness: 0.6,
+          metalness: 0.15,
+        })
+      );
+      const cordGeo = this.trackGeo(new THREE.TorusGeometry(0.11, 0.009, 8, 20));
+      const cord = new THREE.Mesh(cordGeo, cordMat);
+      cord.position.set(0, 0.14, 0.02);
+      cord.rotation.x = Math.PI * 0.44;
+      spine2.add(cord);
     }
   }
 
@@ -1789,6 +1923,127 @@ diffuseColor.rgb = outfitCol * fabricShade;
     }
   }
 
+  private updateKai(
+    dt: number,
+    playerPos: THREE.Vector3,
+    playerSpeed: number,
+    distNpcXZ: number
+  ): void {
+    const rig = this.kaiRig;
+    const isNear = distNpcXZ < 7.8;
+    const isCheering = this.cheerTimer > 0 && this.cheerNpcId === 'kai';
+    const cheerElapsed = isCheering
+      ? ParkCrewEncounters.CHEER_DURATION_SEC - this.cheerTimer
+      : 0;
+
+    const toPlayerYaw = Math.atan2(
+      playerPos.x - rig.group.position.x,
+      playerPos.z - rig.group.position.z
+    );
+    const oceanScanYaw = rig.baseYaw + Math.sin(this.elapsedSec * 0.55) * 0.26;
+    const targetBodyYaw =
+      isNear || isCheering
+        ? toPlayerYaw
+        : distNpcXZ < 13.0
+          ? this.lerpAngle(oceanScanYaw, toPlayerYaw, (13.0 - distNpcXZ) / 5.2)
+          : oceanScanYaw;
+    rig.currentYaw = this.lerpAngle(
+      rig.currentYaw,
+      targetBodyYaw,
+      Math.min(1, dt * (isCheering ? 7.5 : 4.2))
+    );
+    rig.group.rotation.y = rig.currentYaw;
+
+    let relYaw = toPlayerYaw - rig.currentYaw;
+    while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+    while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+    const speedFocus = Math.min(0.1, playerSpeed * 0.01);
+    const desiredHeadYaw = isNear || isCheering ? THREE.MathUtils.clamp(relYaw, -0.75, 0.75) : 0;
+    const desiredHeadPitch = isNear || isCheering ? 0.04 + speedFocus : 0.02;
+
+    rig.headLookYaw = THREE.MathUtils.lerp(rig.headLookYaw, desiredHeadYaw, Math.min(1, dt * 6));
+    rig.headLookPitch = THREE.MathUtils.lerp(
+      rig.headLookPitch,
+      desiredHeadPitch,
+      Math.min(1, dt * 6)
+    );
+
+    if (rig.hasSkeleton) {
+      this.poseKai(rig, dt, this.elapsedSec, isNear, isCheering, cheerElapsed);
+    }
+  }
+
+  private poseKai(
+    rig: MakeHumanRig,
+    _dt: number,
+    timeSec: number,
+    isWaving: boolean,
+    isCheering = false,
+    cheerElapsed = 0
+  ): void {
+    const b = rig.bones;
+    this.resetRigToRest(rig);
+    rig.group.updateMatrixWorld(true);
+
+    const npcX = this.localDir(rig.group, 1, 0, 0);
+    const npcY = this.localDir(rig.group, 0, 1, 0);
+    const breath = Math.sin(timeSec * 2.0);
+    const cheerBounce = isCheering ? Math.abs(Math.sin(cheerElapsed * 8.5)) * 0.018 : 0;
+
+    const hipsLocal = new THREE.Vector3(
+      0,
+      rig.hipsRestHeight - 0.018 + breath * 0.003 + cheerBounce,
+      0
+    );
+    const hipsWorld = rig.group.localToWorld(hipsLocal);
+    if (b.Hips.parent) {
+      b.Hips.position.copy(b.Hips.parent.worldToLocal(hipsWorld));
+      b.Hips.updateMatrixWorld(true);
+    }
+
+    this.rotateBoneAxis(b.Spine1, npcX, 0.02 * breath - (isCheering ? 0.04 : 0));
+    this.rotateBoneAxis(b.Neck, npcY, rig.headLookYaw * 0.45);
+    this.rotateBoneAxis(b.Head, npcY, rig.headLookYaw * 0.55);
+    this.rotateBoneAxis(b.Head, npcX, rig.headLookPitch);
+
+    // Relaxed surf stance
+    const ankleL = rig.group.localToWorld(new THREE.Vector3(0.145, rig.ankleHeight, 0.03));
+    const ankleR = rig.group.localToWorld(new THREE.Vector3(-0.145, rig.ankleHeight, -0.03));
+    this.solveLeg(rig, 'Left', ankleL, this.localDir(rig.group, 0.16, 0, 1));
+    this.solveLeg(rig, 'Right', ankleR, this.localDir(rig.group, -0.16, 0, 1));
+    this.alignStandingFeet(rig);
+
+    if (isCheering) {
+      const shakaWave = Math.sin(cheerElapsed * 10.5) * 0.06;
+      const handLTarget = rig.group.localToWorld(
+        new THREE.Vector3(0.35 + shakaWave, 1.62 + Math.cos(cheerElapsed * 9.0) * 0.06, 0.22)
+      );
+      const handRTarget = rig.group.localToWorld(
+        new THREE.Vector3(-0.35 - shakaWave, 1.66 + Math.sin(cheerElapsed * 9.0) * 0.06, 0.22)
+      );
+      this.solveArm(rig, 'Left', handLTarget, this.localDir(rig.group, 0.65, -0.55, -0.25));
+      this.solveArm(rig, 'Right', handRTarget, this.localDir(rig.group, -0.65, -0.55, -0.25));
+    } else {
+      const handLTarget = rig.group.localToWorld(
+        new THREE.Vector3(0.24, 0.88 + breath * 0.008, 0.10)
+      );
+      this.solveArm(rig, 'Left', handLTarget, this.localDir(rig.group, 0.78, -0.25, -0.62));
+
+      const waveX = isWaving ? -0.34 + Math.sin(timeSec * 5.6) * 0.07 : -0.24;
+      const waveY = isWaving ? 1.48 + Math.cos(timeSec * 5.6) * 0.04 : 0.88 + breath * 0.008;
+      const waveZ = isWaving ? 0.22 : 0.10;
+      const handRTarget = rig.group.localToWorld(new THREE.Vector3(waveX, waveY, waveZ));
+      const poleR = isWaving
+        ? this.localDir(rig.group, -0.65, -0.55, -0.25)
+        : this.localDir(rig.group, -0.78, -0.25, -0.62);
+      this.solveArm(rig, 'Right', handRTarget, poleR);
+    }
+
+    for (const f of rig.fingerBones) {
+      f.rotateX(isCheering ? 0.2 : isWaving ? 0.14 : 0.26);
+    }
+  }
+
   private poseSepp(
     rig: MakeHumanRig,
     _dt: number,
@@ -2165,7 +2420,7 @@ diffuseColor.rgb = outfitCol * fabricShade;
   }
 
   private updateMarkerPosition(): void {
-    const activeRoot = this.parkId === 'im_gefilde' ? this.seppRoot : this.michiRoot;
+    const activeRoot = this.getRigForPark(this.parkId).group;
     const bob = Math.sin(this.elapsedSec * 3.1) * 0.055;
     this.markerSprite.position.set(
       activeRoot.position.x,
@@ -2257,8 +2512,12 @@ diffuseColor.rgb = outfitCol * fabricShade;
   private buildCollectiblesForPark(parkId: CrewParkId): void {
     const cfg = PARK_CREW_CONFIGS[parkId];
     const targetGroup =
-      parkId === 'im_gefilde' ? this.seppCollectiblesGroup : this.michiCollectiblesGroup;
-    const ringColor = parkId === 'im_gefilde' ? 0xfbbf24 : 0x22d3ee;
+      parkId === 'im_gefilde'
+        ? this.seppCollectiblesGroup
+        : parkId === 'airport_skatepark'
+          ? this.michiCollectiblesGroup
+          : this.kaiCollectiblesGroup;
+    const ringColor = this.getAccentColorForPark(parkId);
 
     const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.42, 0.015, 8, 36));
     const list: CollectibleRuntime[] = [];
@@ -2270,7 +2529,9 @@ diffuseColor.rgb = outfitCol * fabricShade;
       const visualPivot =
         parkId === 'im_gefilde'
           ? this.createGoldenBoneVisual()
-          : this.createSdCardVisual();
+          : parkId === 'airport_skatepark'
+            ? this.createSdCardVisual()
+            : this.createSurfFinVisual();
       container.add(visualPivot);
 
       const ringMat = this.trackMat(
@@ -2442,6 +2703,60 @@ diffuseColor.rgb = outfitCol * fabricShade;
     const lockSwitch = new THREE.Mesh(lockGeo, lockMat);
     lockSwitch.position.set(-w - 0.004, 0.06, 0);
     cardGroup.add(lockSwitch);
+
+    return pivot;
+  }
+
+  private createSurfFinVisual(): THREE.Group {
+    const pivot = new THREE.Group();
+    const finGroup = new THREE.Group();
+    finGroup.rotation.z = -0.18;
+    pivot.add(finGroup);
+
+    // Classic swept surfboard keel/thruster fin profile
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.14, -0.16);
+    shape.lineTo(0.12, -0.16);
+    shape.quadraticCurveTo(0.06, -0.02, -0.06, 0.22);
+    shape.quadraticCurveTo(-0.18, 0.24, -0.19, 0.14);
+    shape.quadraticCurveTo(-0.16, -0.02, -0.14, -0.16);
+
+    const finGeo = this.trackGeo(
+      new THREE.ExtrudeGeometry(shape, {
+        depth: 0.032,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.008,
+        bevelSegments: 2,
+      })
+    );
+    finGeo.translate(0, 0, -0.016);
+
+    const finMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfb7185,
+        emissive: 0xf97316,
+        emissiveIntensity: 0.45,
+        metalness: 0.25,
+        roughness: 0.18,
+      })
+    );
+    const finMesh = new THREE.Mesh(finGeo, finMat);
+    finMesh.castShadow = true;
+    finGroup.add(finMesh);
+
+    const baseGeo = this.trackGeo(new THREE.BoxGeometry(0.28, 0.036, 0.052));
+    const baseMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x0891b2,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      })
+    );
+    const baseTab = new THREE.Mesh(baseGeo, baseMat);
+    baseTab.position.set(-0.01, -0.17, 0);
+    finGroup.add(baseTab);
 
     return pivot;
   }

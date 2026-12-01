@@ -1,6 +1,7 @@
 import { ManeuverEvent, SurfskateController } from '../physics/SurfskateController';
 import { formatNum, onLangChange, t, TranslationKey } from '../i18n/i18n';
 import type { BoardUnlockProgress } from '../config/SurfBoards';
+import type { CrewNpcId } from '../world/ParkCrewEncounters';
 
 export type GameModeId = 'jam' | 'flow_cup' | 'zen';
 
@@ -169,7 +170,7 @@ export class SurfProgression {
   private sessionFlowLinesCompleted = 0;
   private sessionSurfZoneSeconds = 0;
   private sessionUniqueTricks = new Set<string>();
-  private crewMissionsCompletedThisSession = new Set<'sepp' | 'michi'>();
+  private crewMissionsCompletedThisSession = new Set<CrewNpcId>();
 
   public onMissionCompleted?: (mission: SurfMission) => void;
   public onRankUp?: (newRank: SkaterRankInfo) => void;
@@ -312,12 +313,11 @@ export class SurfProgression {
     }
   }
 
-  public recordCrewMissionCompleted(npcId: 'sepp' | 'michi'): {
+  public recordCrewMissionCompleted(npcId: CrewNpcId): {
     newRank: SkaterRankInfo | null;
     missionTitle: string;
   } {
-    const missionTitle =
-      npcId === 'sepp' ? t('crew.sepp.missionTitle') : t('crew.michi.missionTitle');
+    const missionTitle = t(`crew.${npcId}.missionTitle` as TranslationKey);
     this.crewMissionsCompletedThisSession.add(npcId);
     this.state.totalCompletedMissions += 1;
 
@@ -599,8 +599,8 @@ export class SurfProgression {
     const crewMissions: SurfMission[] = Array.from(this.crewMissionsCompletedThisSession).map(
       (npcId) => ({
         id: `crew_${npcId}`,
-        title: npcId === 'sepp' ? t('crew.sepp.missionTitle') : t('crew.michi.missionTitle'),
-        shortTitle: npcId === 'sepp' ? t('crew.sepp.missionShort') : t('crew.michi.missionShort'),
+        title: t(`crew.${npcId}.missionTitle` as TranslationKey),
+        shortTitle: t(`crew.${npcId}.missionShort` as TranslationKey),
         target: 4,
         progress: 4,
         completed: true,

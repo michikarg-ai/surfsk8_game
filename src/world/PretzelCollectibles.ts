@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SurfHUD } from '../ui/SurfHUD';
 import { SurfAudio } from '../audio/SurfAudio';
+import { ParkSurface } from '../physics/ParkSurface';
 import { track } from '@vercel/analytics';
 import { t } from '../i18n/i18n';
 
@@ -55,6 +56,28 @@ export class PretzelCollectibles {
 
   public collectedCount = 0;
   public readonly totalCount = 5;
+
+  private static readonly IM_GEFILDE_SPOTS: readonly PretzelConfig[] = [
+    { id: 1, name: 'Hohe Cradle-Wand', position: new THREE.Vector3(-6.4, 3.15, -15.4) },
+    { id: 2, name: 'Sunset Palm Mural Wall', position: new THREE.Vector3(23.2, 1.65, 2.7) },
+    { id: 3, name: 'Vulkan-Dome', position: new THREE.Vector3(6.8, 2.30, -1.2) },
+    { id: 4, name: 'Spine-Roller', position: new THREE.Vector3(-4.0, 2.25, -6.0) },
+    { id: 5, name: 'SE Deep Bowl', position: new THREE.Vector3(12.8, 3.10, 21.8) },
+  ];
+
+  private static readonly PACIFICA_SPOTS_XZ: ReadonlyArray<{
+    id: number;
+    name: string;
+    x: number;
+    z: number;
+    yOffset?: number;
+  }> = [
+    { id: 1, name: 'East Big Wave Crest', x: 21.5, z: 2.5, yOffset: 0.72 },
+    { id: 2, name: 'Central Surf Hip Peak', x: 3.2, z: 1.2, yOffset: 0.72 },
+    { id: 3, name: 'Deep Bowl West Pocket', x: -18.5, z: 7.8, yOffset: 0.72 },
+    { id: 4, name: 'Clover Side Pocket', x: -6.8, z: 3.4, yOffset: 0.72 },
+    { id: 5, name: 'Snake-Run South Bank', x: 14.5, z: 11.2, yOffset: 0.72 },
+  ];
 
   constructor(
     private scene: THREE.Scene,
@@ -159,20 +182,7 @@ export class PretzelCollectibles {
   }
 
   private spawnPretzels(): void {
-    // 5 High-Altitude Signature Spots across Skatepark "Im Gefilde"
-    // Placed high up on transition walls, domes and coping so players must build speed and pump to reach them
-    const configs: PretzelConfig[] = [
-      // 1. High NW Over-Vert Cradle Wall Coping (requires maximum speed & wall climb/air to the high coping)
-      { id: 1, name: 'Hohe Cradle-Wand', position: new THREE.Vector3(-6.4, 3.15, -15.4) },
-      // 2. East Sunset Palm Mural Quarterpipe Wall (requires speed across the flow basin to hit the wall lip)
-      { id: 2, name: 'Sunset Palm Mural Wall', position: new THREE.Vector3(23.2, 1.65, 2.7) },
-      // 3. Central Volcano Dome High Apex (requires fast launch or pop over the crest)
-      { id: 3, name: 'Vulkan-Dome', position: new THREE.Vector3(6.8, 2.30, -1.2) },
-      // 4. NW Upper Spine Roller Crest (requires high-speed pump or launch over the spine)
-      { id: 4, name: 'Spine-Roller', position: new THREE.Vector3(-4.0, 2.25, -6.0) },
-      // 5. South-East Deep Bowl High Wall Coping (requires deep bowl carving and pumping to coping)
-      { id: 5, name: 'SE Deep Bowl', position: new THREE.Vector3(12.8, 3.10, 21.8) },
-    ];
+    const configs = PretzelCollectibles.IM_GEFILDE_SPOTS;
 
     for (const cfg of configs) {
       const container = new THREE.Group();
@@ -392,6 +402,28 @@ export class PretzelCollectibles {
       this.burstMesh.setMatrixAt(i, this.dummyObj.matrix);
     }
     this.burstMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  public setPark(parkId: string, parkSurface?: ParkSurface): void {
+    if (parkId === 'pacifica_bowl') {
+      PretzelCollectibles.PACIFICA_SPOTS_XZ.forEach((spot, idx) => {
+        const item = this.items[idx];
+        if (!item) return;
+        const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
+        item.name = spot.name;
+        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.65), spot.z);
+        item.container.position.copy(item.basePos);
+      });
+    } else {
+      PretzelCollectibles.IM_GEFILDE_SPOTS.forEach((cfg, idx) => {
+        const item = this.items[idx];
+        if (!item) return;
+        item.name = cfg.name;
+        item.basePos.copy(cfg.position);
+        item.container.position.copy(item.basePos);
+      });
+    }
+    this.reset();
   }
 
   public reset(): void {

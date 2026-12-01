@@ -1,7 +1,7 @@
 import { t } from '../i18n/i18n';
 
-export type LeaderboardPark = 'all' | 'im_gefilde' | 'airport_skatepark';
-export type ValidLeaderboardPark = 'im_gefilde' | 'airport_skatepark';
+export type LeaderboardPark = 'all' | 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
+export type ValidLeaderboardPark = 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -65,6 +65,7 @@ interface LocalLeaderboardStore {
   global: Record<string, number>;
   im_gefilde: Record<string, number>;
   airport_skatepark: Record<string, number>;
+  pacifica_bowl: Record<string, number>;
 }
 
 export function sanitizePlayerName(raw: string): string {
@@ -107,6 +108,7 @@ function loadLocalStore(): LocalLeaderboardStore {
     global: {},
     im_gefilde: {},
     airport_skatepark: {},
+    pacifica_bowl: {},
   };
   try {
     const raw = localStorage.getItem(LOCAL_LB_KEY);
@@ -119,6 +121,10 @@ function loadLocalStore(): LocalLeaderboardStore {
       airport_skatepark:
         parsed.airport_skatepark && typeof parsed.airport_skatepark === 'object'
           ? { ...parsed.airport_skatepark }
+          : {},
+      pacifica_bowl:
+        parsed.pacifica_bowl && typeof parsed.pacifica_bowl === 'object'
+          ? { ...parsed.pacifica_bowl }
           : {},
     };
   } catch {

@@ -322,6 +322,23 @@ export class ImGefildeScene {
         }
       });
       loadedParkScene = aschheimGltf.scene;
+    } else if (parkId === 'pacifica_bowl') {
+      // Load Pacifica Beach Bowl (`models/pacifica_bowl_game.glb`) preserving all embedded PBR materials
+      const pacificaGltf = await loader.loadAsync(
+        resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')
+      );
+      if (token !== this.parkLoadToken) {
+        this.disposeObjectTree(pacificaGltf.scene);
+        return false;
+      }
+      pacificaGltf.scene.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = false;
+          mesh.receiveShadow = true;
+        }
+      });
+      loadedParkScene = pacificaGltf.scene;
     } else if (parkId === 'airport_skatepark') {
       const [airportGltf, airportColorTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/airport_skatepark_game.glb?v=2')),
@@ -412,21 +429,24 @@ export class ImGefildeScene {
     this.activeParkMaterials = parkMaterials;
     this.activeParkGroup.add(loadedParkScene);
 
-    const isGolden = parkId === 'airport_skatepark';
+    const isGolden = parkId === 'airport_skatepark' || parkId === 'pacifica_bowl';
 
-    // Subtle ground plane well beneath the scan perimeter (-1.5m) so it never overlaps low pockets
-    const outerGroundGeo = new THREE.CircleGeometry(90, 64);
-    outerGroundGeo.rotateX(-Math.PI / 2);
-    const outerGroundMat = new THREE.MeshStandardMaterial({
-      color: isGolden ? 0x16120e : 0x0c1018,
-      roughness: 0.96,
-      metalness: 0.02,
-    });
-    const outerGround = new THREE.Mesh(outerGroundGeo, outerGroundMat);
-    outerGround.position.set(0, -1.5, 0);
-    outerGround.receiveShadow = true;
-    this.activeOuterGroundMat = outerGroundMat;
-    this.activeParkGroup.add(outerGround);
+    // Pacifica Beach Bowl already ships its own horizon beach sand & ocean surround and drops to -2.10m
+    if (parkId !== 'pacifica_bowl') {
+      // Subtle ground plane well beneath the scan perimeter (-1.5m) so it never overlaps low pockets
+      const outerGroundGeo = new THREE.CircleGeometry(90, 64);
+      outerGroundGeo.rotateX(-Math.PI / 2);
+      const outerGroundMat = new THREE.MeshStandardMaterial({
+        color: isGolden ? 0x16120e : 0x0c1018,
+        roughness: 0.96,
+        metalness: 0.02,
+      });
+      const outerGround = new THREE.Mesh(outerGroundGeo, outerGroundMat);
+      outerGround.position.set(0, -1.5, 0);
+      outerGround.receiveShadow = true;
+      this.activeOuterGroundMat = outerGroundMat;
+      this.activeParkGroup.add(outerGround);
+    }
 
     this.setAtmosphereMode(isGolden ? 'golden_hour' : 'night');
     return true;

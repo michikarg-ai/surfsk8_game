@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ParkSurface, SurfaceSample } from '../physics/ParkSurface';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
-export type WantedParkId = 'im_gefilde' | 'airport_skatepark';
+export type WantedParkId = 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
 
 export interface WantedUpdateState {
   active: boolean;
@@ -84,6 +84,30 @@ const PARK_WANTED_CONFIGS: Record<WantedParkId, ParkWantedConfig> = {
       [-9.2, -9.5],
     ],
     bounds: { xMin: -14.5, xMax: 15.0, zMin: -19.5, zMax: 14.5 },
+  },
+  pacifica_bowl: {
+    signs: [
+      { id: 1, label: 'NW Boardwalk Rim', x: -16.5, z: -16.5, yaw: 0.72 },
+      { id: 2, label: 'South Ocean Promenade', x: -1.5, z: 16.5, yaw: 3.14 },
+      { id: 3, label: 'NE Boardwalk Plaza', x: 20.5, z: -15.5, yaw: -0.65 },
+    ],
+    // Flat NW Corner Apron right off the North Boardwalk
+    payNSpray: { x: -21.8, z: -15.2 },
+    flashlightLoop: [
+      [0.0, -14.5],
+      [9.5, -11.5],
+      [10.0, 12.0],
+      [-1.0, 14.5],
+      [-4.5, -13.5],
+    ],
+    segwaySpawns: [
+      [-1.0, -13.5],
+      [11.0, -10.5],
+      [9.0, 11.5],
+      [-4.5, 14.5],
+      [-19.0, -13.5],
+    ],
+    bounds: { xMin: -25.0, xMax: 25.0, zMin: -18.0, zMax: 18.0 },
   },
 };
 
@@ -368,7 +392,9 @@ export class AfterHoursWanted {
   }
 
   private normalizeParkId(parkId: string): WantedParkId {
-    return parkId === 'airport_skatepark' ? 'airport_skatepark' : 'im_gefilde';
+    if (parkId === 'airport_skatepark') return 'airport_skatepark';
+    if (parkId === 'pacifica_bowl') return 'pacifica_bowl';
+    return 'im_gefilde';
   }
 
   // ---------------------------------------------------------------------------

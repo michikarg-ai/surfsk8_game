@@ -2382,7 +2382,8 @@ export class SurfskateController {
     if (this.park.getParkId() !== 'im_gefilde') {
       const bounds = this.park.getBounds();
       if (bounds) {
-        const margin = 0.9;
+        // Pacifica's LiDAR grid includes a 2.0m perimeter sand apron; keep skater inside concrete [-26, 26] x [-19, 19]
+        const margin = this.park.getParkId() === 'pacifica_bowl' ? 2.0 : 0.9;
         const minX = bounds.xMin + margin;
         const maxX = bounds.xMax - margin;
         const minZ = bounds.zMin + margin;

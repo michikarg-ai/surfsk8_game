@@ -11,7 +11,8 @@ import {
   submitScore,
   ValidLeaderboardPark,
 } from '../services/LeaderboardService';
-import { formatNum, onLangChange, t } from '../i18n/i18n';
+import { formatNum, onLangChange, t, TranslationKey } from '../i18n/i18n';
+import type { CrewNpcId } from '../world/ParkCrewEncounters';
 
 export type DriveControlMode = 'arrows' | 'wasd';
 
@@ -100,7 +101,7 @@ export class SurfHUD {
   private wantedOutlawEl: HTMLElement | null = null;
   private wantedBustedWrapEl: HTMLElement | null = null;
   private wantedBustedFillEl: HTMLElement | null = null;
-  private lastCrewInteract?: { canInteract: boolean; npcId: 'sepp' | 'michi'; isTouch: boolean };
+  private lastCrewInteract?: { canInteract: boolean; npcId: CrewNpcId; isTouch: boolean };
   private lastWantedOutlawVisible = false;
   private landingOverlayEl: HTMLElement | null = null;
   private wantedOutlawSpanEl: HTMLElement | null = null;
@@ -1390,7 +1391,7 @@ export class SurfHUD {
 
   public updateCrewInteract(
     canInteract: boolean,
-    npcId: 'sepp' | 'michi',
+    npcId: CrewNpcId,
     isTouch: boolean
   ): void {
     this.lastCrewInteract = { canInteract, npcId, isTouch };
@@ -1402,16 +1403,12 @@ export class SurfHUD {
 
     this.crewInteractBtnEl.classList.toggle('hidden', !effectiveCanInteract);
     this.crewInteractBtnEl.classList.toggle('michi', npcId === 'michi');
+    this.crewInteractBtnEl.classList.toggle('kai', npcId === 'kai');
     if (effectiveCanInteract) {
-      const key =
-        npcId === 'sepp'
-          ? isTouch
-            ? 'crew.sepp.interactTouch'
-            : 'crew.sepp.interactDesktop'
-          : isTouch
-            ? 'crew.michi.interactTouch'
-            : 'crew.michi.interactDesktop';
-      this.crewInteractTextEl.textContent = t(key);
+      const key = isTouch
+        ? `crew.${npcId}.interactTouch`
+        : `crew.${npcId}.interactDesktop`;
+      this.crewInteractTextEl.textContent = t(key as TranslationKey);
     }
   }
 
@@ -1425,6 +1422,7 @@ export class SurfHUD {
     this.crewDialogueSpeakerEl.textContent = `${icon} ${speaker}`;
     this.crewDialogueTextEl.textContent = quote;
     this.crewDialogueEl.classList.toggle('michi', icon === '📸');
+    this.crewDialogueEl.classList.toggle('kai', icon === '🤙');
     this.crewDialogueEl.classList.add('visible');
     this.isCrewDialogueVisible = true;
     this.clearActiveHint();
@@ -1452,7 +1450,7 @@ export class SurfHUD {
 
   public updateCrewQuestPill(
     questState: 'idle' | 'active' | 'completed',
-    npcId: 'sepp' | 'michi',
+    npcId: CrewNpcId,
     collected: number,
     total: number
   ): void {
@@ -1464,8 +1462,9 @@ export class SurfHUD {
 
     this.crewQuestPillEl.classList.toggle('hidden', !isActive);
     this.crewQuestPillEl.classList.toggle('michi', npcId === 'michi');
+    this.crewQuestPillEl.classList.toggle('kai', npcId === 'kai');
     if (isActive) {
-      const icon = npcId === 'sepp' ? '🦴' : '💾';
+      const icon = npcId === 'sepp' ? '🦴' : npcId === 'michi' ? '💾' : '🏄';
       this.crewQuestPillTextEl.textContent = `${icon} ${collected}/${total}`;
     }
   }
@@ -1614,7 +1613,11 @@ export class SurfHUD {
     this.summaryOpenLeaderboardCallback = onOpenLeaderboard ?? null;
 
     const parkId: ValidLeaderboardPark =
-      summary.parkId === 'airport_skatepark' ? 'airport_skatepark' : 'im_gefilde';
+      summary.parkId === 'airport_skatepark'
+        ? 'airport_skatepark'
+        : summary.parkId === 'pacifica_bowl'
+          ? 'pacifica_bowl'
+          : 'im_gefilde';
     this.summaryCurrentScore = Math.max(0, Math.round(summary.score));
     this.summaryCurrentParkId = parkId;
 

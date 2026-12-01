@@ -4633,6 +4633,11 @@
         color: #a5f3fc;
         box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 12px rgba(34, 211, 238, 0.35);
       }
+      .hud-crew-quest-pill.kai {
+        border-color: #fb7185;
+        color: #ffe4e6;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 12px rgba(251, 113, 133, 0.38);
+      }
       .hud-crew-quest-pill > span {
         display: inline-block;
         transform: skewX(calc(var(--skew) * -1));
@@ -4671,6 +4676,12 @@
         background: linear-gradient(135deg, rgba(12, 18, 24, 0.94), rgba(14, 42, 54, 0.94));
         color: #cffafe;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 18px rgba(34, 211, 238, 0.38);
+      }
+      #hud-crew-interact.kai {
+        border-color: #fb7185;
+        background: linear-gradient(135deg, rgba(28, 14, 18, 0.94), rgba(56, 20, 28, 0.94));
+        color: #ffe4e6;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 18px rgba(251, 113, 133, 0.42);
       }
       #hud-crew-interact:hover {
         transform: translateX(-50%) skewX(-11deg) translateY(-2px) scale(1.03);
@@ -4730,6 +4741,13 @@
       #hud-crew-dialogue.michi::before {
         border-color: rgba(34, 211, 238, 0.88) transparent transparent transparent;
       }
+      #hud-crew-dialogue.kai {
+        border-color: rgba(251, 113, 133, 0.9);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 18px rgba(251, 113, 133, 0.26);
+      }
+      #hud-crew-dialogue.kai::before {
+        border-color: rgba(251, 113, 133, 0.9) transparent transparent transparent;
+      }
       #hud-crew-dialogue.visible {
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
@@ -4748,6 +4766,9 @@
       }
       #hud-crew-dialogue.michi .crew-dialogue-speaker {
         color: #22d3ee;
+      }
+      #hud-crew-dialogue.kai .crew-dialogue-speaker {
+        color: #fb7185;
       }
       .crew-dialogue-text {
         font-size: 14px;
@@ -5494,13 +5515,15 @@
       }
       .lb-tabs {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
         padding: 10px 20px;
         background: rgba(0, 0, 0, 0.28);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
       .lb-tab-btn {
-        flex: 1;
+        flex: 1 1 auto;
+        min-width: 0;
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.16);
         color: #cbd5e1;
@@ -6713,6 +6736,7 @@
             <button type="button" class="lb-tab-btn active" data-park="all" role="tab" aria-selected="true" data-i18n="lb.tabAll">🌍 ALL PARKS</button>
             <button type="button" class="lb-tab-btn" data-park="im_gefilde" role="tab" aria-selected="false" data-i18n="lb.tabWiesengrund">🌲 IM WIESENGRUND</button>
             <button type="button" class="lb-tab-btn" data-park="airport_skatepark" role="tab" aria-selected="false" data-i18n="lb.tabAirport">✈️ AIRPORT PARK</button>
+            <button type="button" class="lb-tab-btn" data-park="pacifica_bowl" role="tab" aria-selected="false" data-i18n="lb.tabPacifica">🌴 PACIFICA BOWL</button>
           </div>
           <div class="lb-body">
             <div class="lb-list" id="lb-list">

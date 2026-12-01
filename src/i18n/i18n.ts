@@ -77,6 +77,7 @@ const EN_TRANSLATIONS = {
   'lb.tabAll': '🌍 ALL PARKS',
   'lb.tabWiesengrund': '🌲 IM WIESENGRUND',
   'lb.tabAirport': '✈️ AIRPORT PARK',
+  'lb.tabPacifica': '🌴 PACIFICA BOWL',
   'lb.loading': '⏳ Loading leaderboard...',
   'lb.empty': '🏄 No scores yet — start a 2-min session and claim #1!',
   'lb.youTag': 'YOU',
@@ -432,10 +433,13 @@ const EN_TRANSLATIONS = {
   // MUC Park Crew Encounters (Issue #37)
   'crew.sepp.name': 'Opa Sepp & Wasti',
   'crew.michi.name': 'Planespotter Michi',
+  'crew.kai.name': 'Surfer-Coach Kai',
   'crew.sepp.interactDesktop': '💬 [E] Talk to Opa Sepp',
   'crew.sepp.interactTouch': '💬 Talk to Opa Sepp',
   'crew.michi.interactDesktop': '💬 [E] Talk to Michi',
   'crew.michi.interactTouch': '💬 Talk to Michi',
+  'crew.kai.interactDesktop': '💬 [E] Talk to Coach Kai',
+  'crew.kai.interactTouch': '💬 Talk to Coach Kai',
   'crew.sepp.dialogueStarted':
     "Servus! Wasti dropped his 4 golden treats around the bowls. Shred the park and grab 'em for me, young surfer!",
   'crew.sepp.dialogueReminder':
@@ -452,18 +456,31 @@ const EN_TRANSLATIONS = {
     'Legend! All 4 SD cards back — those runway clips are fire! Take +2,500 PTS!',
   'crew.michi.dialogueCompletedChat':
     'Editing the runway surfskate reel right now — go send a clean Air off the hip!',
+  'crew.kai.dialogueStarted':
+    'Aloha! The morning tide scattered my 4 surf fins across the bowl & big wave. Carve the park and grab all 4!',
+  'crew.kai.dialogueReminder':
+    'Sick flow! {collected}/{total} surf fins found — check the deep bowl, clover pocket, surf hip & big wave!',
+  'crew.kai.dialogueJustCompleted':
+    'Yew!! All 4 surf fins back! Pure California endless wave energy — take +2,500 PTS!',
+  'crew.kai.dialogueCompletedChat':
+    "Sun's hitting that California swell just right — go lay down a deep Bert slide in the bowl!",
   'crew.sepp.collectToast': '🦴 {collected}/{total} GOLDEN TREATS',
   'crew.michi.collectToast': '💾 {collected}/{total} SD CARDS',
+  'crew.kai.collectToast': '🏄 {collected}/{total} SURF FINS',
   'crew.sepp.missionTitle': "Crew: Help Opa Sepp & Wasti find 4 Golden Treats",
   'crew.sepp.missionShort': "Sepp & Wasti's 4 Treats",
   'crew.michi.missionTitle': "Crew: Recover Michi's 4 Lost SD Cards",
   'crew.michi.missionShort': "Michi's 4 SD Cards",
+  'crew.kai.missionTitle': "Crew: Recover Coach Kai's 4 Surf Fins",
+  'crew.kai.missionShort': "Kai's 4 Surf Fins",
   'crew.completedToast': '✅ {mission} • +{pts} PTS & +1 MISSION!',
   'crew.completedBanner': 'CREW QUEST COMPLETE! +{pts} PTS',
   'crew.sepp.hype1': 'Clean shred, kid — proper surf style! (+500 CROWD HYPE)',
   'crew.sepp.hype2': 'Whoa, even Wasti is barking for that one! (+500 CROWD HYPE)',
   'crew.michi.hype1': 'Money shot! Straight to the magazine! (+500 CROWD HYPE)',
   'crew.michi.hype2': '10/10 frame — caught every pixel! (+500 CROWD HYPE)',
+  'crew.kai.hype1': 'Shaka! Pure endless-wave style on that wall! (+500 CROWD HYPE)',
+  'crew.kai.hype2': 'Full Venice Beach shred — barreled that pocket! (+500 CROWD HYPE)',
   'stunt.jetwashBanner': '✈️ JETWASH STUNT! +2,000 PTS',
 
   // AFTER HOURS: 5-Star Park-Verbot (Issue #38)
@@ -574,6 +591,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'lb.tabAll': '🌍 ALLE PARKS',
   'lb.tabWiesengrund': '🌲 IM WIESENGRUND',
   'lb.tabAirport': '✈️ AIRPORT PARK',
+  'lb.tabPacifica': '🌴 PACIFICA BOWL',
   'lb.loading': '⏳ Lade Rangliste...',
   'lb.empty': '🏄 Noch keine Scores eingetragen — starte eine 2-Min Session und hol dir Platz #1!',
   'lb.youTag': 'DU',
@@ -929,10 +947,13 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   // MUC Park Crew Encounters (Issue #37)
   'crew.sepp.name': 'Opa Sepp & Wasti',
   'crew.michi.name': 'Planespotter Michi',
+  'crew.kai.name': 'Surfer-Coach Kai',
   'crew.sepp.interactDesktop': '💬 [E] Mit Opa Sepp sprechen',
   'crew.sepp.interactTouch': '💬 Mit Opa Sepp sprechen',
   'crew.michi.interactDesktop': '💬 [E] Mit Michi sprechen',
   'crew.michi.interactTouch': '💬 Mit Michi sprechen',
+  'crew.kai.interactDesktop': '💬 [E] Mit Coach Kai sprechen',
+  'crew.kai.interactTouch': '💬 Mit Coach Kai sprechen',
   'crew.sepp.dialogueStarted':
     "Servus! Dem Wasti san seine 4 goldenen Leckerli in die Bowls g'rollt. Schnapp sie dir beim Carven, junger Surfer!",
   'crew.sepp.dialogueReminder':
@@ -949,18 +970,31 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
     'Legende! Alle 4 SD-Karten wieder da — die Runway-Clips san der Hammer! Nimm +2.500 PTS!',
   'crew.michi.dialogueCompletedChat':
     "Ich schneid grad des Runway-Surfskate-Reel — hau noch an fetten Air über d'Hip!",
+  'crew.kai.dialogueStarted':
+    'Aloha! Die Flut hat meine 4 Surf-Finnen in der Bowl & auf der Big Wave verteilt. Schnapp sie dir beim Carven!',
+  'crew.kai.dialogueReminder':
+    'Geiler Flow! Schon {collected}/{total} Surf-Finnen — check Deep Bowl, Clover Pocket, Surf-Hip & Big Wave!',
+  'crew.kai.dialogueJustCompleted':
+    'Yew!! Alle 4 Surf-Finnen zurück! Echte California Endless-Wave-Energie — hier sind +2.500 PTS!',
+  'crew.kai.dialogueCompletedChat':
+    'Die kalifornische Abendsonne steht perfekt — zieh noch einen fetten Bert-Slide in die Bowl!',
   'crew.sepp.collectToast': '🦴 {collected}/{total} GOLD-LECKERLI',
   'crew.michi.collectToast': '💾 {collected}/{total} SD-KARTEN',
+  'crew.kai.collectToast': '🏄 {collected}/{total} SURF-FINNEN',
   'crew.sepp.missionTitle': 'Crew: Hilf Opa Sepp & Wasti (4 Gold-Leckerli)',
   'crew.sepp.missionShort': 'Sepp & Wastis 4 Leckerli',
   'crew.michi.missionTitle': 'Crew: Finde Michis 4 verlorene SD-Karten',
   'crew.michi.missionShort': 'Michis 4 SD-Karten',
+  'crew.kai.missionTitle': 'Crew: Finde Coach Kais 4 Surf-Finnen',
+  'crew.kai.missionShort': 'Kais 4 Surf-Finnen',
   'crew.completedToast': '✅ {mission} • +{pts} PTS & +1 MISSION!',
   'crew.completedBanner': 'CREW-QUEST GESCHAFFT! +{pts} PTS',
   'crew.sepp.hype1': 'Sauber, Bua — des war a Brett! (+500 CROWD HYPE)',
   'crew.sepp.hype2': 'Ja mei, da wackelt ja da Dackel! (+500 CROWD HYPE)',
   'crew.michi.hype1': 'Perfekter Shot, direkt im Kasten! (+500 CROWD HYPE)',
   'crew.michi.hype2': 'Magazin-Cover-verdächtig! (+500 CROWD HYPE)',
+  'crew.kai.hype1': 'Shaka! Reiner Endless-Wave-Style an der Wand! (+500 CROWD HYPE)',
+  'crew.kai.hype2': 'Purer Venice-Beach-Shred — sauber durch die Pocket gecarvt! (+500 CROWD HYPE)',
   'stunt.jetwashBanner': '✈️ JETWASH STUNT! +2.000 PTS',
 
   // AFTER HOURS: 5-Star Park-Verbot (Issue #38)

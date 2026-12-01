@@ -14,7 +14,7 @@ import { FlowLineChallenge } from './world/FlowLineChallenge';
 import { AirportFlyover } from './world/AirportFlyover';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
-import { CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
+import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
 import { AfterHoursWanted, WantedParkId } from './world/AfterHoursWanted';
 import { GameModeId, SurfProgression } from './progression/SurfProgression';
 import { getBoardById } from './config/SurfBoards';
@@ -84,7 +84,7 @@ class SurfskateMunichGame {
   private jetwashSlowMoTimer = 0;
   private readonly jetwashSlowMoDuration = 0.35;
   private readonly jetwashSlowMoScale = 0.28;
-  private crowdHypeQuoteIdx: Record<'sepp' | 'michi', number> = { sepp: 0, michi: 0 };
+  private crowdHypeQuoteIdx: Record<CrewNpcId, number> = { sepp: 0, michi: 0, kai: 0 };
   private parkSwitchToken = 0;
 
   // Exact LiDAR/DOP20 Waypoints around Skatepark "Im Gefilde" for Auto-Shred / Instagram Reel Filmer
@@ -298,7 +298,9 @@ class SurfskateMunichGame {
     this.gameMode = this.landingPage.getSelectedGameMode();
     const initialSpecialParkId = this.normalizeSpecialParkId(this.landingPage.getSelectedPark().id);
     const initialAtmosphere: AtmosphereMode =
-      initialSpecialParkId === 'airport_skatepark' ? 'golden_hour' : 'night';
+      initialSpecialParkId === 'airport_skatepark' || initialSpecialParkId === 'pacifica_bowl'
+        ? 'golden_hour'
+        : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
@@ -330,6 +332,8 @@ class SurfskateMunichGame {
   private applyLoadedParkState(parkId: string): void {
     if (parkId === 'airport_skatepark') {
       this.controller.setSpawn(2.94, 11.32, -0.175);
+    } else if (parkId === 'pacifica_bowl') {
+      this.controller.setSpawn(1.0, -14.5, 2.82);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
@@ -337,14 +341,16 @@ class SurfskateMunichGame {
       parkId
     );
     this.hotSpotZone.setPark(parkId);
+    this.pretzels.setPark(parkId, this.parkSurface);
     const normParkId = this.normalizeSpecialParkId(parkId);
+    const crewNpcId = this.getCrewNpcIdForPark(normParkId);
     this.parkCrew.setPark(normParkId, this.parkSurface);
     this.afterHoursWanted.setPark(normParkId, this.parkSurface);
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
-    this.hud.updateCrewInteract(false, normParkId === 'airport_skatepark' ? 'michi' : 'sepp', false);
+    this.hud.updateCrewInteract(false, crewNpcId, false);
     this.hud.hideCrewDialogue();
-    this.hud.updateCrewQuestPill('idle', normParkId === 'airport_skatepark' ? 'michi' : 'sepp', 0, 4);
+    this.hud.updateCrewQuestPill('idle', crewNpcId, 0, 4);
     this.hud.updateWantedStatus({
       active: this.worldScene.mode === 'night',
       stars: 0,
@@ -738,7 +744,21 @@ class SurfskateMunichGame {
   }
 
   private normalizeSpecialParkId(parkId: string): CrewParkId & WantedParkId {
-    return parkId === 'airport_skatepark' ? 'airport_skatepark' : 'im_gefilde';
+    if (parkId === 'airport_skatepark') return 'airport_skatepark';
+    if (parkId === 'pacifica_bowl') return 'pacifica_bowl';
+    return 'im_gefilde';
+  }
+
+  private getCrewNpcIdForPark(parkId: CrewParkId): CrewNpcId {
+    if (parkId === 'airport_skatepark') return 'michi';
+    if (parkId === 'pacifica_bowl') return 'kai';
+    return 'sepp';
+  }
+
+  private getCrewNpcIcon(npcId: CrewNpcId): string {
+    if (npcId === 'sepp') return '👴';
+    if (npcId === 'michi') return '📸';
+    return '🤙';
   }
 
   public triggerCrewInteract(): boolean {
@@ -759,7 +779,7 @@ class SurfskateMunichGame {
 
     this.audio.playManeuverChime();
     const npcName = t(`crew.${res.npcId}.name` as TranslationKey);
-    const npcIcon = res.npcId === 'sepp' ? '👴' : '📸';
+    const npcIcon = this.getCrewNpcIcon(res.npcId);
     const quoteKey =
       res.action === 'started'
         ? `crew.${res.npcId}.dialogueStarted`
@@ -1114,10 +1134,7 @@ class SurfskateMunichGame {
     if (this.summaryShownForSession || this.hud.endlessMode) return;
     this.summaryShownForSession = true;
     this.keys.clear();
-    const activeParkId =
-      this.landingPage.getSelectedPark().id === 'airport_skatepark'
-        ? 'airport_skatepark'
-        : 'im_gefilde';
+    const activeParkId = this.normalizeSpecialParkId(this.landingPage.getSelectedPark().id);
     const summary = this.progression.getSessionSummary(
       activeParkId,
       this.hud.totalScore,
@@ -1483,11 +1500,11 @@ class SurfskateMunichGame {
           this.progression.recordSessionScore(this.hud.totalScore);
           this.syncProgressionUI();
           const npcName = t(`crew.${hype.npcId}.name` as TranslationKey);
-          const npcIcon = hype.npcId === 'sepp' ? '👴' : '📸';
-          const shoutoutKeys: TranslationKey[] =
-            hype.npcId === 'sepp'
-              ? ['crew.sepp.hype1', 'crew.sepp.hype2']
-              : ['crew.michi.hype1', 'crew.michi.hype2'];
+          const npcIcon = this.getCrewNpcIcon(hype.npcId);
+          const shoutoutKeys: TranslationKey[] = [
+            `crew.${hype.npcId}.hype1` as TranslationKey,
+            `crew.${hype.npcId}.hype2` as TranslationKey,
+          ];
           const idx = this.crowdHypeQuoteIdx[hype.npcId] % shoutoutKeys.length;
           this.crowdHypeQuoteIdx[hype.npcId] = idx + 1;
           this.hud.showCrewDialogue(npcIcon, npcName, t(shoutoutKeys[idx]), 3200);
@@ -1540,8 +1557,7 @@ class SurfskateMunichGame {
 
       if (crewState.newlyCollected && !crewState.justCompleted) {
         this.audio.playPretzelPickup(false);
-        const collectKey =
-          crewState.npcId === 'sepp' ? 'crew.sepp.collectToast' : 'crew.michi.collectToast';
+        const collectKey = `crew.${crewState.npcId}.collectToast` as TranslationKey;
         this.hud.showMissionToast(
           t(collectKey, { collected: crewState.collected, total: crewState.total })
         );
@@ -1556,11 +1572,8 @@ class SurfskateMunichGame {
         this.audio.playPretzelPickup(true);
 
         const npcName = t(`crew.${crewState.npcId}.name` as TranslationKey);
-        const npcIcon = crewState.npcId === 'sepp' ? '👴' : '📸';
-        const doneQuoteKey =
-          crewState.npcId === 'sepp'
-            ? 'crew.sepp.dialogueJustCompleted'
-            : 'crew.michi.dialogueJustCompleted';
+        const npcIcon = this.getCrewNpcIcon(crewState.npcId);
+        const doneQuoteKey = `crew.${crewState.npcId}.dialogueJustCompleted` as TranslationKey;
         this.hud.showCrewDialogue(npcIcon, npcName, t(doneQuoteKey));
 
         if (!newRank) {
