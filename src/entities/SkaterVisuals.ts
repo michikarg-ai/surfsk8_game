@@ -12,6 +12,36 @@ import {
 
 type Side = 'Left' | 'Right';
 
+export type SkaterCharacterId = 'classic' | 'santa';
+
+export const CHARACTER_STORAGE_KEY = 'srfsk8_character';
+
+/** Return the persisted character costume, defaulting to 'santa' during December. */
+export function getSavedCharacterId(): SkaterCharacterId {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(CHARACTER_STORAGE_KEY);
+      if (saved === 'classic' || saved === 'santa') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return new Date().getMonth() === 11 ? 'santa' : 'classic';
+}
+
+/** Persist the selected character costume to localStorage. */
+export function saveCharacterId(id: SkaterCharacterId): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CHARACTER_STORAGE_KEY, id);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 // Board-local frame (glTF / three.js): +Z = nose, -X = the skater's facing (toe-side) edge, +Y = up.
 const DECK_TOP = 0.162;
 /** Default height of the ankle joint above the sole (re-measured from the model on load). */
@@ -114,6 +144,54 @@ export class SkaterVisuals {
   private smoothedHairWind = new THREE.Vector3(0, 0, 0);
   private smoothedHairInertia = new THREE.Vector3(0, 0, 0);
 
+  // Festive character costume state ('classic' skater vs 'santa' Weihnachtsmann)
+  private characterId: SkaterCharacterId = 'classic';
+  private loadRequestId = 0;
+  private classicHeadgearObjects: THREE.Object3D[] = [];
+  private classicSuitTargets: Array<{
+    mesh: THREE.Mesh;
+    slotIndex: number;
+    classicMat: THREE.Material;
+    isMaleSuit: boolean;
+  }> = [];
+  private classicBodyTargets: Array<{
+    mesh: THREE.Mesh;
+    slotIndex: number;
+    classicMat: THREE.Material;
+  }> = [];
+  private classicShoeTargets: Array<{
+    mesh: THREE.Mesh;
+    slotIndex: number;
+    classicMat: THREE.Material;
+    kind: 'upper' | 'sole' | 'foxing';
+  }> = [];
+  private santaAttachments: THREE.Object3D[] = [];
+  private santaGeometries: THREE.BufferGeometry[] = [];
+  private santaMaterials: THREE.Material[] = [];
+  private santaTextures: THREE.Texture[] = [];
+  private santaSuitMat: THREE.MeshStandardMaterial | null = null;
+  private santaFallbackSuitMat: THREE.MeshStandardMaterial | null = null;
+  private santaBodyMat: THREE.MeshStandardMaterial | null = null;
+  private santaBootUpperMat: THREE.MeshStandardMaterial | null = null;
+  private santaBootFoxingMat: THREE.MeshStandardMaterial | null = null;
+  private santaBootSoleMat: THREE.MeshStandardMaterial | null = null;
+
+  // Articulated Santa hat tail & live spring-pendulum physics
+  private hatBaseGroup: THREE.Group | null = null;
+  private hatSeg1Pivot: THREE.Group | null = null;
+  private hatSeg2Pivot: THREE.Group | null = null;
+  private hatSeg3Pivot: THREE.Group | null = null;
+  private hatPhysicsInitialized = false;
+  private hatPrevWorldPos = new THREE.Vector3();
+  private hatPrevWorldVel = new THREE.Vector3();
+  private hatSpringPitch = 0;
+  private hatSpringPitchVel = 0;
+  private hatSpringRoll = 0;
+  private hatSpringRollVel = 0;
+  private hatTipLagPitch = 0;
+  private hatTipLagRoll = 0;
+  private hatAnimElapsed = 0;
+
   // Particle system for Lip Slash / Bert Slide urethane spray & coping grind sparks
   public particleMesh: THREE.Points;
   private particlePositions: Float32Array;
@@ -150,6 +228,13 @@ export class SkaterVisuals {
   private readonly tmpTrailLift = new THREE.Vector3();
   private readonly tmpTrailL = new THREE.Vector3();
   private readonly tmpTrailR = new THREE.Vector3();
+  private readonly tmpHatWorldPos = new THREE.Vector3();
+  private readonly tmpHatWorldVel = new THREE.Vector3();
+  private readonly tmpHatAccel = new THREE.Vector3();
+  private readonly tmpHatForceWorld = new THREE.Vector3();
+  private readonly tmpHatForceLocal = new THREE.Vector3();
+  private readonly tmpHatWorldQuat = new THREE.Quaternion();
+  private readonly tmpHatInvQuat = new THREE.Quaternion();
 
   // Dual urethane wheel carve ribbon trail on the concrete
   public trailMesh: THREE.Mesh;
@@ -161,6 +246,17 @@ export class SkaterVisuals {
   // Soft contact ambient-occlusion shadow directly beneath the surfskate deck
   private contactShadowMesh: THREE.Mesh;
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
+
+  public setCharacter(id: SkaterCharacterId): void {
+    if (this.characterId === id) return;
+    this.characterId = id;
+    this.hatPhysicsInitialized = false;
+    this.applyCharacterVisuals();
+  }
+
+  public getCharacter(): SkaterCharacterId {
+    return this.characterId;
+  }
 
   public setQuality(quality: 'high' | 'medium' | 'low'): void {
     this.currentQuality = quality;
@@ -288,9 +384,12 @@ export class SkaterVisuals {
   }
 
   public async load(modelUrl = 'models/skater.glb'): Promise<void> {
+    const reqId = ++this.loadRequestId;
     const loader = new GLTFLoader();
     const gltf = await loader.loadAsync(resolveAssetUrl(modelUrl));
+    if (reqId !== this.loadRequestId) return;
 
+    this.disposeSantaAssets();
     if (this.modelRoot) {
       this.root.remove(this.modelRoot);
     }
@@ -299,6 +398,11 @@ export class SkaterVisuals {
     }
     this.wheelMaterialClones = [];
     this.activeWheelMat = null;
+    this.classicHeadgearObjects = [];
+    this.classicSuitTargets = [];
+    this.classicBodyTargets = [];
+    this.classicShoeTargets = [];
+    this.hatPhysicsInitialized = false;
     this.modelRoot = gltf.scene;
     this.bones = {};
     this.restQuat.clear();
@@ -316,7 +420,31 @@ export class SkaterVisuals {
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
 
+    const headgearNames = new Set([
+      'SkaterBeanie',
+      'SkaterBeanieCuff',
+      'SkaterHood',
+      'SkaterBasecap',
+      'Skater_long01',
+      'Skater_eyebrow001',
+      'Skater_eyebrow002',
+    ]);
+    const headgearMatNames = new Set([
+      'SkaterBeanie',
+      'SkaterBeanieCuff',
+      'SkaterHood',
+      'SkaterBasecap',
+      'Human.long01',
+      'Human.eyebrow001',
+      'Human.eyebrow002',
+    ]);
+    const seenHeadgear = new Set<THREE.Object3D>();
+
     this.modelRoot.traverse((child) => {
+      if (headgearNames.has(child.name) && !seenHeadgear.has(child)) {
+        seenHeadgear.add(child);
+        this.classicHeadgearObjects.push(child);
+      }
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
         mesh.castShadow = true;
@@ -359,6 +487,37 @@ export class SkaterVisuals {
               mat.roughness = 0.90;
               mat.needsUpdate = true;
             }
+          }
+        }
+
+        const isMatArray = Array.isArray(mesh.material);
+        const rawMats: THREE.Material[] = isMatArray
+          ? (mesh.material as THREE.Material[])
+          : mesh.material
+            ? [mesh.material as THREE.Material]
+            : [];
+        for (let slotIdx = 0; slotIdx < rawMats.length; slotIdx++) {
+          const mat = rawMats[slotIdx];
+          if (!mat) continue;
+          const slotIndex = isMatArray ? slotIdx : -1;
+          if (headgearMatNames.has(mat.name) && !seenHeadgear.has(mesh)) {
+            seenHeadgear.add(mesh);
+            this.classicHeadgearObjects.push(mesh);
+          } else if (mat.name === 'Human.male_casualsuit02' || mat.name === 'Human.female_casualsuit01') {
+            this.classicSuitTargets.push({
+              mesh,
+              slotIndex,
+              classicMat: mat,
+              isMaleSuit: mat.name === 'Human.male_casualsuit02',
+            });
+          } else if (mat.name === 'Human.body') {
+            this.classicBodyTargets.push({ mesh, slotIndex, classicMat: mat });
+          } else if (mat.name === 'Human.shoes06') {
+            this.classicShoeTargets.push({ mesh, slotIndex, classicMat: mat, kind: 'upper' });
+          } else if (mat.name === 'SkaterShoeSole') {
+            this.classicShoeTargets.push({ mesh, slotIndex, classicMat: mat, kind: 'sole' });
+          } else if (mat.name === 'SkaterShoeFoxing') {
+            this.classicShoeTargets.push({ mesh, slotIndex, classicMat: mat, kind: 'foxing' });
           }
         }
       }
@@ -442,6 +601,10 @@ export class SkaterVisuals {
     // Re-apply active board texture, scale, wheel color & metallic finish across skater reloads
     this.applyBoardVisuals();
 
+    // Build festive Santa Claus costume attachments & apply active character skin
+    this.buildSantaCostume();
+    this.applyCharacterVisuals();
+
     this.root.position.copy(prevPos);
     this.root.rotation.copy(prevRot);
   }
@@ -453,6 +616,7 @@ export class SkaterVisuals {
   }
 
   public dispose(): void {
+    this.disposeSantaAssets();
     for (const tex of this.deckTextureCache.values()) {
       tex.dispose();
     }
@@ -1688,6 +1852,13 @@ export class SkaterVisuals {
       this.poseSkeleton(ctrl, dt);
     }
 
+    // 4b. Live spring-pendulum physics for Santa hat tail & bobbing pom-pom
+    if (this.characterId === 'santa' && this.hatBaseGroup) {
+      this.updateSantaHatPhysics(dt, ctrl);
+    } else {
+      this.hatPhysicsInitialized = false;
+    }
+
     // 5. Dynamic hair wind, flutter & inertia simulation (female skater Sophie)
     if (this.hairUniforms) {
       this.hairElapsed += dt;
@@ -2434,5 +2605,827 @@ export class SkaterVisuals {
       transformGeo(new THREE.CylinderGeometry(0.008, 0.008, 0.0015, 12), [0.116, -0.025, 0], [0, 0, Math.PI * 0.5]),
     ];
     createMergedMesh(rearPolishedGeos, matPolishedSteel, 'RealisticTruck_RearPolished', this.rearTruckPivot);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Festive Santa Claus / Weihnachtsmann ('santa') Costume, Accessories & Hat Physics
+  // ---------------------------------------------------------------------------
+
+  private disposeSantaAssets(): void {
+    for (const att of this.santaAttachments) {
+      att.parent?.remove(att);
+    }
+    this.santaAttachments = [];
+    for (const geo of this.santaGeometries) {
+      geo.dispose();
+    }
+    this.santaGeometries = [];
+    for (const mat of this.santaMaterials) {
+      mat.dispose();
+    }
+    this.santaMaterials = [];
+    for (const tex of this.santaTextures) {
+      tex.dispose();
+    }
+    this.santaTextures = [];
+    this.santaSuitMat = null;
+    this.santaFallbackSuitMat = null;
+    this.santaBodyMat = null;
+    this.santaBootUpperMat = null;
+    this.santaBootFoxingMat = null;
+    this.santaBootSoleMat = null;
+    this.hatBaseGroup = null;
+    this.hatSeg1Pivot = null;
+    this.hatSeg2Pivot = null;
+    this.hatSeg3Pivot = null;
+    this.hatPhysicsInitialized = false;
+  }
+
+  private setMeshMaterialSlot(mesh: THREE.Mesh, slotIndex: number, mat: THREE.Material): void {
+    if (slotIndex < 0) {
+      mesh.material = mat;
+    } else if (Array.isArray(mesh.material)) {
+      mesh.material[slotIndex] = mat;
+    }
+  }
+
+  private applyCharacterVisuals(): void {
+    const isSanta = this.characterId === 'santa';
+
+    for (const obj of this.classicHeadgearObjects) {
+      obj.visible = !isSanta;
+    }
+
+    for (const target of this.classicSuitTargets) {
+      const swapMat = target.isMaleSuit ? this.santaSuitMat : this.santaFallbackSuitMat;
+      this.setMeshMaterialSlot(
+        target.mesh,
+        target.slotIndex,
+        isSanta && swapMat ? swapMat : target.classicMat
+      );
+    }
+
+    for (const target of this.classicBodyTargets) {
+      this.setMeshMaterialSlot(
+        target.mesh,
+        target.slotIndex,
+        isSanta && this.santaBodyMat ? this.santaBodyMat : target.classicMat
+      );
+    }
+
+    for (const target of this.classicShoeTargets) {
+      let swapMat: THREE.Material | null = null;
+      if (target.kind === 'upper') swapMat = this.santaBootUpperMat;
+      else if (target.kind === 'foxing') swapMat = this.santaBootFoxingMat;
+      else swapMat = this.santaBootSoleMat;
+      this.setMeshMaterialSlot(
+        target.mesh,
+        target.slotIndex,
+        isSanta && swapMat ? swapMat : target.classicMat
+      );
+    }
+
+    for (const att of this.santaAttachments) {
+      att.visible = isSanta;
+    }
+  }
+
+  private createSantaWoolBumpTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, size, size);
+
+    // Soft tactile fleece / wool curl grain
+    for (let i = 0; i < 4200; i++) {
+      const x = (i * 73) % size;
+      const y = (i * 179 + Math.floor(i / 64) * 37) % size;
+      const r = 1.6 + (i % 5) * 0.7;
+      const shade = i % 2 === 0 ? 176 + (i % 40) : 78 + (i % 38);
+      ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.24)`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+    tex.needsUpdate = true;
+    this.santaTextures.push(tex);
+    return tex;
+  }
+
+  private createSantaSuitTexture(): THREE.CanvasTexture {
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    // 1. Rich festive crimson velvet base across coat, collar & sleeves (no logos!)
+    const coatGrad = ctx.createLinearGradient(0, 0, size, size * 0.45);
+    coatGrad.addColorStop(0, '#b8181f');
+    coatGrad.addColorStop(0.5, '#c41c24');
+    coatGrad.addColorStop(1, '#a9141b');
+    ctx.fillStyle = coatGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // 2. Slightly deeper tailored crimson velvet across trouser UV quadrant [0..758, 425..1024]
+    const pantsGrad = ctx.createLinearGradient(0, 425, 0, size);
+    pantsGrad.addColorStop(0, '#9f131a');
+    pantsGrad.addColorStop(0.5, '#b2171e');
+    pantsGrad.addColorStop(1, '#981118');
+    ctx.fillStyle = pantsGrad;
+    ctx.fillRect(0, 425, 758, size - 425);
+
+    // 3. Subtle brushed velvet fiber grain & soft tonal depth
+    for (let i = 0; i < 6500; i++) {
+      const x = (i * 197) % size;
+      const y = (i * 523) % size;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 195, 195, 0.045)' : 'rgba(62, 4, 8, 0.065)';
+      ctx.fillRect(x, y, 2, 7);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.flipY = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    this.santaTextures.push(tex);
+    return tex;
+  }
+
+  private createSantaBodyMaterial(classicMat: THREE.Material): THREE.MeshStandardMaterial {
+    const baseStd = classicMat as THREE.MeshStandardMaterial;
+    const cloned = baseStd.clone();
+    const srcImg = baseStd.map?.image as CanvasImageSource | undefined;
+    if (srcImg) {
+      const size = 1024;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(srcImg, 0, 0, size, size);
+
+      // Paint cozy warm snow-white wool gloves over both hand UV islands (leaving leg stumps untouched)
+      const drawWhiteGloveIsland = (cx: number, cy: number, thumbX: number) => {
+        ctx.save();
+        ctx.fillStyle = '#f3f5fa';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 118, 96, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(thumbX, cy - 96, 40, 56, thumbX < cx ? -0.35 : 0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle knitted glove texture
+        for (let i = 0; i < 420; i++) {
+          const rx = cx - 96 + ((i * 89) % 192);
+          const ry = cy - 72 + ((i * 137) % 144);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(210, 216, 230, 0.35)' : 'rgba(255, 255, 255, 0.4)';
+          ctx.fillRect(rx, ry, 3, 2);
+        }
+        ctx.restore();
+      };
+      drawWhiteGloveIsland(468, 932, 428);
+      drawWhiteGloveIsland(676, 932, 712);
+
+      // Tint scalp/nape brown stubble silver-white so temples & back of head match Santa's snowy hair
+      for (const [sx, sy, sr] of [
+        [705, 275, 145],
+        [745, 365, 95],
+        [705, 745, 145],
+        [745, 655, 95],
+        [670, 510, 140],
+      ] as const) {
+        const g = ctx.createRadialGradient(sx, sy, sr * 0.25, sx, sy, sr);
+        g.addColorStop(0, 'rgba(238, 241, 248, 0.96)');
+        g.addColorStop(0.7, 'rgba(232, 236, 244, 0.85)');
+        g.addColorStop(1, 'rgba(232, 236, 244, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Warm jolly rosy glow on cheeks & nose tip
+      for (const [bx, by, br, alpha] of [
+        [872, 444, 34, 0.32],
+        [872, 566, 34, 0.32],
+        [882, 505, 24, 0.36],
+      ] as const) {
+        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+        bg.addColorStop(0, `rgba(222, 74, 72, ${alpha})`);
+        bg.addColorStop(1, 'rgba(222, 74, 72, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const bodyTex = new THREE.CanvasTexture(canvas);
+      bodyTex.flipY = false;
+      bodyTex.colorSpace = THREE.SRGBColorSpace;
+      bodyTex.anisotropy = 4;
+      bodyTex.needsUpdate = true;
+      this.santaTextures.push(bodyTex);
+      cloned.map = bodyTex;
+    }
+    cloned.needsUpdate = true;
+    this.santaMaterials.push(cloned);
+    return cloned;
+  }
+
+  private buildSantaCostume(): void {
+    // 1. Build swap materials for suit, body, and winter boots
+    const woolBump = this.createSantaWoolBumpTexture();
+
+    const maleSuitTarget = this.classicSuitTargets.find((t) => t.isMaleSuit);
+    const maleClassicStd = maleSuitTarget?.classicMat as THREE.MeshStandardMaterial | undefined;
+    const suitTex = this.createSantaSuitTexture();
+    this.santaSuitMat = new THREE.MeshStandardMaterial({
+      map: suitTex,
+      normalMap: maleClassicStd?.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.78,
+      metalness: 0.04,
+      emissive: new THREE.Color('#1f0204'),
+      emissiveIntensity: 0.08,
+    });
+    this.santaMaterials.push(this.santaSuitMat);
+
+    this.santaFallbackSuitMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#b8181f'),
+      roughness: 0.78,
+      metalness: 0.04,
+      bumpMap: woolBump,
+      bumpScale: 0.004,
+    });
+    this.santaMaterials.push(this.santaFallbackSuitMat);
+
+    const bodyTarget = this.classicBodyTargets[0];
+    if (bodyTarget) {
+      this.santaBodyMat = this.createSantaBodyMaterial(bodyTarget.classicMat);
+    }
+
+    this.santaBootUpperMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#1c1d22'),
+      roughness: 0.44,
+      metalness: 0.08,
+    });
+    this.santaBootFoxingMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#17181d'),
+      roughness: 0.56,
+      metalness: 0.04,
+    });
+    this.santaBootSoleMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#121317'),
+      roughness: 0.84,
+      metalness: 0.02,
+    });
+    this.santaMaterials.push(this.santaBootUpperMat, this.santaBootFoxingMat, this.santaBootSoleMat);
+
+    // 2. Shared costume 3D attachment materials
+    const furMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f7f8fc'),
+      roughness: 0.88,
+      metalness: 0.0,
+      bumpMap: woolBump,
+      bumpScale: 0.01,
+      emissive: new THREE.Color('#1e2028'),
+      emissiveIntensity: 0.08,
+    });
+    const velvetMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#bf1921'),
+      roughness: 0.78,
+      metalness: 0.03,
+      bumpMap: woolBump,
+      bumpScale: 0.005,
+      emissive: new THREE.Color('#1e0305'),
+      emissiveIntensity: 0.07,
+    });
+    const leatherMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#18191e'),
+      roughness: 0.36,
+      metalness: 0.12,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f2c14e'),
+      roughness: 0.24,
+      metalness: 0.78,
+      emissive: new THREE.Color('#3b2804'),
+      emissiveIntensity: 0.12,
+    });
+    const mittenMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f4f6fa'),
+      roughness: 0.84,
+      metalness: 0.0,
+      bumpMap: woolBump,
+      bumpScale: 0.006,
+      emissive: new THREE.Color('#181a22'),
+      emissiveIntensity: 0.06,
+    });
+    this.santaMaterials.push(furMat, velvetMat, leatherMat, goldMat, mittenMat);
+
+    // Geometry helper utilities (disposes temporary component geos immediately after merge)
+    const xform = (
+      geo: THREE.BufferGeometry,
+      pos: [number, number, number],
+      rot?: [number, number, number],
+      scale?: [number, number, number]
+    ): THREE.BufferGeometry => {
+      const m = new THREE.Matrix4();
+      const q = rot
+        ? new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]))
+        : new THREE.Quaternion();
+      m.compose(
+        new THREE.Vector3(pos[0], pos[1], pos[2]),
+        q,
+        new THREE.Vector3(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1)
+      );
+      geo.applyMatrix4(m);
+      return geo;
+    };
+
+    const mergeAndAdd = (
+      geos: THREE.BufferGeometry[],
+      mat: THREE.Material,
+      name: string,
+      parent: THREE.Object3D,
+      trackAsRootAttachment = true
+    ): THREE.Mesh => {
+      const merged = BufferGeometryUtils.mergeGeometries(geos);
+      for (let i = 0; i < geos.length; i++) {
+        geos[i].dispose();
+      }
+      this.santaGeometries.push(merged);
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.name = name;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.visible = trackAsRootAttachment ? this.characterId === 'santa' : true;
+      parent.add(mesh);
+      if (trackAsRootAttachment) {
+        this.santaAttachments.push(mesh);
+      }
+      return mesh;
+    };
+
+    const makePlushFurRing = (
+      rx: number,
+      rz: number,
+      tubeR: number,
+      puffCount: number,
+      puffScaleY = 1.05,
+      yOffset = 0,
+      zOffset = 0,
+      tiltX = 0
+    ): THREE.BufferGeometry[] => {
+      const geos: THREE.BufferGeometry[] = [];
+      const ringPts: THREE.Vector3[] = [];
+      const curveSamples = Math.max(20, puffCount);
+      for (let i = 0; i < curveSamples; i++) {
+        const a = (i / curveSamples) * Math.PI * 2;
+        ringPts.push(new THREE.Vector3(Math.cos(a) * rx, 0, Math.sin(a) * rz));
+      }
+      const curve = new THREE.CatmullRomCurve3(ringPts, true);
+      const baseTube = new THREE.TubeGeometry(curve, Math.max(32, puffCount * 2), tubeR * 0.96, 12, true);
+      geos.push(xform(baseTube, [0, yOffset, zOffset], [tiltX, 0, 0]));
+
+      for (let i = 0; i < puffCount; i++) {
+        const a = (i / puffCount) * Math.PI * 2;
+        const rVar = 1.0 + 0.05 * Math.sin(i * 2.3);
+        const px = Math.cos(a) * rx;
+        const pz = Math.sin(a) * rz;
+        // Apply tiltX around (0, 0, 0) in ring-local before translating to (0, yOffset, zOffset)
+        const cosT = Math.cos(tiltX);
+        const sinT = Math.sin(tiltX);
+        const ty = -pz * sinT + (i % 2 === 0 ? 0.002 : -0.002);
+        const tz = pz * cosT;
+        const puff = new THREE.SphereGeometry(tubeR * 1.05 * rVar, 10, 8);
+        geos.push(xform(puff, [px, yOffset + ty, zOffset + tz], undefined, [1.0, puffScaleY, 1.0]));
+      }
+      return geos;
+    };
+
+    // -------------------------------------------------------------------------
+    // 3. TORSO: Black Leather Belt + Gold Buckle + Rear Clasp (mounted on `Spine`)
+    // -------------------------------------------------------------------------
+    const spineBone = this.bones.Spine;
+    if (spineBone) {
+      const beltGroup = new THREE.Group();
+      beltGroup.name = 'SantaBelt_Group';
+      beltGroup.visible = this.characterId === 'santa';
+      spineBone.add(beltGroup);
+      this.santaAttachments.push(beltGroup);
+
+      // Waist in spine_01 is centered at (0, 0.015, 0.053) with extra radial margin so coat never clips in crouch
+      const leatherGeos: THREE.BufferGeometry[] = [
+        xform(
+          new THREE.CylinderGeometry(1.0, 1.02, 0.060, 36, 1, false),
+          [0, 0.015, 0.053],
+          [-0.05, 0, 0],
+          [0.189, 1.0, 0.138]
+        ),
+        // Belt tongue strap passing through buckle & overlapping right side
+        xform(new THREE.BoxGeometry(0.058, 0.048, 0.012), [0.038, 0.015, 0.190], [0, -0.22, 0]),
+        // Dark leather backing pad behind the gold buckle window
+        xform(new THREE.BoxGeometry(0.066, 0.050, 0.010), [0, 0.015, 0.188]),
+        // Rear belt keeper loop (visible from 3rd-person camera!)
+        xform(new THREE.BoxGeometry(0.032, 0.066, 0.014), [0, 0.015, -0.084]),
+      ];
+      mergeAndAdd(leatherGeos, leatherMat, 'SantaBelt_Leather', beltGroup, false);
+
+      // Gleaming Gold Front Buckle + Rear Gold Keeper Clasp & Studs
+      const goldGeos: THREE.BufferGeometry[] = [
+        // Front buckle frame (top, bottom, left, right rails)
+        xform(new THREE.BoxGeometry(0.086, 0.014, 0.016), [0, 0.045, 0.194]),
+        xform(new THREE.BoxGeometry(0.086, 0.014, 0.016), [0, -0.015, 0.194]),
+        xform(new THREE.BoxGeometry(0.014, 0.074, 0.016), [-0.036, 0.015, 0.194]),
+        xform(new THREE.BoxGeometry(0.014, 0.074, 0.016), [0.036, 0.015, 0.194]),
+        // Buckle center bar & prong
+        xform(new THREE.BoxGeometry(0.009, 0.058, 0.016), [-0.004, 0.015, 0.195]),
+        xform(new THREE.BoxGeometry(0.026, 0.008, 0.012), [0.009, 0.015, 0.199]),
+        // Rear gold clasp & rivets (clearly visible from behind!)
+        xform(new THREE.BoxGeometry(0.054, 0.026, 0.014), [0, 0.015, -0.086]),
+        xform(new THREE.SphereGeometry(0.0075, 10, 8), [-0.044, 0.015, -0.084]),
+        xform(new THREE.SphereGeometry(0.0075, 10, 8), [0.044, 0.015, -0.084]),
+      ];
+      mergeAndAdd(goldGeos, goldMat, 'SantaBelt_GoldBuckle', beltGroup, false);
+
+      // Lower vertical fur placket strip bridging below the belt to coat hem
+      const lowerPlacketGeos: THREE.BufferGeometry[] = [
+        xform(
+          new THREE.CylinderGeometry(0.020, 0.021, 0.125, 12),
+          [0, 0.002, 0.178],
+          [-0.14, 0, 0],
+          [1.25, 1.0, 0.55]
+        ),
+        xform(new THREE.SphereGeometry(0.022, 10, 8), [0, 0.056, 0.172], undefined, [1.15, 0.95, 0.65]),
+        xform(new THREE.SphereGeometry(0.023, 10, 8), [0, -0.026, 0.184], undefined, [1.15, 0.95, 0.65]),
+        xform(new THREE.SphereGeometry(0.024, 10, 8), [0, -0.054, 0.186], undefined, [1.20, 0.95, 0.68]),
+      ];
+      mergeAndAdd(lowerPlacketGeos, furMat, 'SantaCoat_LowerPlacket', beltGroup, false);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. COAT HEM: Plush Snow-White Fur Ring (mounted on `Hips` / pelvis)
+    // -------------------------------------------------------------------------
+    const hipsBone = this.bones.Hips;
+    if (hipsBone) {
+      const hemGeos = makePlushFurRing(0.195, 0.133, 0.031, 34, 1.08, -0.048, 0.032, 0.10);
+      mergeAndAdd(hemGeos, furMat, 'SantaCoat_FurHem', hipsBone);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. COLLAR, BACK MANTLE & CONTINUOUS FRONT PLACKET (mounted on `Spine2`)
+    // -------------------------------------------------------------------------
+    const spine2Bone = this.bones.Spine2;
+    if (spine2Bone) {
+      const collarAndPlacketGeos: THREE.BufferGeometry[] = [
+        // Snug neck collar fur ring
+        ...makePlushFurRing(0.142, 0.086, 0.025, 28, 1.08, 0.312, 0.079, 0.18),
+        // Upper shoulder & back mantle fur trim (reads richly from behind!)
+        ...makePlushFurRing(0.165, 0.105, 0.024, 30, 0.92, 0.284, 0.070, 0.24),
+      ];
+
+      // Smooth continuous curved fur front placket strip down the chest
+      const placketCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.280, 0.158),
+        new THREE.Vector3(0, 0.210, 0.185),
+        new THREE.Vector3(0, 0.125, 0.203),
+        new THREE.Vector3(0, 0.032, 0.195),
+      ]);
+      const placketTube = new THREE.TubeGeometry(placketCurve, 18, 0.023, 10, false);
+      collarAndPlacketGeos.push(xform(placketTube, [0, 0, 0], undefined, [1.22, 1.0, 0.62]));
+      // Subtle soft fur puffs along the strip for tactile plush edge
+      for (let t = 0; t <= 1.0; t += 0.11) {
+        const pt = placketCurve.getPoint(t);
+        collarAndPlacketGeos.push(
+          xform(new THREE.SphereGeometry(0.021, 10, 8), [pt.x, pt.y, pt.z], undefined, [1.25, 0.90, 0.64])
+        );
+      }
+      mergeAndAdd(collarAndPlacketGeos, furMat, 'SantaCoat_FurCollarPlacket', spine2Bone);
+
+      // Small gold coat button accents on the upper placket
+      const chestGoldGeos: THREE.BufferGeometry[] = [
+        xform(new THREE.SphereGeometry(0.0085, 10, 8), [0, 0.205, 0.202], undefined, [1.0, 1.0, 0.65]),
+        xform(new THREE.SphereGeometry(0.0085, 10, 8), [0, 0.125, 0.217], undefined, [1.0, 1.0, 0.65]),
+      ];
+      mergeAndAdd(chestGoldGeos, goldMat, 'SantaCoat_Buttons', spine2Bone);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. FOREARMS & HANDS: White Fur Wrist Cuffs + Cozy White Mittens
+    // -------------------------------------------------------------------------
+    for (const side of ['Left', 'Right'] as Side[]) {
+      const foreArm = this.bones[`${side}ForeArm`];
+      if (foreArm) {
+        const cuffGeos = makePlushFurRing(0.044, 0.044, 0.020, 18, 1.08, 0.249, 0.001, 0);
+        mergeAndAdd(cuffGeos, furMat, `SantaWristCuff_${side}`, foreArm);
+      }
+
+      const handBone = this.bones[`${side}Hand`];
+      if (handBone) {
+        const s = side === 'Left' ? 1 : -1;
+        const mittenGeos: THREE.BufferGeometry[] = [
+          // Main rounded mitten pouch covering palm & full fingertips cleanly
+          xform(
+            new THREE.SphereGeometry(1, 16, 12),
+            [s * 0.022, 0.110, 0.004],
+            [0, 0, -s * 0.21],
+            [0.052, 0.106, 0.038]
+          ),
+          // Cozy thumb pouch
+          xform(
+            new THREE.SphereGeometry(1, 12, 8),
+            [-s * 0.022, 0.072, 0.048],
+            [0.46, 0, s * 0.18],
+            [0.022, 0.046, 0.025]
+          ),
+        ];
+        mergeAndAdd(mittenGeos, mittenMat, `SantaMitten_${side}`, handBone);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. HEAD: Full Beard, Handlebar Mustache, Brows, Nape Hair & Animated Hat
+    // -------------------------------------------------------------------------
+    const headBone = this.bones.Head;
+    if (headBone) {
+      // 7a. Sculpted Snow-White Santa Beard + Lush Nape / Side Hair Locks
+      const beardGeos: THREE.BufferGeometry[] = [
+        // Central chin & lower-lip cup (leaves rosy nose tip & smile upper lip breathing room)
+        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.046, 0.111], undefined, [0.054, 0.040, 0.036]),
+        // Left & right jaw-hugging cheek tufts + sideburns sweeping up to hatband
+        xform(new THREE.SphereGeometry(1, 12, 10), [-0.048, -0.030, 0.101], undefined, [0.038, 0.036, 0.032]),
+        xform(new THREE.SphereGeometry(1, 12, 10), [0.048, -0.030, 0.101], undefined, [0.038, 0.036, 0.032]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [-0.074, -0.002, 0.074], undefined, [0.025, 0.032, 0.028]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [0.074, -0.002, 0.074], undefined, [0.025, 0.032, 0.028]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [-0.080, 0.030, 0.046], undefined, [0.020, 0.028, 0.026]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [0.080, 0.030, 0.046], undefined, [0.020, 0.028, 0.026]),
+        // Back-of-head & nape snow-white Santa locks peeking below the hat brim (great from 3rd-person cam!)
+        xform(new THREE.SphereGeometry(1, 12, 10), [0, 0.032, -0.074], undefined, [0.076, 0.036, 0.030]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [-0.050, 0.022, -0.068], undefined, [0.034, 0.034, 0.028]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [0.050, 0.022, -0.068], undefined, [0.034, 0.034, 0.028]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [-0.072, 0.028, -0.025], undefined, [0.024, 0.030, 0.032]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [0.072, 0.028, -0.025], undefined, [0.024, 0.030, 0.032]),
+        xform(new THREE.SphereGeometry(1, 10, 8), [0, -0.006, -0.074], undefined, [0.062, 0.028, 0.024]),
+        // Mid lush beard volume
+        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.078, 0.120], undefined, [0.060, 0.044, 0.042]),
+        xform(new THREE.SphereGeometry(1, 12, 10), [-0.045, -0.070, 0.104], undefined, [0.042, 0.040, 0.036]),
+        xform(new THREE.SphereGeometry(1, 12, 10), [0.045, -0.070, 0.104], undefined, [0.042, 0.040, 0.036]),
+        // Lower cascading curls over collar
+        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.112, 0.124], undefined, [0.050, 0.040, 0.036]),
+        xform(new THREE.SphereGeometry(1, 12, 8), [-0.032, -0.104, 0.112], undefined, [0.034, 0.032, 0.030]),
+        xform(new THREE.SphereGeometry(1, 12, 8), [0.032, -0.104, 0.112], undefined, [0.034, 0.032, 0.030]),
+        xform(new THREE.SphereGeometry(1, 12, 10), [0, -0.138, 0.120], undefined, [0.034, 0.030, 0.028]),
+      ];
+      mergeAndAdd(beardGeos, furMat, 'Santa_Beard', headBone);
+
+      // 7b. Classic Curled Handlebar Mustache (sits neatly below rosy nose tip)
+      const mustacheGeos: THREE.BufferGeometry[] = [];
+      for (const s of [-1, 1]) {
+        mustacheGeos.push(
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.013, -0.017, 0.129], undefined, [0.018, 0.012, 0.014]),
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.031, -0.019, 0.124], undefined, [0.018, 0.013, 0.014]),
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.048, -0.015, 0.116], undefined, [0.014, 0.011, 0.013]),
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.060, -0.006, 0.110], undefined, [0.009, 0.009, 0.009])
+        );
+      }
+      mergeAndAdd(mustacheGeos, furMat, 'Santa_Mustache', headBone);
+
+      // 7c. Bushy Snow-White Eyebrows (replacing hidden dark eyebrows)
+      const browGeos: THREE.BufferGeometry[] = [];
+      for (const s of [-1, 1]) {
+        browGeos.push(
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.019, 0.051, 0.111], undefined, [0.014, 0.009, 0.010]),
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.033, 0.055, 0.110], undefined, [0.015, 0.009, 0.010]),
+          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.047, 0.051, 0.104], undefined, [0.012, 0.008, 0.009])
+        );
+      }
+      mergeAndAdd(browGeos, furMat, 'Santa_Eyebrows', headBone);
+
+      // 7d. Iconic 3D Santa Hat / Zipfelmuetze with 3-Segment Articulated Tail & Bobbing Pom-Pom
+      const hatBase = new THREE.Group();
+      hatBase.name = 'SantaHat_BaseGroup';
+      hatBase.position.set(0, 0.080, 0.003);
+      hatBase.rotation.x = -0.22;
+      hatBase.visible = this.characterId === 'santa';
+      headBone.add(hatBase);
+      this.santaAttachments.push(hatBase);
+      this.hatBaseGroup = hatBase;
+
+      // Plush snow-white fur hatband around crown/forehead
+      const brimGeos = makePlushFurRing(0.106, 0.114, 0.028, 30, 1.02, 0, 0, 0);
+      mergeAndAdd(brimGeos, furMat, 'SantaHat_FurBrim', hatBase, false);
+
+      // Crimson velvet dome
+      const crownGeos: THREE.BufferGeometry[] = [
+        xform(new THREE.CylinderGeometry(0.068, 0.099, 0.105, 24), [0, 0.048, -0.004]),
+        xform(new THREE.SphereGeometry(0.068, 18, 12), [0, 0.098, -0.004]),
+      ];
+      mergeAndAdd(crownGeos, velvetMat, 'SantaHat_Crown', hatBase, false);
+
+      // Segmented velvet conical tail (3 hinged pivots for fluid spring-pendulum bounce!)
+      const seg1 = new THREE.Group();
+      seg1.name = 'SantaHat_Seg1Pivot';
+      seg1.position.set(0, 0.096, -0.012);
+      seg1.rotation.set(-0.72, 0, 0.26);
+      hatBase.add(seg1);
+      this.hatSeg1Pivot = seg1;
+
+      mergeAndAdd(
+        [
+          xform(new THREE.SphereGeometry(0.067, 16, 10), [0, 0, 0]),
+          xform(new THREE.CylinderGeometry(0.046, 0.067, 0.110, 18), [0, 0.055, 0]),
+        ],
+        velvetMat,
+        'SantaHat_TailSeg1',
+        seg1,
+        false
+      );
+
+      const seg2 = new THREE.Group();
+      seg2.name = 'SantaHat_Seg2Pivot';
+      seg2.position.set(0, 0.106, 0);
+      seg2.rotation.set(-0.78, 0, 0.14);
+      seg1.add(seg2);
+      this.hatSeg2Pivot = seg2;
+
+      mergeAndAdd(
+        [
+          xform(new THREE.SphereGeometry(0.045, 14, 10), [0, 0, 0]),
+          xform(new THREE.CylinderGeometry(0.026, 0.046, 0.110, 16), [0, 0.055, 0]),
+        ],
+        velvetMat,
+        'SantaHat_TailSeg2',
+        seg2,
+        false
+      );
+
+      const seg3 = new THREE.Group();
+      seg3.name = 'SantaHat_Seg3Pivot';
+      seg3.position.set(0, 0.106, 0);
+      seg3.rotation.set(-0.44, 0, 0.08);
+      seg2.add(seg3);
+      this.hatSeg3Pivot = seg3;
+
+      mergeAndAdd(
+        [
+          xform(new THREE.SphereGeometry(0.025, 12, 8), [0, 0, 0]),
+          xform(new THREE.CylinderGeometry(0.009, 0.026, 0.095, 14), [0, 0.047, 0]),
+        ],
+        velvetMat,
+        'SantaHat_TailSeg3',
+        seg3,
+        false
+      );
+
+      // Fluffy multi-tuft snow-white Pom-Pom at tail tip
+      const pomGeos: THREE.BufferGeometry[] = [
+        xform(new THREE.SphereGeometry(0.035, 14, 10), [0, 0.096, 0]),
+      ];
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      const puffCount = 14;
+      for (let i = 0; i < puffCount; i++) {
+        const y = 1 - (i / (puffCount - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        const dist = 0.025;
+        pomGeos.push(
+          xform(new THREE.SphereGeometry(0.018, 10, 8), [
+            Math.cos(theta) * r * dist,
+            0.096 + y * dist,
+            Math.sin(theta) * r * dist,
+          ])
+        );
+      }
+      mergeAndAdd(pomGeos, furMat, 'SantaHat_PomPom', seg3, false);
+    }
+  }
+
+  private updateSantaHatPhysics(dt: number, ctrl: SurfskateController): void {
+    if (!this.hatBaseGroup || !this.hatSeg1Pivot || !this.hatSeg2Pivot || !this.hatSeg3Pivot) return;
+    if (dt <= 0) return;
+
+    const simDt = Math.min(dt, 0.04);
+    this.hatAnimElapsed += simDt;
+
+    this.hatBaseGroup.updateWorldMatrix(true, false);
+    this.hatBaseGroup.getWorldPosition(this.tmpHatWorldPos);
+    this.hatBaseGroup.getWorldQuaternion(this.tmpHatWorldQuat);
+
+    if (
+      !Number.isFinite(this.tmpHatWorldPos.x) ||
+      !Number.isFinite(this.tmpHatWorldPos.y) ||
+      !Number.isFinite(this.tmpHatWorldPos.z)
+    ) {
+      return;
+    }
+
+    if (!this.hatPhysicsInitialized) {
+      this.hatPrevWorldPos.copy(this.tmpHatWorldPos);
+      this.hatPrevWorldVel.set(0, 0, 0);
+      this.hatSpringPitch = 0;
+      this.hatSpringPitchVel = 0;
+      this.hatSpringRoll = 0;
+      this.hatSpringRollVel = 0;
+      this.hatTipLagPitch = 0;
+      this.hatTipLagRoll = 0;
+      this.hatPhysicsInitialized = true;
+      return;
+    }
+
+    // Reset spring seamlessly on respawn/teleport (> 1.5m jump in one frame)
+    const dispSq = this.tmpHatWorldPos.distanceToSquared(this.hatPrevWorldPos);
+    if (dispSq > 2.25) {
+      this.hatPrevWorldPos.copy(this.tmpHatWorldPos);
+      this.hatPrevWorldVel.set(0, 0, 0);
+      this.hatSpringPitch *= 0.2;
+      this.hatSpringRoll *= 0.2;
+      this.hatSpringPitchVel = 0;
+      this.hatSpringRollVel = 0;
+      return;
+    }
+
+    // World velocity & acceleration of Santa's head
+    this.tmpHatWorldVel
+      .copy(this.tmpHatWorldPos)
+      .sub(this.hatPrevWorldPos)
+      .divideScalar(simDt);
+    this.hatPrevWorldPos.copy(this.tmpHatWorldPos);
+
+    this.tmpHatAccel
+      .copy(this.tmpHatWorldVel)
+      .sub(this.hatPrevWorldVel)
+      .divideScalar(simDt);
+    this.hatPrevWorldVel.copy(this.tmpHatWorldVel);
+    if (this.tmpHatAccel.lengthSq() > 1225) {
+      this.tmpHatAccel.setLength(35);
+    }
+
+    // Apparent world force on hat tail: inertia + aerodynamic drag + gravity droop
+    this.tmpHatForceWorld
+      .set(0, -0.36, 0)
+      .addScaledVector(this.tmpHatAccel, -0.048)
+      .addScaledVector(this.tmpHatWorldVel, -0.036);
+
+    // Transform force into hatBaseGroup-local space (zero allocations)
+    this.tmpHatInvQuat.copy(this.tmpHatWorldQuat).invert();
+    this.tmpHatForceLocal.copy(this.tmpHatForceWorld).applyQuaternion(this.tmpHatInvQuat);
+
+    // Subtle wind flutter when moving or carving
+    const speedFactor = THREE.MathUtils.clamp((ctrl.speed || 0) / 8.0, 0, 1.3);
+    const flutter = Math.sin(this.hatAnimElapsed * (4.4 + speedFactor * 6.5)) * (0.04 + 0.14 * speedFactor);
+    const sway = Math.cos(this.hatAnimElapsed * (3.7 + speedFactor * 5.2)) * (0.03 + 0.12 * speedFactor);
+
+    const targetPitch = THREE.MathUtils.clamp(
+      this.tmpHatForceLocal.z * 0.44 + this.tmpHatForceLocal.y * 0.24 + flutter,
+      -0.68,
+      0.62
+    );
+    const targetRoll = THREE.MathUtils.clamp(
+      -this.tmpHatForceLocal.x * 0.50 + sway,
+      -0.65,
+      0.65
+    );
+
+    // Under-damped spring-damper integration for lively bouncy pom-pom physics
+    const stiffness = 62.0;
+    const damping = 6.8;
+    const pitchAcc = (targetPitch - this.hatSpringPitch) * stiffness - this.hatSpringPitchVel * damping;
+    const rollAcc = (targetRoll - this.hatSpringRoll) * stiffness - this.hatSpringRollVel * damping;
+
+    this.hatSpringPitchVel += pitchAcc * simDt;
+    this.hatSpringRollVel += rollAcc * simDt;
+    this.hatSpringPitch = THREE.MathUtils.clamp(this.hatSpringPitch + this.hatSpringPitchVel * simDt, -0.75, 0.72);
+    this.hatSpringRoll = THREE.MathUtils.clamp(this.hatSpringRoll + this.hatSpringRollVel * simDt, -0.72, 0.72);
+
+    // Secondary trailing tip lag so segment 3 & pom-pom whip cleanly behind segments 1-2
+    const lagAlpha = Math.min(1, simDt * 13.0);
+    this.hatTipLagPitch += (this.hatSpringPitch - this.hatTipLagPitch) * lagAlpha;
+    this.hatTipLagRoll += (this.hatSpringRoll - this.hatTipLagRoll) * lagAlpha;
+
+    this.hatSeg1Pivot.rotation.set(
+      -0.72 + this.hatSpringPitch * 0.34,
+      0,
+      0.26 + this.hatSpringRoll * 0.34
+    );
+    this.hatSeg2Pivot.rotation.set(
+      -0.78 + this.hatSpringPitch * 0.48,
+      0,
+      0.14 + this.hatSpringRoll * 0.48
+    );
+    this.hatSeg3Pivot.rotation.set(
+      -0.44 + this.hatTipLagPitch * 0.64,
+      0,
+      0.08 + this.hatTipLagRoll * 0.64
+    );
   }
 }

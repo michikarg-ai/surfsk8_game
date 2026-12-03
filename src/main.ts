@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { ParkSurface } from './physics/ParkSurface';
 import { InputState, SurfskateController } from './physics/SurfskateController';
-import { SkaterVisuals } from './entities/SkaterVisuals';
+import {
+  getSavedCharacterId,
+  saveCharacterId,
+  SkaterCharacterId,
+  SkaterVisuals,
+} from './entities/SkaterVisuals';
 import { ImGefildeScene, AtmosphereMode } from './world/ImGefildeScene';
 import { CameraStyle, SurfCamera } from './camera/SurfCamera';
 import { DriveControlMode, SurfHUD } from './ui/SurfHUD';
@@ -160,6 +165,7 @@ class SurfskateMunichGame {
       onToggleControlMode: () => this.toggleControlMode(),
       onToggleTouchControls: () => this.toggleTouchControls(),
       onToggleFullscreen: () => this.toggleFullscreen(),
+      onSelectCharacter: (id) => this.setCharacter(id),
     });
     this.hud.setControlMode(this.controlMode);
     this.hud.onSessionComplete = () => {
@@ -215,6 +221,7 @@ class SurfskateMunichGame {
         const selectedBoard = this.landingPage.getSelectedUnlockedBoard();
         this.controller.setBoardSpec(selectedBoard);
         this.skaterVisuals.setBoardSpec(selectedBoard);
+        this.skaterVisuals.setCharacter(this.landingPage.getSelectedCharacter());
         this.resetSession();
         if (this.pendingLockedBoardToast) {
           this.hud.showMissionToast(this.pendingLockedBoardToast);
@@ -301,6 +308,10 @@ class SurfskateMunichGame {
     this.landingPage.onSelectGameMode = (mode) => {
       this.gameMode = mode;
     };
+    this.landingPage.onSelectCharacter = (id) => {
+      this.setCharacter(id);
+    };
+    this.setCharacter(getSavedCharacterId());
     this.gameMode = this.landingPage.getSelectedGameMode();
     const initialSpecialParkId = this.normalizeSpecialParkId(this.landingPage.getSelectedPark().id);
     const initialAtmosphere: AtmosphereMode =
@@ -967,6 +978,13 @@ class SurfskateMunichGame {
 
   public toggleControlMode(): void {
     this.setControlMode(this.controlMode === 'arrows' ? 'wasd' : 'arrows');
+  }
+
+  public setCharacter(id: SkaterCharacterId): void {
+    saveCharacterId(id);
+    this.skaterVisuals.setCharacter(id);
+    this.landingPage?.setCharacter(id, false);
+    this.hud?.syncCharacterToggle(id);
   }
 
   public setControlMode(mode: DriveControlMode): void {

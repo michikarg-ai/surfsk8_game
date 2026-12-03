@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { SkaterVisuals } from '../entities/SkaterVisuals';
+import {
+  getSavedCharacterId,
+  saveCharacterId,
+  SkaterCharacterId,
+  SkaterVisuals,
+} from '../entities/SkaterVisuals';
+import { bindCharacterToggleGroup, syncCharacterToggleGroup } from './SurfHUD';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { ParkSurface } from '../physics/ParkSurface';
 import { SkaterStats, SurfskateController } from '../physics/SurfskateController';
@@ -174,12 +180,15 @@ export class LandingPage {
   public onToggleFullscreen?: () => void;
   public onToggleSound?: () => void;
   public onSelectGameMode?: (mode: GameModeId) => void;
+  public onSelectCharacter?: (id: SkaterCharacterId) => void;
   public onOpenTutorial?: () => void;
   public onLockedBoardFallback?: (lockedBoard: SurfBoardSpec, activeBoard: SurfBoardSpec) => void;
   private fullscreenBtnEl: HTMLElement | null = null;
   private soundBtnEl: HTMLElement | null = null;
   private modeDescEl: HTMLElement | null = null;
   private missionsCountEl: HTMLElement | null = null;
+  private selectedCharacterId: SkaterCharacterId = getSavedCharacterId();
+  private characterToggleEl: HTMLElement | null = null;
   private selectedGameMode: GameModeId = (() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('surfsk8.gameMode') : null;
     if (saved === 'jam' || saved === 'flow_cup' || saved === 'zen') return saved;
@@ -331,6 +340,7 @@ export class LandingPage {
 
     this.dummyController = new SurfskateController(parkSurface);
     this.skaterVisuals = new SkaterVisuals(this.scene);
+    this.skaterVisuals.setCharacter(this.selectedCharacterId);
     this.skaterVisuals.particleMesh.visible = false;
     this.skaterVisuals.trailMesh.visible = false;
 
@@ -742,6 +752,20 @@ export class LandingPage {
     return this.selectedGameMode;
   }
 
+  public getSelectedCharacter(): SkaterCharacterId {
+    return this.selectedCharacterId;
+  }
+
+  public setCharacter(id: SkaterCharacterId, notify = true): void {
+    this.selectedCharacterId = id;
+    saveCharacterId(id);
+    this.skaterVisuals.setCharacter(id);
+    syncCharacterToggleGroup(this.characterToggleEl, id);
+    if (notify) {
+      this.onSelectCharacter?.(id);
+    }
+  }
+
   public setGameMode(mode: GameModeId): void {
     this.selectedGameMode = mode;
     try {
@@ -945,6 +969,12 @@ export class LandingPage {
       btn.addEventListener('touchend', selectHandler, { passive: false });
     });
     this.syncModePills();
+
+    this.characterToggleEl = document.getElementById('landing-character-toggle');
+    bindCharacterToggleGroup(this.characterToggleEl, (charId) => {
+      this.setCharacter(charId, true);
+    });
+    syncCharacterToggleGroup(this.characterToggleEl, this.selectedCharacterId);
 
     this.settingsBtnEl = document.getElementById('btn-landing-settings');
     this.settingsPopoverEl = document.getElementById('landing-settings-popover');
@@ -1664,6 +1694,7 @@ export class LandingPage {
       this.updateProgressionDisplay(this.lastRank, this.lastMissions);
     }
     this.syncRiderNameInput();
+    syncCharacterToggleGroup(this.characterToggleEl, this.selectedCharacterId);
     this.updateActiveSectionVisuals();
     this.handleResize();
   }
