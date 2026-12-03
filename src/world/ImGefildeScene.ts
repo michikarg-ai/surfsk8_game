@@ -144,7 +144,6 @@ export class ImGefildeScene {
   private pacificaNightFactorUniform = { value: 0.0 };
   private pacificaOceanMat: THREE.ShaderMaterial | null = null;
 
-  private pmremGenerator: THREE.PMREMGenerator;
   private nightEnvMap: THREE.Texture | null = null;
   private goldenEnvMap: THREE.Texture | null = null;
   private pacificaSkyTex: THREE.Texture | null = null;
@@ -155,8 +154,11 @@ export class ImGefildeScene {
     this.activeParkGroup.name = 'activeParkGroup';
     this.parkRoot.add(this.activeParkGroup);
     this.scene.add(this.parkRoot);
-    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.pmremGenerator.compileEquirectangularShader();
+
+    const onIOS = this.isIOS();
+    if (onIOS) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    }
 
     // 1. Nighttime Stadium Floodlight + Moon/Sky Bounce + Fill Lighting
     this.hemiLight = new THREE.HemisphereLight(0x213e69, 0x121720, 0.72);
@@ -165,7 +167,8 @@ export class ImGefildeScene {
     this.sunLight = new THREE.DirectionalLight(0xeef6ff, 1.75);
     this.sunLight.position.set(14, 22, -10);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    const initialShadowSize = onIOS ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.set(initialShadowSize, initialShadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 85;
     const d = 26;
@@ -382,8 +385,10 @@ export class ImGefildeScene {
       this.floodLights.push(spot);
     });
 
-    this.nightEnvMap = this.buildNightIBL();
-    this.goldenEnvMap = this.buildGoldenIBL();
+    this.withPMREM((pmrem) => {
+      this.nightEnvMap = this.buildNightIBL(pmrem);
+      this.goldenEnvMap = this.buildGoldenIBL(pmrem);
+    });
 
     this.sunLensFlare = new SunLensFlare(this.scene);
     this.sunLensFlare.setSunWorldPosition(
@@ -393,7 +398,36 @@ export class ImGefildeScene {
     this.setAtmosphereMode('night');
   }
 
-  private buildNightIBL(): THREE.Texture {
+  private isIOS(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return (
+      /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+    );
+  }
+
+  private isIOSOrMobile(): boolean {
+    if (this.isIOS()) return true;
+    if (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')) {
+      return true;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+      return true;
+    }
+    return this.renderer.capabilities.maxTextureSize < 8192;
+  }
+
+  private withPMREM<T>(fn: (pmrem: THREE.PMREMGenerator) => T): T {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    try {
+      return fn(pmrem);
+    } finally {
+      pmrem.dispose();
+    }
+  }
+
+  private buildNightIBL(pmrem: THREE.PMREMGenerator): THREE.Texture {
     const envScene = new THREE.Scene();
     const geo = new THREE.SphereGeometry(20, 32, 16);
     const mat = new THREE.ShaderMaterial({
@@ -416,13 +450,13 @@ export class ImGefildeScene {
       `,
     });
     envScene.add(new THREE.Mesh(geo, mat));
-    const rt = this.pmremGenerator.fromScene(envScene, 0.03);
+    const rt = pmrem.fromScene(envScene, 0.03);
     geo.dispose();
     mat.dispose();
     return rt.texture;
   }
 
-  private buildGoldenIBL(): THREE.Texture {
+  private buildGoldenIBL(pmrem: THREE.PMREMGenerator): THREE.Texture {
     const envScene = new THREE.Scene();
     const geo = new THREE.SphereGeometry(20, 32, 16);
     const mat = new THREE.ShaderMaterial({
@@ -446,10 +480,41 @@ export class ImGefildeScene {
       `,
     });
     envScene.add(new THREE.Mesh(geo, mat));
-    const rt = this.pmremGenerator.fromScene(envScene, 0.03);
+    const rt = pmrem.fromScene(envScene, 0.03);
     geo.dispose();
     mat.dispose();
     return rt.texture;
+  }
+
+  private bakeEquirectPMREMDownscaled(
+    pmrem: THREE.PMREMGenerator,
+    tex: THREE.Texture
+  ): THREE.WebGLRenderTarget {
+    // Downscale 8K/2.5K equirectangular skybox onto a tiny 512x256 canvas before PMREM
+    // baking so Three.js never allocates 800MB+ of HalfFloat cubeUV staging targets.
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    let tempCanvasTex: THREE.CanvasTexture | null = null;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (ctx && tex.image) {
+        ctx.drawImage(tex.image as CanvasImageSource, 0, 0, 512, 256);
+        tempCanvasTex = new THREE.CanvasTexture(canvas);
+        tempCanvasTex.colorSpace = THREE.SRGBColorSpace;
+        tempCanvasTex.mapping = THREE.EquirectangularReflectionMapping;
+        tempCanvasTex.generateMipmaps = false;
+        tempCanvasTex.minFilter = THREE.LinearFilter;
+        tempCanvasTex.magFilter = THREE.LinearFilter;
+        tempCanvasTex.needsUpdate = true;
+        return pmrem.fromEquirectangular(tempCanvasTex);
+      }
+      return pmrem.fromEquirectangular(tex);
+    } finally {
+      tempCanvasTex?.dispose();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 
   private ensurePacificaSkyAssets(tex: THREE.Texture): void {
@@ -469,15 +534,19 @@ export class ImGefildeScene {
       this.pacificaSkyUniforms.uSkyTexelSize.value.set(1 / img.width, 1 / img.height);
     }
 
-    if (!this.pacificaGoldenEnvRT) {
-      this.pacificaGoldenEnvRT = this.pmremGenerator.fromEquirectangular(tex);
-    }
-    if (!this.pacificaNightEnvRT) {
-      this.pacificaNightEnvRT = this.buildPacificaNightIBL();
+    if (!this.pacificaGoldenEnvRT || !this.pacificaNightEnvRT) {
+      this.withPMREM((pmrem) => {
+        if (!this.pacificaGoldenEnvRT) {
+          this.pacificaGoldenEnvRT = this.bakeEquirectPMREMDownscaled(pmrem, tex);
+        }
+        if (!this.pacificaNightEnvRT) {
+          this.pacificaNightEnvRT = this.buildPacificaNightIBL(pmrem);
+        }
+      });
     }
   }
 
-  private buildPacificaNightIBL(): THREE.WebGLRenderTarget {
+  private buildPacificaNightIBL(pmrem: THREE.PMREMGenerator): THREE.WebGLRenderTarget {
     const envScene = new THREE.Scene();
     const geo = new THREE.SphereGeometry(20, 32, 16);
     const mat = new THREE.ShaderMaterial({
@@ -502,7 +571,7 @@ export class ImGefildeScene {
       `,
     });
     envScene.add(new THREE.Mesh(geo, mat));
-    const rt = this.pmremGenerator.fromScene(envScene, 0.03);
+    const rt = pmrem.fromScene(envScene, 0.03);
     geo.dispose();
     mat.dispose();
     return rt;
@@ -801,33 +870,93 @@ export class ImGefildeScene {
   }
 
   private disposeMaterialTextures(mat: THREE.Material): void {
-    const std = mat as THREE.MeshStandardMaterial;
-    std.map?.dispose();
-    std.normalMap?.dispose();
-    std.roughnessMap?.dispose();
-    std.metalnessMap?.dispose();
-    std.aoMap?.dispose();
-    std.emissiveMap?.dispose();
+    const record = mat as unknown as Record<string, unknown>;
+    const textureKeys = [
+      'map',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'aoMap',
+      'emissiveMap',
+      'alphaMap',
+      'lightMap',
+      'bumpMap',
+      'displacementMap',
+      'specularMap',
+      'clearcoatMap',
+      'clearcoatRoughnessMap',
+      'clearcoatNormalMap',
+      'sheenColorMap',
+      'sheenRoughnessMap',
+      'transmissionMap',
+      'thicknessMap',
+    ] as const;
+    for (const key of textureKeys) {
+      const tex = record[key];
+      if (tex && (tex as THREE.Texture).isTexture) {
+        (tex as THREE.Texture).dispose();
+        record[key] = null;
+      }
+    }
   }
 
   private disposeObjectTree(root: THREE.Object3D): void {
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+
     root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.geometry?.dispose();
+      if (mesh.geometry) geos.add(mesh.geometry);
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+        (mesh as THREE.SkinnedMesh).skeleton?.dispose();
+      }
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+        (mesh as THREE.InstancedMesh).dispose();
+      }
       if (Array.isArray(mesh.material)) {
         for (const m of mesh.material) {
-          this.disposeMaterialTextures(m);
-          m.dispose();
+          if (m) mats.add(m);
         }
       } else if (mesh.material) {
-        this.disposeMaterialTextures(mesh.material);
-        mesh.material.dispose();
+        mats.add(mesh.material);
       }
     });
+
+    for (const geo of geos) geo.dispose();
+    for (const m of mats) {
+      this.disposeMaterialTextures(m);
+      m.dispose();
+    }
   }
 
-  private clearActivePark(): void {
+  private disposePacificaSkyResources(): void {
+    this.pacificaSkyUniforms.uPacificaSkyTex.value = null;
+    this.pacificaSkyDome.visible = false;
+    this.skyDome.visible = true;
+
+    if (this.pacificaGoldenEnvRT && this.scene.environment === this.pacificaGoldenEnvRT.texture) {
+      this.scene.environment = this.goldenEnvMap;
+    }
+    if (this.pacificaNightEnvRT && this.scene.environment === this.pacificaNightEnvRT.texture) {
+      this.scene.environment = this.nightEnvMap;
+    }
+
+    if (this.pacificaSkyTex) {
+      this.pacificaSkyTex.dispose();
+      this.pacificaSkyTex = null;
+    }
+    if (this.pacificaGoldenEnvRT) {
+      this.pacificaGoldenEnvRT.dispose();
+      this.pacificaGoldenEnvRT = null;
+    }
+    if (this.pacificaNightEnvRT) {
+      this.pacificaNightEnvRT.dispose();
+      this.pacificaNightEnvRT = null;
+    }
+  }
+
+  private clearActivePark(nextParkId?: string): void {
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
     this.activeOuterGroundMat = null;
@@ -847,6 +976,12 @@ export class ImGefildeScene {
         this.disposeObjectTree(child);
       }
     }
+
+    if (nextParkId !== undefined && nextParkId !== 'pacifica_bowl' && this.isIOSOrMobile()) {
+      this.disposePacificaSkyResources();
+    }
+
+    this.renderer.renderLists.dispose();
   }
 
   public async load(parkId: string = 'im_gefilde'): Promise<boolean> {
@@ -855,8 +990,9 @@ export class ImGefildeScene {
     const texLoader = new THREE.TextureLoader();
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    // Immediately clear & dispose any existing park meshes before starting async loads
-    this.clearActivePark();
+    // Immediately clear & dispose outgoing park VRAM (plus Pacifica skybox on iOS/mobile when switching away)
+    // BEFORE starting async network fetches & texture decoding for the next park.
+    this.clearActivePark(parkId);
 
     const parkMaterials: THREE.MeshStandardMaterial[] = [];
     const pendingPacificaMaterials = new Map<
@@ -883,9 +1019,13 @@ export class ImGefildeScene {
       loadedParkScene = aschheimGltf.scene;
     } else if (parkId === 'pacifica_bowl') {
       // Load Pacifica Beach Bowl + dedicated 360 California Coastal & LA Skybox
+      // (2560x1280 mobile-safe skybox on iOS/mobile to stay well under WKWebView Jetsam limits)
+      const skyPath = this.isIOSOrMobile()
+        ? 'textures/pacifica_skybox_360_mobile.jpeg?v=1'
+        : 'textures/pacifica_skybox_360.jpeg?v=5';
       const skyPromise = this.pacificaSkyTex
         ? Promise.resolve(this.pacificaSkyTex)
-        : texLoader.loadAsync(resolveAssetUrl('textures/pacifica_skybox_360.jpeg?v=5'));
+        : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [pacificaGltf, loadedSkyTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/pacifica_bowl_game.glb?v=1')),
@@ -893,7 +1033,7 @@ export class ImGefildeScene {
       ]);
       if (token !== this.parkLoadToken) {
         this.disposeObjectTree(pacificaGltf.scene);
-        if (!this.pacificaSkyTex) {
+        if (loadedSkyTex !== this.pacificaSkyTex) {
           loadedSkyTex.dispose();
         }
         return false;
@@ -984,9 +1124,17 @@ export class ImGefildeScene {
       airportColorTex.anisotropy = maxAniso;
       airportColorTex.needsUpdate = true;
 
+      const replacedMats = new Set<THREE.Material>();
       airportGltf.scene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
+          if (Array.isArray(mesh.material)) {
+            for (const m of mesh.material) {
+              if (m) replacedMats.add(m);
+            }
+          } else if (mesh.material) {
+            replacedMats.add(mesh.material);
+          }
           mesh.castShadow = false;
           mesh.receiveShadow = true;
           const mat = new THREE.MeshStandardMaterial({
@@ -1001,6 +1149,10 @@ export class ImGefildeScene {
           parkMaterials.push(mat);
         }
       });
+      for (const oldMat of replacedMats) {
+        this.disposeMaterialTextures(oldMat);
+        oldMat.dispose();
+      }
       loadedParkScene = airportGltf.scene;
     } else {
       // Load the floor-flattened, wall-preserving Multi-Video 3D Gaussian Splatting model (`models/skatepark_multi.glb`)
@@ -1027,9 +1179,17 @@ export class ImGefildeScene {
       multiGltf.scene.rotation.set(0, 2.7887, 0);
       multiGltf.scene.position.set(2.548, -1.007, 0.437);
 
+      const replacedMats = new Set<THREE.Material>();
       multiGltf.scene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
+          if (Array.isArray(mesh.material)) {
+            for (const m of mesh.material) {
+              if (m) replacedMats.add(m);
+            }
+          } else if (mesh.material) {
+            replacedMats.add(mesh.material);
+          }
           mesh.castShadow = false;
           mesh.receiveShadow = true;
           const mat = new THREE.MeshStandardMaterial({
@@ -1044,6 +1204,10 @@ export class ImGefildeScene {
           parkMaterials.push(mat);
         }
       });
+      for (const oldMat of replacedMats) {
+        this.disposeMaterialTextures(oldMat);
+        oldMat.dispose();
+      }
       loadedParkScene = multiGltf.scene;
     }
 
@@ -1053,7 +1217,7 @@ export class ImGefildeScene {
     }
 
     // Ensure activeParkGroup is strictly empty before attaching the new park
-    this.clearActivePark();
+    this.clearActivePark(parkId);
     this.currentParkId = parkId;
     this.activeParkMaterials = parkMaterials;
     this.pacificaParkMaterials = Array.from(pendingPacificaMaterials.values());
@@ -1139,6 +1303,11 @@ export class ImGefildeScene {
     const isGolden = this.mode === 'golden_hour';
     const isPacifica = this.currentParkId === 'pacifica_bowl';
     const q = this.currentQuality;
+    const onIOS = this.isIOS();
+
+    if (onIOS && this.renderer.getPixelRatio() > 1.5) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    }
 
     // Expand directional shadow frustum for the 64m x 44m Pacifica bowl & palms; restore exact 26m bounds otherwise
     const shadowHalfExtent = isPacifica ? 42 : 26;
@@ -1154,8 +1323,9 @@ export class ImGefildeScene {
 
     if (q === 'high') {
       this.sunLight.castShadow = true;
-      if (this.sunLight.shadow.mapSize.x !== 2048) {
-        this.sunLight.shadow.mapSize.set(2048, 2048);
+      const targetShadowSize = onIOS ? 1024 : 2048;
+      if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
+        this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
       }
@@ -1302,17 +1472,18 @@ export class ImGefildeScene {
 
   public dispose(): void {
     this.clearActivePark();
+    this.disposePacificaSkyResources();
     this.skyDome.geometry.dispose();
-    (this.skyDome.material as THREE.Material).dispose();
+    const skyMat = this.skyDome.material as THREE.ShaderMaterial;
+    (skyMat.uniforms?.uSkyTex?.value as THREE.Texture | undefined)?.dispose();
+    (skyMat.uniforms?.uGoldenSkyTex?.value as THREE.Texture | undefined)?.dispose();
+    skyMat.dispose();
     this.pacificaSkyDome.geometry.dispose();
     (this.pacificaSkyDome.material as THREE.Material).dispose();
-    this.pacificaSkyTex?.dispose();
-    this.pacificaGoldenEnvRT?.dispose();
-    this.pacificaNightEnvRT?.dispose();
     this.nightEnvMap?.dispose();
     this.goldenEnvMap?.dispose();
-    this.pmremGenerator.dispose();
     this.sunLensFlare.dispose();
+    this.renderer.renderLists.dispose();
   }
 
   public setQuality(quality: 'high' | 'medium' | 'low'): void {

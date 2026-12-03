@@ -55,6 +55,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/pacific_park_landing_page_background.jpeg',
   'textures/pacifica_bowl_thumb.png',
   'textures/pacifica_skybox_360.jpeg',
+  'textures/pacifica_skybox_360_mobile.jpeg',
   'textures/skatepark_multi_tex0.jpg',
 ];
 

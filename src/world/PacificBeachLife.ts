@@ -7,6 +7,21 @@ const BEACH_SAND_BOUND_X = 32.0;
 const BEACH_SAND_BOUND_Z = 22.0;
 const BEACH_DECK_CORNER_R = 3.2;
 
+function isIOSOrMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS|Android/i.test(ua)) {
+    return true;
+  }
+  if (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1) {
+    return true;
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+    return true;
+  }
+  return false;
+}
+
 function smoothstep5(t: number): number {
   const c = THREE.MathUtils.clamp(t, 0, 1);
   return c * c * c * (10 - 15 * c + 6 * c * c);
@@ -508,12 +523,15 @@ function createSoccerBallGeometry(radius: number): THREE.BufferGeometry {
  * Strictly active only when `parkId === 'pacifica_bowl'`; zero load/runtime cost on Munich parks.
  */
 export class PacificBeachLife {
+  private readonly isMobile = isIOSOrMobileDevice();
   private readonly rootGroup = new THREE.Group();
   private readonly trackedGeometries: THREE.BufferGeometry[] = [];
   private readonly trackedMaterials: THREE.Material[] = [];
+  private readonly rigMaterials: THREE.Material[] = [];
   private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
   private readonly clonedSkins: THREE.Skeleton[] = [];
   private baseGltfScene: THREE.Object3D | null = null;
+  private modelLoadToken = 0;
 
   private readonly allRigs: BeachPersonRig[] = [];
   private readonly strollers: StrollerAgent[] = [];
@@ -597,8 +615,13 @@ export class PacificBeachLife {
       this.enabled = enabled;
       this.rootGroup.visible = enabled;
     }
-    if (enabled && !this.baseModelLoaded && !this.baseModelLoading) {
-      void this.loadSharedMakeHumanBase();
+    if (enabled) {
+      if (!this.baseModelLoaded && !this.baseModelLoading) {
+        void this.loadSharedMakeHumanBase();
+      }
+    } else if (this.isMobile) {
+      // Free cloned skeletons, bone textures, and base MakeHuman GLB VRAM when leaving Pacifica on iOS/mobile
+      this.releaseMakeHumanResources();
     }
   }
 
@@ -627,21 +650,40 @@ export class PacificBeachLife {
     this.updateInternal(clampedDt);
   }
 
-  public dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.rootGroup.visible = false;
-    this.scene.remove(this.rootGroup);
+  private releaseMakeHumanResources(): void {
+    this.modelLoadToken++;
+    this.baseModelLoading = false;
+    this.baseModelLoaded = false;
 
     for (const skel of this.clonedSkins) {
       skel.dispose();
     }
     this.clonedSkins.length = 0;
 
+    for (const rig of this.allRigs) {
+      rig.root.clear();
+      rig.skeleton = null;
+      rig.ponytailMount = null;
+    }
+
+    for (const mat of this.rigMaterials) {
+      mat.dispose();
+    }
+    this.rigMaterials.length = 0;
+
     if (this.baseGltfScene) {
       this.disposeObjectHierarchy(this.baseGltfScene);
       this.baseGltfScene = null;
     }
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.rootGroup.visible = false;
+    this.scene.remove(this.rootGroup);
+
+    this.releaseMakeHumanResources();
 
     for (const geo of this.trackedGeometries) {
       geo.dispose();
@@ -675,6 +717,9 @@ export class PacificBeachLife {
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) {
         if (mesh.geometry) geos.add(mesh.geometry);
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          (mesh as THREE.SkinnedMesh).skeleton?.dispose();
+        }
         const meshMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of meshMats) {
           if (!m) continue;
@@ -683,6 +728,11 @@ export class PacificBeachLife {
           if (std.map) texs.add(std.map);
           if (std.normalMap) texs.add(std.normalMap);
           if (std.roughnessMap) texs.add(std.roughnessMap);
+          if (std.metalnessMap) texs.add(std.metalnessMap);
+          if (std.aoMap) texs.add(std.aoMap);
+          if (std.emissiveMap) texs.add(std.emissiveMap);
+          if (std.alphaMap) texs.add(std.alphaMap);
+          if (std.lightMap) texs.add(std.lightMap);
         }
       }
     });
@@ -847,12 +897,13 @@ export class PacificBeachLife {
   }
 
   private async loadSharedMakeHumanBase(): Promise<void> {
+    const token = ++this.modelLoadToken;
     this.baseModelLoading = true;
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(resolveAssetUrl('models/skater.glb'));
 
-      if (this.disposed) {
+      if (this.disposed || token !== this.modelLoadToken) {
         this.disposeObjectHierarchy(gltf.scene);
         return;
       }
@@ -886,7 +937,9 @@ export class PacificBeachLife {
     } catch (err) {
       console.warn('[PacificBeachLife] Failed to load MakeHuman GLB:', err);
     } finally {
-      this.baseModelLoading = false;
+      if (token === this.modelLoadToken) {
+        this.baseModelLoading = false;
+      }
     }
   }
 
@@ -1053,7 +1106,7 @@ export class PacificBeachLife {
       : [mesh.material as THREE.Material];
     const clonedMats = srcMats.map((m) => {
       const c = m.clone();
-      this.trackedMaterials.push(c);
+      this.rigMaterials.push(c);
       return c;
     });
     mesh.material = isArray ? clonedMats : clonedMats[0];
@@ -1421,6 +1474,8 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       stridePhase: 0.4,
     });
 
+    if (this.isMobile) return;
+
     // 2. Solo Beachcomber along lower surf-edge sand lane (z ≈ 25.95..26.6m, x ∈ [-30.0, 63.0])
     const walkerCurve = new THREE.CatmullRomCurve3(
       [
@@ -1619,6 +1674,8 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       stridePhase: 0.3,
     });
 
+    if (this.isMobile) return;
+
     // Surfer 2: Far West Beach Flank (x ∈ [-54.5, -52.5], z ∈ [12.5, 27.5], well clear west of Lifeguard Tower & SW palms)
     const westCurve = new THREE.CatmullRomCurve3(
       [
@@ -1779,11 +1836,16 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       },
     ];
 
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2 + 0.18;
+    const activeAppearances = this.isMobile
+      ? [playerAppearances[0], playerAppearances[1], playerAppearances[3]]
+      : playerAppearances;
+    const playerCount = activeAppearances.length;
+
+    for (let i = 0; i < playerCount; i++) {
+      const ang = (i / playerCount) * Math.PI * 2 + 0.18;
       const ax = SOCCER_CENTER_X + Math.cos(ang) * SOCCER_RING_RADIUS;
       const az = SOCCER_CENTER_Z + Math.sin(ang) * SOCCER_RING_RADIUS;
-      const rig = this.createPersonSlot(playerAppearances[i], 12 + i * 1.7);
+      const rig = this.createPersonSlot(activeAppearances[i], 12 + i * 1.7);
       this.soccerPlayers.push({
         rig,
         anchorX: ax,
@@ -1814,7 +1876,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.rootGroup.add(this.soccerBallShadowMesh);
 
     this.passFromIdx = 0;
-    this.passToIdx = 2;
+    this.passToIdx = playerCount > 2 ? 2 : 1;
     this.beginNextSoccerPass();
   }
 
@@ -1942,16 +2004,17 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
   }
 
   private updateSoccer(dt: number): void {
+    const playerCount = this.soccerPlayers.length;
     this.passTimer += dt;
-    if (this.passTimer >= this.passDuration) {
-      const kickerIdx = this.passToIdx;
+    if (playerCount >= 2 && this.passTimer >= this.passDuration) {
+      const kickerIdx = this.passToIdx % playerCount;
       this.soccerPlayers[kickerIdx].kickTimer = 0.46;
 
-      // Pick next target player (not self)
+      // Pick next target player (never self; works seamlessly for 3-player triangle or 4-player 2v2)
       this.passSeed = (this.passSeed * 1664525 + 1013904223) >>> 0;
-      const step = 1 + (this.passSeed % 3); // 1, 2, or 3 -> adjacent or diagonal
+      const step = 1 + (this.passSeed % (playerCount - 1));
       this.passFromIdx = kickerIdx;
-      this.passToIdx = (kickerIdx + step) % 4;
+      this.passToIdx = (kickerIdx + step) % playerCount;
       this.beginNextSoccerPass();
     }
 
