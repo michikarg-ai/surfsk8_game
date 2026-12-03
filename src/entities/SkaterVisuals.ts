@@ -128,6 +128,7 @@ export class SkaterVisuals {
     slotIndex: number;
     classicMat: THREE.Material;
     isMaleSuit: boolean;
+    classicDepthMat?: THREE.Material;
   }> = [];
   private classicBodyTargets: Array<{
     mesh: THREE.Mesh;
@@ -145,17 +146,24 @@ export class SkaterVisuals {
   private santaMaterials: THREE.Material[] = [];
   private santaTextures: THREE.Texture[] = [];
   private santaSuitMat: THREE.MeshStandardMaterial | null = null;
+  private santaSuitDepthMat: THREE.MeshDepthMaterial | null = null;
   private santaFallbackSuitMat: THREE.MeshStandardMaterial | null = null;
   private santaBodyMat: THREE.MeshStandardMaterial | null = null;
   private santaBootUpperMat: THREE.MeshStandardMaterial | null = null;
   private santaBootFoxingMat: THREE.MeshStandardMaterial | null = null;
   private santaBootSoleMat: THREE.MeshStandardMaterial | null = null;
 
-  // Articulated Santa hat tail & live spring-pendulum physics
+  // Articulated Santa hat tail, lower-beard pivot & live spring-pendulum physics
   private hatBaseGroup: THREE.Group | null = null;
   private hatSeg1Pivot: THREE.Group | null = null;
   private hatSeg2Pivot: THREE.Group | null = null;
   private hatSeg3Pivot: THREE.Group | null = null;
+  private beardPivot: THREE.Group | null = null;
+  private beardSwayUniform: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3(0, 0, 0) };
+  private beardSpringPitch = 0;
+  private beardSpringPitchVel = 0;
+  private beardSpringRoll = 0;
+  private beardSpringRollVel = 0;
   private hatPhysicsInitialized = false;
   private hatPrevWorldPos = new THREE.Vector3();
   private hatPrevWorldVel = new THREE.Vector3();
@@ -500,6 +508,7 @@ export class SkaterVisuals {
               slotIndex,
               classicMat: mat,
               isMaleSuit: mat.name === 'Human.male_casualsuit02',
+              classicDepthMat: mesh.customDepthMaterial,
             });
           } else if (mat.name === 'Human.body') {
             this.classicBodyTargets.push({ mesh, slotIndex, classicMat: mat });
@@ -2623,6 +2632,7 @@ export class SkaterVisuals {
     }
     this.santaTextures = [];
     this.santaSuitMat = null;
+    this.santaSuitDepthMat = null;
     this.santaFallbackSuitMat = null;
     this.santaBodyMat = null;
     this.santaBootUpperMat = null;
@@ -2632,6 +2642,12 @@ export class SkaterVisuals {
     this.hatSeg1Pivot = null;
     this.hatSeg2Pivot = null;
     this.hatSeg3Pivot = null;
+    this.beardPivot = null;
+    this.beardSwayUniform.value.set(0, 0, 0);
+    this.beardSpringPitch = 0;
+    this.beardSpringPitchVel = 0;
+    this.beardSpringRoll = 0;
+    this.beardSpringRollVel = 0;
     this.hatPhysicsInitialized = false;
   }
 
@@ -2657,6 +2673,10 @@ export class SkaterVisuals {
         target.slotIndex,
         isSanta && swapMat ? swapMat : target.classicMat
       );
+      if (target.isMaleSuit) {
+        target.mesh.customDepthMaterial =
+          isSanta && this.santaSuitDepthMat ? this.santaSuitDepthMat : target.classicDepthMat;
+      }
     }
 
     for (const target of this.classicBodyTargets) {
@@ -2684,6 +2704,167 @@ export class SkaterVisuals {
     }
   }
 
+  /**
+   * Bind-pose pre-skinning vertex inflation shader for `Human.male_casualsuit02`,
+   * transforming the athletic skater silhouette into a plump, jolly Santa physique
+   * (round belly, broader waist/hips, barrel chest, padded shoulders & sleeves, sturdy trousers)
+   * while tapering strictly to 0.0 at neck collar, wrists, and ankles.
+   */
+  private attachSantaPlumpShader(
+    material: THREE.Material,
+    cacheKey: string,
+    isDepthOnly = false
+  ): void {
+    material.customProgramCacheKey = () => cacheKey;
+    material.onBeforeCompile = (shader) => {
+      const glslHelpers = `
+        vec3 santaTorsoField(vec3 p) {
+          float y = p.y;
+          float az = abs(p.z);
+
+          float neckTaper = 1.0 - smoothstep(1.56, 1.675, y);
+          float torsoZ = 1.0 - smoothstep(0.185, 0.285, az);
+
+          float frontBias = smoothstep(0.05, -0.14, p.x);
+          float backBias = smoothstep(-0.04, 0.08, p.x);
+          float sideBias = smoothstep(0.02, 0.14, az);
+          float signZ = p.z >= 0.0 ? 1.0 : -1.0;
+
+          float dyB = (y - 1.265) / 0.165;
+          float bellyVert = exp(-dyB * dyB * 1.25) * smoothstep(1.03, 1.12, y) * neckTaper;
+          float centerDome = exp(-(p.z * p.z) / (0.165 * 0.165));
+
+          float dyC = (y - 1.49) / 0.145;
+          float chestVert = exp(-dyC * dyC * 1.35) * smoothstep(1.30, 1.42, y) * neckTaper;
+
+          float dyW = (y - 1.25) / 0.22;
+          float waistLatVert = exp(-dyW * dyW * 1.10) * smoothstep(1.02, 1.11, y) * neckTaper;
+
+          float dyS = (y - 1.13) / 0.085;
+          float skirtFlare = exp(-dyS * dyS) * smoothstep(1.01, 1.07, y);
+
+          float dySh = (y - 1.50) / 0.13;
+          float shoulderY = exp(-dySh * dySh) * neckTaper;
+          float shoulderCapMask = shoulderY * smoothstep(0.05, 0.20, az) * (1.0 - smoothstep(0.26, 0.46, az));
+
+          float dx = 0.0;
+          float dy = 0.0;
+          float dz = 0.0;
+
+          dx -= 0.106 * bellyVert * frontBias * (0.44 + 0.56 * centerDome) * torsoZ;
+          dx -= 0.050 * chestVert * frontBias * (0.55 + 0.45 * centerDome) * torsoZ;
+          dx += 0.028 * bellyVert * backBias * torsoZ;
+          dx += 0.034 * chestVert * backBias * torsoZ;
+          dx -= 0.020 * skirtFlare * frontBias * torsoZ;
+          dx += 0.018 * skirtFlare * backBias * torsoZ;
+
+          dz += signZ * 0.064 * waistLatVert * sideBias * torsoZ;
+          dz += signZ * 0.020 * skirtFlare * sideBias * torsoZ;
+          dz += signZ * 0.026 * shoulderCapMask;
+          dy += 0.004 * shoulderCapMask * smoothstep(0.11, 0.24, az);
+
+          return vec3(dx, dy, dz);
+        }
+
+        vec3 santaDeformPos(vec3 p, vec3 n) {
+          float y = p.y;
+          float az = abs(p.z);
+
+          float neckTaper = 1.0 - smoothstep(1.56, 1.675, y);
+          float ankleTaper = smoothstep(0.32, 0.44, y);
+          float wristTaper = 1.0 - smoothstep(0.41, 0.485, az);
+
+          float torsoY = smoothstep(1.02, 1.13, y) * neckTaper;
+          float torsoZ = 1.0 - smoothstep(0.185, 0.285, az);
+          float torsoMask = torsoY * torsoZ;
+
+          float sleeveMask = smoothstep(0.16, 0.28, az) * smoothstep(1.16, 1.26, y) * wristTaper;
+          float sleeveUpper = 1.0 - smoothstep(0.32, 0.44, az);
+          float sleevePad = (0.022 * sleeveUpper + 0.016 * (1.0 - sleeveUpper)) * sleeveMask;
+
+          float legMask = ankleTaper * (1.0 - smoothstep(1.06, 1.18, y));
+          float thighBoost = smoothstep(0.60, 0.95, y);
+          float crotchGuard = min(1.0, 0.35 + 0.65 * smoothstep(0.015, 0.075, az));
+          float legPad = (0.017 + 0.011 * thighBoost) * legMask * crotchGuard;
+
+          float coatPad = 0.016 * torsoMask;
+
+          vec3 field = santaTorsoField(p);
+          return p + field + vec3(
+            n.x * (coatPad + sleevePad + legPad),
+            n.y * (coatPad * 0.35 + sleevePad * 0.75 + legPad * 0.45),
+            n.z * (coatPad + sleevePad + legPad)
+          );
+        }
+
+        vec3 santaDeformNormal(vec3 p, vec3 n) {
+          vec3 ref = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+          vec3 t1 = normalize(cross(n, ref));
+          vec3 t2 = cross(n, t1);
+          float eps = 0.008;
+          vec3 f0 = santaTorsoField(p);
+          vec3 dp1 = t1 * eps + (santaTorsoField(p + t1 * eps) - f0);
+          vec3 dp2 = t2 * eps + (santaTorsoField(p + t2 * eps) - f0);
+          vec3 nOut = normalize(cross(dp1, dp2));
+          return dot(nOut, n) > 0.15 ? nOut : n;
+        }
+      `;
+
+      shader.vertexShader = shader.vertexShader.replace(
+        'void main()',
+        `${glslHelpers}\nvoid main()`
+      );
+
+      if (!isDepthOnly) {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>\nobjectNormal = santaDeformNormal(position, objectNormal);`
+        );
+      }
+
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\ntransformed = santaDeformPos(transformed, normal);`
+      );
+    };
+  }
+
+  /**
+   * Subtle vertex-shader bob/sway for the lower sculpted Santa beard (y < -0.048)
+   * synchronized seamlessly with `beardPivot` so cheeks/sideburns stay locked while tips bounce.
+   */
+  private attachBeardSwayShader(
+    material: THREE.Material,
+    swayUniform: THREE.IUniform<THREE.Vector3>,
+    cacheKey: string
+  ): void {
+    material.customProgramCacheKey = () => cacheKey;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uBeardSway = swayUniform;
+      shader.vertexShader = shader.vertexShader.replace(
+        'void main()',
+        `uniform vec3 uBeardSway;\nvoid main()`
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        float bFlex = smoothstep(-0.048, -0.165, position.y);
+        if (bFlex > 0.001) {
+          float dy = transformed.y - (-0.052);
+          float dz = transformed.z - 0.118;
+          float angP = uBeardSway.x * bFlex;
+          float cP = cos(angP);
+          float sP = sin(angP);
+          transformed.y = -0.052 + dy * cP - dz * sP;
+          transformed.z = 0.118 + dy * sP + dz * cP;
+          transformed.x += -dy * (uBeardSway.y * bFlex) + sin(uBeardSway.z + position.x * 24.0) * 0.0012 * bFlex;
+        }
+        `
+      );
+    };
+  }
+
   private createSantaWoolBumpTexture(): THREE.CanvasTexture {
     const size = 256;
     const canvas = document.createElement('canvas');
@@ -2693,13 +2874,13 @@ export class SkaterVisuals {
     ctx.fillStyle = '#808080';
     ctx.fillRect(0, 0, size, size);
 
-    // Soft tactile fleece / wool curl grain
-    for (let i = 0; i < 4200; i++) {
+    // Soft tactile fleece / sheepskin curl grain
+    for (let i = 0; i < 4600; i++) {
       const x = (i * 73) % size;
       const y = (i * 179 + Math.floor(i / 64) * 37) % size;
-      const r = 1.6 + (i % 5) * 0.7;
-      const shade = i % 2 === 0 ? 176 + (i % 40) : 78 + (i % 38);
-      ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.24)`;
+      const r = 1.4 + (i % 5) * 0.65;
+      const shade = i % 2 === 0 ? 182 + (i % 44) : 74 + (i % 38);
+      ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.26)`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -2712,6 +2893,189 @@ export class SkaterVisuals {
     tex.needsUpdate = true;
     this.santaTextures.push(tex);
     return tex;
+  }
+
+  /**
+   * Generate crisp 512x512 procedural flowing hair-strand Albedo + paired directional NormalMap
+   * from a shared multi-scale wavy strand heightfield so sunlight catches individual fibers.
+   */
+  private createSantaHairTextures(): { map: THREE.CanvasTexture; normalMap: THREE.CanvasTexture } {
+    const size = 512;
+    const height = new Float32Array(size * size);
+    const toneMix = new Float32Array(size * size);
+
+    // Deterministic PRNG so beard hair grain is consistent across runs
+    let seed = 133742;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    // 1. Macro undulating wave-lock foundation (seamless along U)
+    for (let py = 0; py < size; py++) {
+      const v = py / (size - 1); // 0 = root (top), 1 = tip (bottom)
+      for (let px = 0; px < size; px++) {
+        const u = px / size;
+        const waveU = u + 0.032 * Math.sin(v * Math.PI * 3.2 + u * Math.PI * 2.0);
+        const macro1 = 0.5 + 0.5 * Math.sin(waveU * Math.PI * 10.0 + Math.sin(v * 6.0) * 0.6);
+        const macro2 = 0.5 + 0.5 * Math.cos(waveU * Math.PI * 22.0 - Math.sin(v * 9.0) * 0.5);
+        const idx = py * size + px;
+        height[idx] = 0.24 + macro1 * 0.16 + macro2 * 0.08;
+        toneMix[idx] = 0.5 + 0.25 * Math.sin(waveU * Math.PI * 8.0);
+      }
+    }
+
+    // Helper to stamp a wavy vertical hair strand wrapping seamlessly across U
+    const addStrand = (
+      u0: number,
+      amp: number,
+      freq: number,
+      phase: number,
+      halfWidthPx: number,
+      gain: number,
+      tone: number,
+      vStart = 0,
+      vEnd = 1
+    ) => {
+      const y0 = Math.max(0, Math.floor(vStart * (size - 1)));
+      const y1 = Math.min(size - 1, Math.ceil(vEnd * (size - 1)));
+      const hw = Math.max(0.75, halfWidthPx);
+      const rad = Math.ceil(hw + 1.0);
+      for (let py = y0; py <= y1; py++) {
+        const v = py / (size - 1);
+        const uCenter = (((u0 + amp * Math.sin(v * freq + phase)) % 1.0) + 1.0) % 1.0;
+        const cx = uCenter * size;
+        const taper = Math.sin(Math.PI * Math.min(1, Math.max(0, (v - vStart) / Math.max(0.01, vEnd - vStart))));
+        const localGain = gain * (0.45 + 0.55 * Math.pow(taper, 0.35));
+        const ix0 = Math.floor(cx);
+        for (let dx = -rad; dx <= rad; dx++) {
+          const px = ((ix0 + dx) % size + size) % size;
+          const dist = Math.abs(ix0 + dx - cx);
+          if (dist > hw) continue;
+          const profile = Math.cos((dist / hw) * Math.PI * 0.5);
+          const contrib = profile * profile * localGain;
+          const idx = py * size + px;
+          height[idx] = Math.min(1.0, Math.max(height[idx], height[idx] * 0.65 + contrib));
+          toneMix[idx] = toneMix[idx] * 0.6 + tone * 0.4;
+        }
+      }
+    };
+
+    // 2. Medium lock bundles (~120)
+    for (let i = 0; i < 120; i++) {
+      addStrand(
+        rand(),
+        0.018 + rand() * 0.025,
+        4.0 + rand() * 5.0,
+        rand() * Math.PI * 2,
+        2.2 + rand() * 2.4,
+        0.42 + rand() * 0.24,
+        0.25 + rand() * 0.55,
+        rand() * 0.12,
+        0.88 + rand() * 0.12
+      );
+    }
+
+    // 3. Crisp fine flowing hair fibers (~1,350)
+    for (let i = 0; i < 1350; i++) {
+      addStrand(
+        rand(),
+        0.010 + rand() * 0.024,
+        5.0 + rand() * 9.0,
+        rand() * Math.PI * 2,
+        0.85 + rand() * 1.1,
+        0.58 + rand() * 0.40,
+        rand(),
+        rand() * 0.22,
+        0.72 + rand() * 0.28
+      );
+    }
+
+    // 4. Build Albedo Canvas from heightfield + crevice AO + silver/ivory/pearl hair variation
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = size;
+    albedoCanvas.height = size;
+    const aCtx = albedoCanvas.getContext('2d')!;
+    const aImg = aCtx.createImageData(size, size);
+    const aData = aImg.data;
+
+    // 5. Build Tangent-Space NormalMap Canvas via Sobel finite differences
+    const normCanvas = document.createElement('canvas');
+    normCanvas.width = size;
+    normCanvas.height = size;
+    const nCtx = normCanvas.getContext('2d')!;
+    const nImg = nCtx.createImageData(size, size);
+    const nData = nImg.data;
+
+    const strength = 3.4;
+    for (let py = 0; py < size; py++) {
+      const v = py / (size - 1);
+      const rootShade = 0.87 + 0.13 * Math.min(1, v / 0.16);
+      const tipBright = 0.96 + 0.04 * Math.sin(v * Math.PI);
+      const yPrev = Math.max(0, py - 1);
+      const yNext = Math.min(size - 1, py + 1);
+
+      for (let px = 0; px < size; px++) {
+        const idx = py * size + px;
+        const h = height[idx];
+        const t = toneMix[idx];
+
+        // Crevice AO: valleys sit in cool pearl-grey; crests pop bright silver-ivory
+        const ao = (0.64 + 0.36 * Math.pow(h, 0.85)) * rootShade * tipBright;
+        // Blend warm ivory (245, 240, 232) and cool silver-white (236, 241, 250)
+        const baseR = 236 + t * 14;
+        const baseG = 238 + t * 9;
+        const baseB = 247 - t * 10;
+        const p4 = idx * 4;
+        aData[p4] = Math.min(255, Math.round(baseR * ao));
+        aData[p4 + 1] = Math.min(255, Math.round(baseG * ao));
+        aData[p4 + 2] = Math.min(255, Math.round(baseB * ao));
+        aData[p4 + 3] = 255;
+
+        // Sobel X (wrapped) & Y (clamped) for tangent-space normal (flipY=true -> +V is UP = -py)
+        const xPrev = (px - 1 + size) % size;
+        const xNext = (px + 1) % size;
+        const dHdu =
+          (height[yPrev * size + xNext] + 2 * height[py * size + xNext] + height[yNext * size + xNext] -
+            (height[yPrev * size + xPrev] + 2 * height[py * size + xPrev] + height[yNext * size + xPrev])) *
+          0.25;
+        const dHdv =
+          (height[yPrev * size + xPrev] + 2 * height[yPrev * size + px] + height[yPrev * size + xNext] -
+            (height[yNext * size + xPrev] + 2 * height[yNext * size + px] + height[yNext * size + xNext])) *
+          0.25;
+
+        let nx = -dHdu * strength;
+        let ny = -dHdv * strength;
+        let nz = 1.0;
+        const invLen = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx *= invLen;
+        ny *= invLen;
+        nz *= invLen;
+
+        nData[p4] = Math.round((nx * 0.5 + 0.5) * 255);
+        nData[p4 + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        nData[p4 + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        nData[p4 + 3] = 255;
+      }
+    }
+    aCtx.putImageData(aImg, 0, 0);
+    nCtx.putImageData(nImg, 0, 0);
+
+    const map = new THREE.CanvasTexture(albedoCanvas);
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.ClampToEdgeWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+
+    const normalMap = new THREE.CanvasTexture(normCanvas);
+    normalMap.wrapS = THREE.RepeatWrapping;
+    normalMap.wrapT = THREE.ClampToEdgeWrapping;
+    normalMap.anisotropy = 4;
+    normalMap.needsUpdate = true;
+
+    this.santaTextures.push(map, normalMap);
+    return { map, normalMap };
   }
 
   private createSantaSuitTexture(): THREE.CanvasTexture {
@@ -2789,17 +3153,17 @@ export class SkaterVisuals {
       drawWhiteGloveIsland(468, 932, 428);
       drawWhiteGloveIsland(676, 932, 712);
 
-      // Tint scalp/nape brown stubble silver-white so temples & back of head match Santa's snowy hair
+      // Tint scalp/nape/temple brown stubble silver-white so hairline & temples match Santa's snowy hair
       for (const [sx, sy, sr] of [
-        [705, 275, 145],
-        [745, 365, 95],
-        [705, 745, 145],
-        [745, 655, 95],
-        [670, 510, 140],
+        [705, 275, 165],
+        [745, 365, 112],
+        [705, 745, 165],
+        [745, 655, 112],
+        [670, 510, 155],
       ] as const) {
-        const g = ctx.createRadialGradient(sx, sy, sr * 0.25, sx, sy, sr);
-        g.addColorStop(0, 'rgba(238, 241, 248, 0.96)');
-        g.addColorStop(0.7, 'rgba(232, 236, 244, 0.85)');
+        const g = ctx.createRadialGradient(sx, sy, sr * 0.28, sx, sy, sr);
+        g.addColorStop(0, 'rgba(240, 243, 249, 0.98)');
+        g.addColorStop(0.72, 'rgba(232, 236, 244, 0.88)');
         g.addColorStop(1, 'rgba(232, 236, 244, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -2807,15 +3171,16 @@ export class SkaterVisuals {
         ctx.fill();
       }
 
-      // Warm jolly rosy glow on cheeks & nose tip
+      // Warm jolly rosy glow across cheek apples & nose tip
       for (const [bx, by, br, alpha] of [
-        [872, 444, 34, 0.32],
-        [872, 566, 34, 0.32],
-        [882, 505, 24, 0.36],
+        [870, 440, 42, 0.34],
+        [870, 570, 42, 0.34],
+        [882, 505, 26, 0.38],
       ] as const) {
-        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-        bg.addColorStop(0, `rgba(222, 74, 72, ${alpha})`);
-        bg.addColorStop(1, 'rgba(222, 74, 72, 0)');
+        const bg = ctx.createRadialGradient(bx, by, 3, bx, by, br);
+        bg.addColorStop(0, `rgba(226, 76, 74, ${alpha})`);
+        bg.addColorStop(0.65, `rgba(226, 86, 80, ${alpha * 0.45})`);
+        bg.addColorStop(1, 'rgba(226, 76, 74, 0)');
         ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -2836,8 +3201,9 @@ export class SkaterVisuals {
   }
 
   private buildSantaCostume(): void {
-    // 1. Build swap materials for suit, body, and winter boots
+    // 1. Build swap materials for suit (with plump bind-pose inflation shader), body, and winter boots
     const woolBump = this.createSantaWoolBumpTexture();
+    const hairTextures = this.createSantaHairTextures();
 
     const maleSuitTarget = this.classicSuitTargets.find((t) => t.isMaleSuit);
     const maleClassicStd = maleSuitTarget?.classicMat as THREE.MeshStandardMaterial | undefined;
@@ -2851,7 +3217,14 @@ export class SkaterVisuals {
       emissive: new THREE.Color('#1f0204'),
       emissiveIntensity: 0.08,
     });
+    this.attachSantaPlumpShader(this.santaSuitMat, 'SantaPlumpSuit_std', false);
     this.santaMaterials.push(this.santaSuitMat);
+
+    this.santaSuitDepthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+    });
+    this.attachSantaPlumpShader(this.santaSuitDepthMat, 'SantaPlumpSuit_depth', true);
+    this.santaMaterials.push(this.santaSuitDepthMat);
 
     this.santaFallbackSuitMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#b8181f'),
@@ -2886,14 +3259,27 @@ export class SkaterVisuals {
 
     // 2. Shared costume 3D attachment materials
     const furMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#f7f8fc'),
-      roughness: 0.88,
+      color: new THREE.Color('#f6f7fb'),
+      roughness: 0.86,
       metalness: 0.0,
       bumpMap: woolBump,
-      bumpScale: 0.01,
-      emissive: new THREE.Color('#1e2028'),
-      emissiveIntensity: 0.08,
+      bumpScale: 0.013,
+      emissive: new THREE.Color('#1c1e26'),
+      emissiveIntensity: 0.07,
     });
+    const beardMat = new THREE.MeshStandardMaterial({
+      map: hairTextures.map,
+      normalMap: hairTextures.normalMap,
+      normalScale: new THREE.Vector2(0.92, 0.92),
+      roughness: 0.72,
+      metalness: 0.02,
+      vertexColors: true,
+      emissive: new THREE.Color('#16181f'),
+      emissiveIntensity: 0.05,
+    });
+    const beardBaseMat = beardMat.clone();
+    this.attachBeardSwayShader(beardBaseMat, this.beardSwayUniform, 'SantaBeardBaseSway');
+
     const velvetMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#bf1921'),
       roughness: 0.78,
@@ -2905,8 +3291,8 @@ export class SkaterVisuals {
     });
     const leatherMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#18191e'),
-      roughness: 0.36,
-      metalness: 0.12,
+      roughness: 0.34,
+      metalness: 0.14,
     });
     const goldMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#f2c14e'),
@@ -2924,7 +3310,7 @@ export class SkaterVisuals {
       emissive: new THREE.Color('#181a22'),
       emissiveIntensity: 0.06,
     });
-    this.santaMaterials.push(furMat, velvetMat, leatherMat, goldMat, mittenMat);
+    this.santaMaterials.push(furMat, beardMat, beardBaseMat, velvetMat, leatherMat, goldMat, mittenMat);
 
     // Geometry helper utilities (disposes temporary component geos immediately after merge)
     const xform = (
@@ -2970,6 +3356,7 @@ export class SkaterVisuals {
       return mesh;
     };
 
+    /** Continuous sculpted plush fleece torus ring (replaces bumpy sphere-clusters). */
     const makePlushFurRing = (
       rx: number,
       rz: number,
@@ -2980,35 +3367,426 @@ export class SkaterVisuals {
       zOffset = 0,
       tiltX = 0
     ): THREE.BufferGeometry[] => {
-      const geos: THREE.BufferGeometry[] = [];
-      const ringPts: THREE.Vector3[] = [];
-      const curveSamples = Math.max(20, puffCount);
-      for (let i = 0; i < curveSamples; i++) {
-        const a = (i / curveSamples) * Math.PI * 2;
-        ringPts.push(new THREE.Vector3(Math.cos(a) * rx, 0, Math.sin(a) * rz));
-      }
-      const curve = new THREE.CatmullRomCurve3(ringPts, true);
-      const baseTube = new THREE.TubeGeometry(curve, Math.max(32, puffCount * 2), tubeR * 0.96, 12, true);
-      geos.push(xform(baseTube, [0, yOffset, zOffset], [tiltX, 0, 0]));
+      const uSteps = Math.max(64, puffCount * 2);
+      const vSteps = 20;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      const cosT = Math.cos(tiltX);
+      const sinT = Math.sin(tiltX);
 
-      for (let i = 0; i < puffCount; i++) {
-        const a = (i / puffCount) * Math.PI * 2;
-        const rVar = 1.0 + 0.05 * Math.sin(i * 2.3);
-        const px = Math.cos(a) * rx;
-        const pz = Math.sin(a) * rz;
-        // Apply tiltX around (0, 0, 0) in ring-local before translating to (0, yOffset, zOffset)
-        const cosT = Math.cos(tiltX);
-        const sinT = Math.sin(tiltX);
-        const ty = -pz * sinT + (i % 2 === 0 ? 0.002 : -0.002);
-        const tz = pz * cosT;
-        const puff = new THREE.SphereGeometry(tubeR * 1.05 * rVar, 10, 8);
-        geos.push(xform(puff, [px, yOffset + ty, zOffset + tz], undefined, [1.0, puffScaleY, 1.0]));
+      for (let iu = 0; iu <= uSteps; iu++) {
+        const uFrac = iu / uSteps;
+        const a = uFrac * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const cx = ca * rx;
+        const cz = sa * rz;
+        const nxzLen = Math.hypot(ca / Math.max(0.001, rx), sa / Math.max(0.001, rz)) || 1;
+        const ox = (ca / Math.max(0.001, rx)) / nxzLen;
+        const oz = (sa / Math.max(0.001, rz)) / nxzLen;
+
+        for (let iv = 0; iv <= vSteps; iv++) {
+          const vFrac = iv / vSteps;
+          const phi = vFrac * Math.PI * 2;
+          const fluff =
+            1.0 +
+            0.032 * Math.sin(a * Math.max(6, Math.round(puffCount * 0.45)) + phi * 2.0) +
+            0.018 * Math.cos(a * 11.0 - phi * 2.0);
+          const rr = tubeR * fluff;
+          const rOut = Math.cos(phi) * rr;
+          const rUp = Math.sin(phi) * rr * puffScaleY;
+
+          const lx = cx + ox * rOut;
+          const ly = rUp;
+          const lz = cz + oz * rOut;
+
+          const ty = ly * cosT - lz * sinT + yOffset;
+          const tz = ly * sinT + lz * cosT + zOffset;
+          positions.push(lx, ty, tz);
+          uvs.push(uFrac * 5.0, vFrac);
+        }
       }
-      return geos;
+
+      const row = vSteps + 1;
+      for (let iu = 0; iu < uSteps; iu++) {
+        for (let iv = 0; iv < vSteps; iv++) {
+          const a = iu * row + iv;
+          const b = (iu + 1) * row + iv;
+          const c = iu * row + (iv + 1);
+          const d = (iu + 1) * row + (iv + 1);
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return [geo];
+    };
+
+    /** Continuous sculpted plush fur placket strip lofted along a 3D curve (no sphere snowballs!). */
+    const makePlushFurStrip = (
+      curve: THREE.CatmullRomCurve3,
+      halfW: number,
+      thick: number,
+      uSteps = 22
+    ): THREE.BufferGeometry => {
+      const vSteps = 12;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      const fwd = new THREE.Vector3();
+      const right = new THREE.Vector3(1, 0, 0);
+      const out = new THREE.Vector3();
+
+      for (let iu = 0; iu <= uSteps; iu++) {
+        const t = iu / uSteps;
+        const pt = curve.getPoint(t);
+        curve.getTangent(t, fwd).normalize();
+        out.crossVectors(right, fwd).normalize();
+        const endPinch = 0.72 + 0.28 * Math.sin(Math.PI * (0.08 + 0.84 * t));
+        const wave = 1.0 + 0.06 * Math.sin(t * Math.PI * 8.0);
+
+        for (let iv = 0; iv <= vSteps; iv++) {
+          const vf = iv / vSteps;
+          const phi = vf * Math.PI * 2;
+          const px = Math.cos(phi) * halfW * endPinch * wave;
+          const pz = Math.sin(phi) * thick * (Math.sin(phi) >= 0 ? 1.0 : 0.65) * endPinch;
+          positions.push(pt.x + right.x * px + out.x * pz, pt.y + right.y * px + out.y * pz, pt.z + right.z * px + out.z * pz);
+          uvs.push(vf * 2.0, t * 3.0);
+        }
+      }
+
+      const row = vSteps + 1;
+      for (let iu = 0; iu < uSteps; iu++) {
+        for (let iv = 0; iv < vSteps; iv++) {
+          const a = iu * row + iv;
+          const b = (iu + 1) * row + iv;
+          const c = iu * row + (iv + 1);
+          const d = (iu + 1) * row + (iv + 1);
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      // Close start & end caps
+      const startCenter = positions.length / 3;
+      const p0 = curve.getPoint(0);
+      positions.push(p0.x, p0.y, p0.z);
+      uvs.push(0.5, 0);
+      for (let iv = 0; iv < vSteps; iv++) {
+        indices.push(startCenter, iv + 1, iv);
+      }
+      const endCenter = positions.length / 3;
+      const p1 = curve.getPoint(1);
+      positions.push(p1.x, p1.y, p1.z);
+      uvs.push(0.5, 1);
+      const baseEnd = uSteps * row;
+      for (let iv = 0; iv < vSteps; iv++) {
+        indices.push(endCenter, baseEnd + iv, baseEnd + iv + 1);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    /**
+     * Sculpted 3D contoured belt ring with real leather thickness (outer, inner, top, bottom faces).
+     */
+    const makeContouredBeltBand = (
+      rx: number,
+      rz: number,
+      height: number,
+      thick: number,
+      yCenter: number,
+      zCenter: number,
+      tiltX: number,
+      segs = 48
+    ): THREE.BufferGeometry => {
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      const cosT = Math.cos(tiltX);
+      const sinT = Math.sin(tiltX);
+      // 4 corners in cross-section: outer extends +thick outward from inner radius (rx, rz)
+      const hh = height * 0.5;
+      const profile: Array<[number, number]> = [
+        [thick, -hh],
+        [thick, hh],
+        [0, hh * 0.96],
+        [0, -hh * 0.96],
+        [thick, -hh],
+      ];
+
+      for (let iu = 0; iu <= segs; iu++) {
+        const uf = iu / segs;
+        const a = uf * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const bx = ca * rx;
+        const bz = sa * rz;
+        const nLen = Math.hypot(ca / rx, sa / rz) || 1;
+        const ox = (ca / rx) / nLen;
+        const oz = (sa / rz) / nLen;
+
+        for (let iv = 0; iv < profile.length; iv++) {
+          const [dr, dy] = profile[iv];
+          const lx = bx + ox * dr;
+          const lz = bz + oz * dr;
+          const ty = dy * cosT - lz * sinT + yCenter;
+          const tz = dy * sinT + lz * cosT + zCenter;
+          positions.push(lx, ty, tz);
+          uvs.push(uf * 4.0, iv / 4.0);
+        }
+      }
+
+      const row = profile.length;
+      for (let iu = 0; iu < segs; iu++) {
+        for (let iv = 0; iv < row - 1; iv++) {
+          const a = iu * row + iv;
+          const b = (iu + 1) * row + iv;
+          const c = iu * row + (iv + 1);
+          const d = (iu + 1) * row + (iv + 1);
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    /**
+     * Lofted sculpted 3D tapered hair lock along a Catmull-Rom curve with hair-strand UVs & vertex AO.
+     * Used for layered beard wave-locks, nape hair locks, swept handlebar mustache & bushy brows.
+     */
+    const makeSculptedHairLockGeo = (
+      curve: THREE.CatmullRomCurve3,
+      halfWidthFn: (t: number) => number,
+      thicknessFn: (t: number) => number,
+      refOutDir: THREE.Vector3,
+      lengthSegs = 16,
+      radialSegs = 12,
+      aoRoot = 0.90,
+      aoTip = 0.99,
+      uvRepeatU = 0.85
+    ): THREE.BufferGeometry => {
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const colors: number[] = [];
+      const indices: number[] = [];
+      const tangent = new THREE.Vector3();
+      const sideDir = new THREE.Vector3();
+      const outDir = new THREE.Vector3();
+      const ref = refOutDir.clone().normalize();
+
+      for (let i = 0; i <= lengthSegs; i++) {
+        const t = i / lengthSegs;
+        const pt = curve.getPoint(t);
+        curve.getTangent(t, tangent).normalize();
+
+        sideDir.crossVectors(ref, tangent);
+        if (sideDir.lengthSq() < 1e-5) {
+          sideDir.set(1, 0, 0).cross(tangent);
+        }
+        sideDir.normalize();
+        outDir.crossVectors(tangent, sideDir).normalize();
+        if (outDir.dot(ref) < 0) {
+          outDir.negate();
+          sideDir.negate();
+        }
+
+        const hw = Math.max(0.0012, halfWidthFn(t));
+        const th = Math.max(0.0010, thicknessFn(t));
+        const aoBase = THREE.MathUtils.lerp(aoRoot, aoTip, Math.min(1, t / 0.28));
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const jf = j / radialSegs;
+          const phi = jf * Math.PI * 2;
+          const c = Math.cos(phi);
+          const s = Math.sin(phi);
+          const localSide = c * hw;
+          const localOut = (s >= 0 ? s * (1.0 + 0.10 * s) : s * 0.65) * th;
+
+          positions.push(
+            pt.x + sideDir.x * localSide + outDir.x * localOut,
+            pt.y + sideDir.y * localSide + outDir.y * localOut,
+            pt.z + sideDir.z * localSide + outDir.z * localOut
+          );
+          uvs.push((0.5 + 0.5 * c) * uvRepeatU, 1.0 - t);
+          const shade = aoBase * (s >= 0 ? 0.97 + 0.03 * s : 0.91);
+          colors.push(shade, shade, shade);
+        }
+      }
+
+      const row = radialSegs + 1;
+      for (let i = 0; i < lengthSegs; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = i * row + j;
+          const b = (i + 1) * row + j;
+          const c = i * row + (j + 1);
+          const d = (i + 1) * row + (j + 1);
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    /**
+     * Continuous anatomically contoured closed 3D Santa beard mesh (from cheeks/sideburns/jaw
+     * down to a wavy tapered chest-draping tip) with sculpted longitudinal wave-lock ridges.
+     */
+    const makeSculptedBeardBaseGeo = (): THREE.BufferGeometry => {
+      const uHalfSteps = 28;
+      const ringSamples = uHalfSteps * 2; // closed horseshoe cross-section loop: front (-1->+1) + back (+1->-1)
+      const vSteps = 26;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const colors: number[] = [];
+      const indices: number[] = [];
+
+      const smooth = (e0: number, e1: number, x: number): number => {
+        const tt = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1);
+        return tt * tt * (3 - 2 * tt);
+      };
+
+      const evalCrossPoint = (s: number, v: number, isBack: boolean): [number, number, number, number] => {
+        const a = Math.abs(s);
+        const theta = s * 0.62 * Math.PI;
+        const sinT = Math.sin(theta);
+        const cosT = Math.cos(theta);
+
+        // Root line follows lower lip -> cheekbones -> sideburns under hat brim
+        const cheekRise = smooth(0.22, 0.72, a);
+        const templeRise = smooth(0.70, 1.0, a);
+        const yRoot = -0.037 + 0.056 * cheekRise + 0.041 * templeRise;
+
+        // Tip drapes richly onto upper chest in center, curving up smoothly in gentle rounded locks
+        const tipWave = 0.008 * Math.cos(s * 7.0) * Math.pow(smooth(0.72, 1.0, v), 1.4);
+        const yTip = THREE.MathUtils.lerp(-0.164, -0.044, Math.pow(a, 1.50)) + tipWave;
+        const y = THREE.MathUtils.lerp(yRoot, yTip, Math.pow(v, 0.94));
+
+        // Width wraps face cheeks at top, swells slightly over chin, tapers gracefully to rounded spade tip
+        const rootRx = THREE.MathUtils.lerp(0.056, 0.091, smooth(0.28, 0.92, a));
+        const midRx = THREE.MathUtils.lerp(0.074, 0.092, smooth(0.35, 0.95, a));
+        const tipRx = 0.044;
+        let rx = v < 0.36
+          ? THREE.MathUtils.lerp(rootRx, midRx, smooth(0.0, 0.36, v))
+          : THREE.MathUtils.lerp(midRx, tipRx, Math.pow((v - 0.36) / 0.64, 1.15));
+
+        // Depth: tucked neatly into lower lip/cheeks at v=0, swells over chin, drapes over collar
+        const centerFactor = 1.0 - smooth(0.0, 0.88, a);
+        const zRoot = THREE.MathUtils.lerp(0.032, 0.106, cosT * 0.5 + 0.5);
+        const bellySwag = Math.sin(Math.PI * Math.pow(v, 0.72)) * 0.030 * (0.35 + 0.65 * centerFactor);
+        const lowerDrape = smooth(0.45, 1.0, v) * 0.020 * centerFactor;
+        const rootPad = smooth(0.0, 0.16, v) * 0.011;
+
+        // Sculpted longitudinal wave-lock ridges along the front surface
+        const ridgeEnv = Math.sin(Math.PI * Math.min(1, v * 1.04)) * (1.0 - smooth(0.75, 1.0, a));
+        const wavePhase = s * 8.5 + 1.15 * Math.sin(v * 5.0);
+        const ridge =
+          !isBack
+            ? (0.0044 * Math.sin(wavePhase) + 0.0022 * Math.cos(s * 17.0 - 1.4 * Math.sin(v * 7.2))) * ridgeEnv
+            : 0;
+
+        let x = sinT * rx * (0.98 + 0.02 * (1 - a));
+        let zFront = zRoot + rootPad + bellySwag + lowerDrape + ridge;
+        // Sideburns wrap smoothly backward around jaw/ears
+        if (a > 0.65) {
+          const sb = (a - 0.65) / 0.35;
+          zFront = THREE.MathUtils.lerp(zFront, 0.018 + 0.016 * (1 - v), sb);
+          x = Math.sign(s) * THREE.MathUtils.lerp(Math.abs(x), 0.090 * (1.0 - 0.10 * v), sb);
+        }
+
+        if (!isBack) {
+          // Soft AO under upper lip / mustache & at cheek roots
+          const mouthAO = 1.0 - 0.16 * (1.0 - smooth(0.0, 0.22, v)) * (1.0 - smooth(0.0, 0.34, a));
+          const rootAO = 0.92 + 0.08 * smooth(0.0, 0.22, v);
+          const ridgeHighlight = 0.97 + 0.03 * (ridge > 0 ? 1 : 0);
+          const shade = mouthAO * rootAO * ridgeHighlight;
+          return [x, y, zFront, shade];
+        } else {
+          // Closed inner throat/chest-facing shell tapering smoothly to zero thickness at tip (no crease!)
+          const edgePinch = 1.0 - Math.pow(a, 2.2);
+          const tipPinch = 1.0 - smooth(0.78, 1.0, v);
+          const thickness =
+            (0.024 * Math.sin(Math.PI * Math.min(1, 0.14 + 0.86 * v)) + 0.002) * edgePinch * (0.06 + 0.94 * tipPinch);
+          const zBack = zFront - thickness;
+          const xBack = x * (1.0 - 0.03 * edgePinch * tipPinch);
+          return [xBack, y + 0.001 * edgePinch * tipPinch, zBack, 0.88];
+        }
+      };
+
+      for (let iv = 0; iv <= vSteps; iv++) {
+        const v = iv / vSteps;
+        // Front loop: s from -1 -> +1 (uHalfSteps + 1 samples)
+        for (let iu = 0; iu <= uHalfSteps; iu++) {
+          const s = -1 + (iu / uHalfSteps) * 2;
+          const [px, py, pz, shade] = evalCrossPoint(s, v, false);
+          positions.push(px, py, pz);
+          uvs.push((s * 0.5 + 0.5) * 2.2, 1.0 - v);
+          colors.push(shade, shade, shade);
+        }
+        // Back loop: s from +1 -> -1 (skipping endpoints already in front loop, closing to start)
+        for (let iu = 1; iu < uHalfSteps; iu++) {
+          const s = 1 - (iu / uHalfSteps) * 2;
+          const [px, py, pz, shade] = evalCrossPoint(s, v, true);
+          positions.push(px, py, pz);
+          uvs.push((s * 0.5 + 0.5) * 2.2, 1.0 - v);
+          colors.push(shade, shade, shade);
+        }
+      }
+
+      const cols = ringSamples;
+      for (let iv = 0; iv < vSteps; iv++) {
+        for (let iu = 0; iu < cols; iu++) {
+          const iuNext = (iu + 1) % cols;
+          const a = iv * cols + iu;
+          const b = iv * cols + iuNext;
+          const c = (iv + 1) * cols + iu;
+          const d = (iv + 1) * cols + iuNext;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+
+      // Stitch bottom edge seamlessly front-to-back without radial pinch crease
+      const lastRow = vSteps * cols;
+      for (let iu = 1; iu < uHalfSteps - 1; iu++) {
+        const f0 = lastRow + iu;
+        const f1 = lastRow + iu + 1;
+        const b0 = lastRow + (cols - iu);
+        const b1 = lastRow + (cols - iu - 1);
+        indices.push(f0, b0, f1, f1, b0, b1);
+      }
+      indices.push(lastRow, lastRow + cols - 1, lastRow + 1);
+      indices.push(lastRow + uHalfSteps - 1, lastRow + uHalfSteps + 1, lastRow + uHalfSteps);
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
     };
 
     // -------------------------------------------------------------------------
-    // 3. TORSO: Black Leather Belt + Gold Buckle + Rear Clasp (mounted on `Spine`)
+    // 3. TORSO: Contoured Black Leather Belt + Big Gold Buckle (mounted on `Spine`)
     // -------------------------------------------------------------------------
     const spineBone = this.bones.Spine;
     if (spineBone) {
@@ -3018,109 +3796,95 @@ export class SkaterVisuals {
       spineBone.add(beltGroup);
       this.santaAttachments.push(beltGroup);
 
-      // Waist in spine_01 is centered at (0, 0.015, 0.053) with extra radial margin so coat never clips in crouch
+      // Waist of inflated Santa belly in `Spine`: snug fit around sides (`rx=0.273`) & plump forward belly (`rz=0.208`, `cz=0.092`)
+      const beltTilt = 0.016;
       const leatherGeos: THREE.BufferGeometry[] = [
-        xform(
-          new THREE.CylinderGeometry(1.0, 1.02, 0.060, 36, 1, false),
-          [0, 0.015, 0.053],
-          [-0.05, 0, 0],
-          [0.189, 1.0, 0.138]
-        ),
-        // Belt tongue strap passing through buckle & overlapping right side
-        xform(new THREE.BoxGeometry(0.058, 0.048, 0.012), [0.038, 0.015, 0.190], [0, -0.22, 0]),
+        makeContouredBeltBand(0.273, 0.208, 0.062, 0.012, 0.042, 0.092, beltTilt, 52),
+        // Belt tongue strap passing cleanly through buckle & overlapping right side of belly
+        xform(new THREE.BoxGeometry(0.068, 0.048, 0.012), [0.044, 0.041, 0.304], [beltTilt, -0.18, 0]),
         // Dark leather backing pad behind the gold buckle window
-        xform(new THREE.BoxGeometry(0.066, 0.050, 0.010), [0, 0.015, 0.188]),
-        // Rear belt keeper loop (visible from 3rd-person camera!)
-        xform(new THREE.BoxGeometry(0.032, 0.066, 0.014), [0, 0.015, -0.084]),
+        xform(new THREE.BoxGeometry(0.082, 0.052, 0.010), [0, 0.041, 0.301], [beltTilt, 0, 0]),
+        // Rear belt keeper loop (visible from 3rd-person skate camera!)
+        xform(new THREE.BoxGeometry(0.036, 0.068, 0.014), [0, 0.043, -0.120], [beltTilt, 0, 0]),
       ];
       mergeAndAdd(leatherGeos, leatherMat, 'SantaBelt_Leather', beltGroup, false);
 
-      // Gleaming Gold Front Buckle + Rear Gold Keeper Clasp & Studs
+      // Gleaming Gold Front Buckle (hugging belly curve) + Rear Gold Clasp & Studs
       const goldGeos: THREE.BufferGeometry[] = [
-        // Front buckle frame (top, bottom, left, right rails)
-        xform(new THREE.BoxGeometry(0.086, 0.014, 0.016), [0, 0.045, 0.194]),
-        xform(new THREE.BoxGeometry(0.086, 0.014, 0.016), [0, -0.015, 0.194]),
-        xform(new THREE.BoxGeometry(0.014, 0.074, 0.016), [-0.036, 0.015, 0.194]),
-        xform(new THREE.BoxGeometry(0.014, 0.074, 0.016), [0.036, 0.015, 0.194]),
+        xform(new THREE.BoxGeometry(0.104, 0.015, 0.016), [0, 0.075, 0.308], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.104, 0.015, 0.016), [0, 0.007, 0.310], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.015, 0.082, 0.016), [-0.045, 0.041, 0.306], [beltTilt, 0.14, 0]),
+        xform(new THREE.BoxGeometry(0.015, 0.082, 0.016), [0.045, 0.041, 0.306], [beltTilt, -0.14, 0]),
         // Buckle center bar & prong
-        xform(new THREE.BoxGeometry(0.009, 0.058, 0.016), [-0.004, 0.015, 0.195]),
-        xform(new THREE.BoxGeometry(0.026, 0.008, 0.012), [0.009, 0.015, 0.199]),
-        // Rear gold clasp & rivets (clearly visible from behind!)
-        xform(new THREE.BoxGeometry(0.054, 0.026, 0.014), [0, 0.015, -0.086]),
-        xform(new THREE.SphereGeometry(0.0075, 10, 8), [-0.044, 0.015, -0.084]),
-        xform(new THREE.SphereGeometry(0.0075, 10, 8), [0.044, 0.015, -0.084]),
+        xform(new THREE.BoxGeometry(0.010, 0.064, 0.016), [-0.004, 0.041, 0.310], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.032, 0.009, 0.012), [0.012, 0.041, 0.314], [beltTilt, 0, 0]),
+        // Rear gold clasp & rivets (clearly visible from 3rd-person camera!)
+        xform(new THREE.BoxGeometry(0.060, 0.028, 0.014), [0, 0.043, -0.122], [beltTilt, 0, 0]),
+        xform(new THREE.SphereGeometry(0.008, 10, 8), [-0.050, 0.043, -0.120]),
+        xform(new THREE.SphereGeometry(0.008, 10, 8), [0.050, 0.043, -0.120]),
       ];
       mergeAndAdd(goldGeos, goldMat, 'SantaBelt_GoldBuckle', beltGroup, false);
 
-      // Lower vertical fur placket strip bridging below the belt to coat hem
-      const lowerPlacketGeos: THREE.BufferGeometry[] = [
-        xform(
-          new THREE.CylinderGeometry(0.020, 0.021, 0.125, 12),
-          [0, 0.002, 0.178],
-          [-0.14, 0, 0],
-          [1.25, 1.0, 0.55]
-        ),
-        xform(new THREE.SphereGeometry(0.022, 10, 8), [0, 0.056, 0.172], undefined, [1.15, 0.95, 0.65]),
-        xform(new THREE.SphereGeometry(0.023, 10, 8), [0, -0.026, 0.184], undefined, [1.15, 0.95, 0.65]),
-        xform(new THREE.SphereGeometry(0.024, 10, 8), [0, -0.054, 0.186], undefined, [1.20, 0.95, 0.68]),
-      ];
-      mergeAndAdd(lowerPlacketGeos, furMat, 'SantaCoat_LowerPlacket', beltGroup, false);
+      // Lower continuous plush fur placket strip bridging below the belt neatly to coat hem
+      const lowerPlacketCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.012, 0.296),
+        new THREE.Vector3(0, -0.022, 0.289),
+        new THREE.Vector3(0, -0.052, 0.271),
+      ]);
+      mergeAndAdd(
+        [makePlushFurStrip(lowerPlacketCurve, 0.026, 0.015, 12)],
+        furMat,
+        'SantaCoat_LowerPlacket',
+        beltGroup,
+        false
+      );
     }
 
     // -------------------------------------------------------------------------
-    // 4. COAT HEM: Plush Snow-White Fur Ring (mounted on `Hips` / pelvis)
+    // 4. COAT HEM: Wider Plush Snow-White Fur Skirt Ring (mounted on `Hips`)
     // -------------------------------------------------------------------------
     const hipsBone = this.bones.Hips;
     if (hipsBone) {
-      const hemGeos = makePlushFurRing(0.195, 0.133, 0.031, 34, 1.08, -0.048, 0.032, 0.10);
+      const hemGeos = makePlushFurRing(0.248, 0.194, 0.031, 38, 1.06, -0.045, 0.050, 0.08);
       mergeAndAdd(hemGeos, furMat, 'SantaCoat_FurHem', hipsBone);
     }
 
     // -------------------------------------------------------------------------
-    // 5. COLLAR, BACK MANTLE & CONTINUOUS FRONT PLACKET (mounted on `Spine2`)
+    // 5. COLLAR & CURVED FRONT PLACKET (mounted on `Spine2`)
     // -------------------------------------------------------------------------
     const spine2Bone = this.bones.Spine2;
     if (spine2Bone) {
       const collarAndPlacketGeos: THREE.BufferGeometry[] = [
-        // Snug neck collar fur ring
-        ...makePlushFurRing(0.142, 0.086, 0.025, 28, 1.08, 0.312, 0.079, 0.18),
-        // Upper shoulder & back mantle fur trim (reads richly from behind!)
-        ...makePlushFurRing(0.165, 0.105, 0.024, 30, 0.92, 0.284, 0.070, 0.24),
+        // Single plush snow-white fleece neck collar & rear mantle (clean seam-free chest fit)
+        ...makePlushFurRing(0.148, 0.092, 0.031, 34, 1.18, 0.304, 0.075, 0.20),
       ];
 
-      // Smooth continuous curved fur front placket strip down the chest
+      // Smooth continuous curved plush fur front placket arching over barrel chest & upper belly
       const placketCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.280, 0.158),
-        new THREE.Vector3(0, 0.210, 0.185),
-        new THREE.Vector3(0, 0.125, 0.203),
-        new THREE.Vector3(0, 0.032, 0.195),
+        new THREE.Vector3(0, 0.286, 0.168),
+        new THREE.Vector3(0, 0.215, 0.221),
+        new THREE.Vector3(0, 0.135, 0.270),
+        new THREE.Vector3(0, 0.055, 0.285),
       ]);
-      const placketTube = new THREE.TubeGeometry(placketCurve, 18, 0.023, 10, false);
-      collarAndPlacketGeos.push(xform(placketTube, [0, 0, 0], undefined, [1.22, 1.0, 0.62]));
-      // Subtle soft fur puffs along the strip for tactile plush edge
-      for (let t = 0; t <= 1.0; t += 0.11) {
-        const pt = placketCurve.getPoint(t);
-        collarAndPlacketGeos.push(
-          xform(new THREE.SphereGeometry(0.021, 10, 8), [pt.x, pt.y, pt.z], undefined, [1.25, 0.90, 0.64])
-        );
-      }
+      collarAndPlacketGeos.push(makePlushFurStrip(placketCurve, 0.026, 0.015, 22));
       mergeAndAdd(collarAndPlacketGeos, furMat, 'SantaCoat_FurCollarPlacket', spine2Bone);
 
-      // Small gold coat button accents on the upper placket
+      // Gleaming gold coat buttons nestled cleanly on top of the curved placket
       const chestGoldGeos: THREE.BufferGeometry[] = [
-        xform(new THREE.SphereGeometry(0.0085, 10, 8), [0, 0.205, 0.202], undefined, [1.0, 1.0, 0.65]),
-        xform(new THREE.SphereGeometry(0.0085, 10, 8), [0, 0.125, 0.217], undefined, [1.0, 1.0, 0.65]),
+        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.224, 0.230], undefined, [1.0, 1.0, 0.65]),
+        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.152, 0.276], undefined, [1.0, 1.0, 0.65]),
+        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.084, 0.292], undefined, [1.0, 1.0, 0.65]),
       ];
       mergeAndAdd(chestGoldGeos, goldMat, 'SantaCoat_Buttons', spine2Bone);
     }
 
     // -------------------------------------------------------------------------
-    // 6. FOREARMS & HANDS: White Fur Wrist Cuffs + Cozy White Mittens
+    // 6. FOREARMS & HANDS: Plumper Fur Wrist Cuffs + Cozy White Mittens
     // -------------------------------------------------------------------------
     for (const side of ['Left', 'Right'] as Side[]) {
       const foreArm = this.bones[`${side}ForeArm`];
       if (foreArm) {
-        const cuffGeos = makePlushFurRing(0.044, 0.044, 0.020, 18, 1.08, 0.249, 0.001, 0);
+        const cuffGeos = makePlushFurRing(0.052, 0.052, 0.023, 22, 1.08, 0.249, 0.001, 0);
         mergeAndAdd(cuffGeos, furMat, `SantaWristCuff_${side}`, foreArm);
       }
 
@@ -3148,62 +3912,189 @@ export class SkaterVisuals {
     }
 
     // -------------------------------------------------------------------------
-    // 7. HEAD: Full Beard, Handlebar Mustache, Brows, Nape Hair & Animated Hat
+    // 7. HEAD: Sculpted Fibrous 3D Beard, Handlebar Mustache, Brows & Hat
     // -------------------------------------------------------------------------
     const headBone = this.bones.Head;
     if (headBone) {
-      // 7a. Sculpted Snow-White Santa Beard + Lush Nape / Side Hair Locks
-      const beardGeos: THREE.BufferGeometry[] = [
-        // Central chin & lower-lip cup (leaves rosy nose tip & smile upper lip breathing room)
-        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.046, 0.111], undefined, [0.054, 0.040, 0.036]),
-        // Left & right jaw-hugging cheek tufts + sideburns sweeping up to hatband
-        xform(new THREE.SphereGeometry(1, 12, 10), [-0.048, -0.030, 0.101], undefined, [0.038, 0.036, 0.032]),
-        xform(new THREE.SphereGeometry(1, 12, 10), [0.048, -0.030, 0.101], undefined, [0.038, 0.036, 0.032]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [-0.074, -0.002, 0.074], undefined, [0.025, 0.032, 0.028]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [0.074, -0.002, 0.074], undefined, [0.025, 0.032, 0.028]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [-0.080, 0.030, 0.046], undefined, [0.020, 0.028, 0.026]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [0.080, 0.030, 0.046], undefined, [0.020, 0.028, 0.026]),
-        // Back-of-head & nape snow-white Santa locks peeking below the hat brim (great from 3rd-person cam!)
-        xform(new THREE.SphereGeometry(1, 12, 10), [0, 0.032, -0.074], undefined, [0.076, 0.036, 0.030]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [-0.050, 0.022, -0.068], undefined, [0.034, 0.034, 0.028]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [0.050, 0.022, -0.068], undefined, [0.034, 0.034, 0.028]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [-0.072, 0.028, -0.025], undefined, [0.024, 0.030, 0.032]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [0.072, 0.028, -0.025], undefined, [0.024, 0.030, 0.032]),
-        xform(new THREE.SphereGeometry(1, 10, 8), [0, -0.006, -0.074], undefined, [0.062, 0.028, 0.024]),
-        // Mid lush beard volume
-        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.078, 0.120], undefined, [0.060, 0.044, 0.042]),
-        xform(new THREE.SphereGeometry(1, 12, 10), [-0.045, -0.070, 0.104], undefined, [0.042, 0.040, 0.036]),
-        xform(new THREE.SphereGeometry(1, 12, 10), [0.045, -0.070, 0.104], undefined, [0.042, 0.040, 0.036]),
-        // Lower cascading curls over collar
-        xform(new THREE.SphereGeometry(1, 14, 10), [0, -0.112, 0.124], undefined, [0.050, 0.040, 0.036]),
-        xform(new THREE.SphereGeometry(1, 12, 8), [-0.032, -0.104, 0.112], undefined, [0.034, 0.032, 0.030]),
-        xform(new THREE.SphereGeometry(1, 12, 8), [0.032, -0.104, 0.112], undefined, [0.034, 0.032, 0.030]),
-        xform(new THREE.SphereGeometry(1, 12, 10), [0, -0.138, 0.120], undefined, [0.034, 0.030, 0.028]),
-      ];
-      mergeAndAdd(beardGeos, furMat, 'Santa_Beard', headBone);
+      const refFront = new THREE.Vector3(0, 0, 1);
+      const refBack = new THREE.Vector3(0, 0, -1);
 
-      // 7b. Classic Curled Handlebar Mustache (sits neatly below rosy nose tip)
-      const mustacheGeos: THREE.BufferGeometry[] = [];
+      // 7a. Continuous Sculpted Wave-Lock Beard Body (with subtle GPU sway below chin)
+      mergeAndAdd([makeSculptedBeardBaseGeo()], beardBaseMat, 'Santa_Beard_Base', headBone);
+
+      // Cheek, sideburn & temple upper wave-locks blending seamlessly up under hat brim (fixed on head)
+      const upperLockGeos: THREE.BufferGeometry[] = [];
       for (const s of [-1, 1]) {
-        mustacheGeos.push(
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.013, -0.017, 0.129], undefined, [0.018, 0.012, 0.014]),
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.031, -0.019, 0.124], undefined, [0.018, 0.013, 0.014]),
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.048, -0.015, 0.116], undefined, [0.014, 0.011, 0.013]),
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.060, -0.006, 0.110], undefined, [0.009, 0.009, 0.009])
+        // Sideburn sweeping seamlessly from under hat brim down along cheekbone into beard
+        upperLockGeos.push(
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(s * 0.088, 0.060, 0.026),
+              new THREE.Vector3(s * 0.084, 0.016, 0.060),
+              new THREE.Vector3(s * 0.070, -0.036, 0.092),
+              new THREE.Vector3(s * 0.048, -0.096, 0.112),
+            ]),
+            (t) => 0.017 * Math.sin(Math.PI * (0.18 + 0.72 * t)) * (1 - 0.55 * Math.pow(t, 2.2)),
+            (t) => 0.0085 * (1 - 0.55 * Math.pow(t, 2.0)),
+            new THREE.Vector3(s * 0.72, 0, 0.69),
+            16,
+            12,
+            0.90,
+            0.99
+          )
+        );
+        // Cheekbone wave-lock curving softly lateral to mustache into mid-beard (embedded cleanly at root)
+        upperLockGeos.push(
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(s * 0.072, -0.008, 0.088),
+              new THREE.Vector3(s * 0.064, -0.046, 0.111),
+              new THREE.Vector3(s * 0.050, -0.088, 0.121),
+              new THREE.Vector3(s * 0.036, -0.122, 0.117),
+            ]),
+            (t) => 0.017 * Math.sin(Math.PI * (0.20 + 0.72 * t)) * (1 - 0.60 * Math.pow(t, 2.2)),
+            (t) => 0.0075 * (1 - 0.60 * Math.pow(t, 2.0)),
+            new THREE.Vector3(s * 0.50, 0, 0.86),
+            16,
+            12,
+            0.93,
+            0.99
+          )
         );
       }
-      mergeAndAdd(mustacheGeos, furMat, 'Santa_Mustache', headBone);
 
-      // 7c. Bushy Snow-White Eyebrows (replacing hidden dark eyebrows)
+      // Sculpted Back-of-Head & Nape Silver-White Hair Locks peeking gracefully under the rear hat brim
+      const napeSpecs: Array<{ x: number; xTip: number; yTop: number; yBot: number; zTop: number; zBot: number; w: number }> = [
+        { x: 0.0, xTip: 0.003, yTop: 0.054, yBot: -0.016, zTop: -0.084, zBot: -0.085, w: 0.025 },
+        { x: -0.028, xTip: -0.032, yTop: 0.054, yBot: -0.012, zTop: -0.081, zBot: -0.082, w: 0.023 },
+        { x: 0.028, xTip: 0.032, yTop: 0.054, yBot: -0.012, zTop: -0.081, zBot: -0.082, w: 0.023 },
+        { x: -0.056, xTip: -0.062, yTop: 0.056, yBot: -0.008, zTop: -0.068, zBot: -0.069, w: 0.022 },
+        { x: 0.056, xTip: 0.062, yTop: 0.056, yBot: -0.008, zTop: -0.068, zBot: -0.069, w: 0.022 },
+        { x: -0.076, xTip: -0.082, yTop: 0.058, yBot: 0.002, zTop: -0.042, zBot: -0.038, w: 0.020 },
+        { x: 0.076, xTip: 0.082, yTop: 0.058, yBot: 0.002, zTop: -0.042, zBot: -0.038, w: 0.020 },
+        { x: -0.086, xTip: -0.088, yTop: 0.060, yBot: 0.008, zTop: -0.010, zBot: -0.004, w: 0.019 },
+        { x: 0.086, xTip: 0.088, yTop: 0.060, yBot: 0.008, zTop: -0.010, zBot: -0.004, w: 0.019 },
+      ];
+      for (const n of napeSpecs) {
+        const ref = new THREE.Vector3(n.x * 8, 0, n.zTop).normalize();
+        upperLockGeos.push(
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(n.x, n.yTop, n.zTop),
+              new THREE.Vector3((n.x + n.xTip) * 0.5, (n.yTop + n.yBot) * 0.5, (n.zTop + n.zBot) * 0.5 - 0.006),
+              new THREE.Vector3(n.xTip, n.yBot, n.zBot + 0.003),
+            ]),
+            (t) => n.w * (0.85 + 0.15 * Math.sin(Math.PI * t)) * (1 - 0.58 * Math.pow(t, 2.2)),
+            (t) => 0.0095 * (1 - 0.55 * Math.pow(t, 2.0)),
+            ref.lengthSq() > 0.01 ? ref : refBack,
+            12,
+            12,
+            0.88,
+            0.97
+          )
+        );
+      }
+      mergeAndAdd(upperLockGeos, beardMat, 'Santa_Beard_UpperAndNape', headBone);
+
+      // 7a-2. Lower-Beard Jiggle/Bob Pivot with Overlapping Tapered Flowing Wave-Lock Strands
+      const beardTipGroup = new THREE.Group();
+      beardTipGroup.name = 'Santa_BeardTipPivot';
+      beardTipGroup.position.set(0, -0.052, 0.118);
+      beardTipGroup.visible = this.characterId === 'santa';
+      headBone.add(beardTipGroup);
+      this.santaAttachments.push(beardTipGroup);
+      this.beardPivot = beardTipGroup;
+
+      // Local coordinates relative to beardTipGroup (0, -0.052, 0.118) — roots tucked cleanly inside beard body
+      const lowerLockDefs = [
+        { x0: 0.000, x1: -0.004, x2: 0.002, y0: -0.006, y2: -0.120, z0: 0.004, z1: 0.021, z2: 0.010, w: 0.022 },
+        { x0: -0.019, x1: -0.023, x2: -0.016, y0: -0.004, y2: -0.112, z0: 0.002, z1: 0.018, z2: 0.008, w: 0.020 },
+        { x0: 0.019, x1: 0.023, x2: 0.016, y0: -0.004, y2: -0.112, z0: 0.002, z1: 0.018, z2: 0.008, w: 0.020 },
+        { x0: -0.038, x1: -0.041, x2: -0.028, y0: 0.002, y2: -0.096, z0: -0.004, z1: 0.012, z2: 0.004, w: 0.018 },
+        { x0: 0.038, x1: 0.041, x2: 0.028, y0: 0.002, y2: -0.096, z0: -0.004, z1: 0.012, z2: 0.004, w: 0.018 },
+      ];
+      const lowerLockGeos = lowerLockDefs.map((d) =>
+        makeSculptedHairLockGeo(
+          new THREE.CatmullRomCurve3([
+            new THREE.Vector3(d.x0, d.y0, d.z0),
+            new THREE.Vector3(d.x1, d.y2 * 0.45, d.z1),
+            new THREE.Vector3(d.x2, d.y2 * 0.80, d.z1 * 0.72),
+            new THREE.Vector3(d.x2 * 0.88, d.y2, d.z2),
+          ]),
+          (t) => d.w * Math.sin(Math.PI * (0.20 + 0.74 * t)) * (1 - 0.68 * Math.pow(t, 2.2)),
+          (t) => 0.009 * (1 - 0.65 * Math.pow(t, 2.0)),
+          new THREE.Vector3(d.x0 * 4, 0, 1).normalize(),
+          16,
+          12,
+          0.93,
+          1.0
+        )
+      );
+      mergeAndAdd(lowerLockGeos, beardMat, 'Santa_Beard_TipLocks', beardTipGroup, false);
+
+      // 7b. Sculpted Swept Handlebar Mustache (symmetrical S-curved wings meeting seamlessly at philtrum)
+      const mustacheGeos: THREE.BufferGeometry[] = [];
+      for (const s of [-1, 1]) {
+        // Primary full mustache wing sweeping outward & curling upward into rounded handlebar tip
+        mustacheGeos.push(
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(-s * 0.004, -0.018, 0.128),
+              new THREE.Vector3(s * 0.018, -0.021, 0.133),
+              new THREE.Vector3(s * 0.040, -0.025, 0.125),
+              new THREE.Vector3(s * 0.056, -0.018, 0.116),
+              new THREE.Vector3(s * 0.064, -0.009, 0.113),
+            ]),
+            (t) => 0.0145 * Math.sin(Math.PI * (0.28 + 0.65 * t)) * (1 - 0.65 * Math.pow(t, 2.2)),
+            (t) => 0.0110 * (1 - 0.62 * Math.pow(t, 2.0)),
+            new THREE.Vector3(s * 0.25, 0.15, 0.95).normalize(),
+            18,
+            12,
+            0.91,
+            0.99
+          )
+        );
+        // Subtle lower-lip draping mustache crest lock for rich layered fullness
+        mustacheGeos.push(
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(-s * 0.002, -0.021, 0.129),
+              new THREE.Vector3(s * 0.020, -0.026, 0.132),
+              new THREE.Vector3(s * 0.036, -0.028, 0.122),
+            ]),
+            (t) => 0.0105 * Math.sin(Math.PI * (0.26 + 0.68 * t)) * (1 - 0.62 * Math.pow(t, 2.1)),
+            (t) => 0.0080 * (1 - 0.60 * Math.pow(t, 2.0)),
+            refFront,
+            12,
+            12,
+            0.90,
+            0.98
+          )
+        );
+      }
+      mergeAndAdd(mustacheGeos, beardMat, 'Santa_Mustache', headBone);
+
+      // 7c. Realistic Textured Bushy White Eyebrows (proud arched brow locks clear of forehead skin)
       const browGeos: THREE.BufferGeometry[] = [];
       for (const s of [-1, 1]) {
         browGeos.push(
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.019, 0.051, 0.111], undefined, [0.014, 0.009, 0.010]),
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.033, 0.055, 0.110], undefined, [0.015, 0.009, 0.010]),
-          xform(new THREE.SphereGeometry(1, 10, 8), [s * 0.047, 0.051, 0.104], undefined, [0.012, 0.008, 0.009])
+          makeSculptedHairLockGeo(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(s * 0.014, 0.050, 0.118),
+              new THREE.Vector3(s * 0.032, 0.056, 0.120),
+              new THREE.Vector3(s * 0.051, 0.050, 0.109),
+            ]),
+            (t) => 0.0072 * (0.68 + 0.32 * Math.sin(Math.PI * t)) * (1 - 0.56 * Math.pow(t, 2.2)),
+            (t) => 0.0068 * (1 - 0.48 * Math.pow(t, 2.0)),
+            refFront,
+            14,
+            12,
+            0.94,
+            1.0
+          )
         );
       }
-      mergeAndAdd(browGeos, furMat, 'Santa_Eyebrows', headBone);
+      mergeAndAdd(browGeos, beardMat, 'Santa_Eyebrows', headBone);
 
       // 7d. Iconic 3D Santa Hat / Zipfelmuetze with 3-Segment Articulated Tail & Bobbing Pom-Pom
       const hatBase = new THREE.Group();
@@ -3215,8 +4106,8 @@ export class SkaterVisuals {
       this.santaAttachments.push(hatBase);
       this.hatBaseGroup = hatBase;
 
-      // Plush snow-white fur hatband around crown/forehead
-      const brimGeos = makePlushFurRing(0.106, 0.114, 0.028, 30, 1.02, 0, 0, 0);
+      // Smooth sculpted plush snow-white fleece hatband around crown/forehead
+      const brimGeos = makePlushFurRing(0.106, 0.114, 0.028, 30, 1.04, 0, 0, 0);
       mergeAndAdd(brimGeos, furMat, 'SantaHat_FurBrim', hatBase, false);
 
       // Crimson velvet dome
@@ -3332,6 +4223,10 @@ export class SkaterVisuals {
       this.hatSpringRollVel = 0;
       this.hatTipLagPitch = 0;
       this.hatTipLagRoll = 0;
+      this.beardSpringPitch = 0;
+      this.beardSpringPitchVel = 0;
+      this.beardSpringRoll = 0;
+      this.beardSpringRollVel = 0;
       this.hatPhysicsInitialized = true;
       return;
     }
@@ -3345,6 +4240,10 @@ export class SkaterVisuals {
       this.hatSpringRoll *= 0.2;
       this.hatSpringPitchVel = 0;
       this.hatSpringRollVel = 0;
+      this.beardSpringPitch = 0;
+      this.beardSpringRoll = 0;
+      this.beardSpringPitchVel = 0;
+      this.beardSpringRollVel = 0;
       return;
     }
 
@@ -3420,6 +4319,42 @@ export class SkaterVisuals {
       -0.44 + this.hatTipLagPitch * 0.64,
       0,
       0.08 + this.hatTipLagRoll * 0.64
+    );
+
+    // Subtle lower-beard jiggle & carve sway (keeps beard firmly out of chest collar)
+    const beardTargetPitch = THREE.MathUtils.clamp(
+      this.tmpHatForceLocal.z * 0.10 - this.tmpHatForceLocal.y * 0.08 + flutter * 0.14,
+      -0.11,
+      0.13
+    );
+    const beardTargetRoll = THREE.MathUtils.clamp(
+      -this.tmpHatForceLocal.x * 0.12 + sway * 0.12,
+      -0.11,
+      0.11
+    );
+    const beardStiff = 88.0;
+    const beardDamp = 9.5;
+    this.beardSpringPitchVel +=
+      ((beardTargetPitch - this.beardSpringPitch) * beardStiff - this.beardSpringPitchVel * beardDamp) * simDt;
+    this.beardSpringRollVel +=
+      ((beardTargetRoll - this.beardSpringRoll) * beardStiff - this.beardSpringRollVel * beardDamp) * simDt;
+    this.beardSpringPitch = THREE.MathUtils.clamp(
+      this.beardSpringPitch + this.beardSpringPitchVel * simDt,
+      -0.12,
+      0.14
+    );
+    this.beardSpringRoll = THREE.MathUtils.clamp(
+      this.beardSpringRoll + this.beardSpringRollVel * simDt,
+      -0.12,
+      0.12
+    );
+    if (this.beardPivot) {
+      this.beardPivot.rotation.set(this.beardSpringPitch, 0, this.beardSpringRoll);
+    }
+    this.beardSwayUniform.value.set(
+      this.beardSpringPitch,
+      this.beardSpringRoll,
+      this.hatAnimElapsed * (3.5 + speedFactor * 4.5)
     );
   }
 }
