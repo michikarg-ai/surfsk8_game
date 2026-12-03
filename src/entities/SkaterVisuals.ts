@@ -14,34 +14,6 @@ type Side = 'Left' | 'Right';
 
 export type SkaterCharacterId = 'classic' | 'santa';
 
-export const CHARACTER_STORAGE_KEY = 'srfsk8_character';
-
-/** Return the persisted character costume, defaulting to 'santa' during December. */
-export function getSavedCharacterId(): SkaterCharacterId {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(CHARACTER_STORAGE_KEY);
-      if (saved === 'classic' || saved === 'santa') {
-        return saved;
-      }
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return new Date().getMonth() === 11 ? 'santa' : 'classic';
-}
-
-/** Persist the selected character costume to localStorage. */
-export function saveCharacterId(id: SkaterCharacterId): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CHARACTER_STORAGE_KEY, id);
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-}
-
 // Board-local frame (glTF / three.js): +Z = nose, -X = the skater's facing (toe-side) edge, +Y = up.
 const DECK_TOP = 0.162;
 /** Default height of the ankle joint above the sole (re-measured from the model on load). */
@@ -146,7 +118,10 @@ export class SkaterVisuals {
 
   // Festive character costume state ('classic' skater vs 'santa' Weihnachtsmann)
   private characterId: SkaterCharacterId = 'classic';
+  private targetCharacterId: SkaterCharacterId = 'classic';
   private loadRequestId = 0;
+  private loadedModelUrl: string | null = null;
+  private pendingModelUrl: string | null = null;
   private classicHeadgearObjects: THREE.Object3D[] = [];
   private classicSuitTargets: Array<{
     mesh: THREE.Mesh;
@@ -248,6 +223,7 @@ export class SkaterVisuals {
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
 
   public setCharacter(id: SkaterCharacterId): void {
+    this.targetCharacterId = id;
     if (this.characterId === id) return;
     this.characterId = id;
     this.hatPhysicsInitialized = false;
@@ -383,11 +359,26 @@ export class SkaterVisuals {
     scene.add(this.trailMesh);
   }
 
-  public async load(modelUrl = 'models/skater.glb'): Promise<void> {
+  public async load(modelUrl = 'models/skater.glb', characterId?: SkaterCharacterId): Promise<void> {
+    const nextCharacterId = characterId ?? this.targetCharacterId;
+    this.targetCharacterId = nextCharacterId;
+
+    // Fast path: requested GLB is already active and no other load is in-flight
+    if (this.modelRoot && this.loadedModelUrl === modelUrl && this.pendingModelUrl === modelUrl) {
+      this.setCharacter(nextCharacterId);
+      return;
+    }
+
     const reqId = ++this.loadRequestId;
+    this.pendingModelUrl = modelUrl;
+    if (nextCharacterId === 'classic') {
+      // Immediately clear Santa visuals if switching away from Santa before the new GLB resolves
+      this.setCharacter('classic');
+    }
     const loader = new GLTFLoader();
     const gltf = await loader.loadAsync(resolveAssetUrl(modelUrl));
     if (reqId !== this.loadRequestId) return;
+    this.loadedModelUrl = modelUrl;
 
     this.disposeSantaAssets();
     if (this.modelRoot) {
@@ -601,7 +592,8 @@ export class SkaterVisuals {
     // Re-apply active board texture, scale, wheel color & metallic finish across skater reloads
     this.applyBoardVisuals();
 
-    // Build festive Santa Claus costume attachments & apply active character skin
+    // Build festive Santa Claus costume attachments & apply target character skin
+    this.characterId = this.targetCharacterId;
     this.buildSantaCostume();
     this.applyCharacterVisuals();
 
@@ -616,6 +608,8 @@ export class SkaterVisuals {
   }
 
   public dispose(): void {
+    this.loadedModelUrl = null;
+    this.pendingModelUrl = null;
     this.disposeSantaAssets();
     for (const tex of this.deckTextureCache.values()) {
       tex.dispose();

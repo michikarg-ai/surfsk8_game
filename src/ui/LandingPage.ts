@@ -1,11 +1,5 @@
 import * as THREE from 'three';
-import {
-  getSavedCharacterId,
-  saveCharacterId,
-  SkaterCharacterId,
-  SkaterVisuals,
-} from '../entities/SkaterVisuals';
-import { bindCharacterToggleGroup, syncCharacterToggleGroup } from './SurfHUD';
+import { SkaterCharacterId, SkaterVisuals } from '../entities/SkaterVisuals';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { ParkSurface } from '../physics/ParkSurface';
 import { SkaterStats, SurfskateController } from '../physics/SurfskateController';
@@ -37,6 +31,7 @@ import {
   onLangChange,
   t,
   toggleLang,
+  TranslationKey,
 } from '../i18n/i18n';
 
 export type SelectorCategory = 'skater' | 'skatepark' | 'board';
@@ -45,10 +40,16 @@ export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board',
 
 export type { SkaterStats };
 
+export type SkaterId = 'male' | 'female' | 'santa';
+export const SKATER_STORAGE_KEY = 'surfsk8.skaterId';
+
 export interface SkaterCharacter {
-  id: string;
+  id: SkaterId;
   name: string;
+  nameKey?: TranslationKey;
+  taglineKey?: TranslationKey;
   modelUrl: string;
+  characterId: SkaterCharacterId;
   stats: SkaterStats;
 }
 
@@ -67,15 +68,50 @@ export const SKATER_CHARACTERS: SkaterCharacter[] = [
     id: 'male',
     name: 'LUKAS',
     modelUrl: 'models/skater.glb',
+    characterId: 'classic',
     stats: { flow: 92, pump: 88, agility: 85 },
   },
   {
     id: 'female',
     name: 'SOPHIE',
     modelUrl: 'models/skater_female.glb',
+    characterId: 'classic',
     stats: { flow: 91, pump: 82, agility: 93 },
   },
+  {
+    id: 'santa',
+    name: '🎅 SANTA CLAUS',
+    nameKey: 'rider.santa',
+    taglineKey: 'rider.santaTagline',
+    modelUrl: 'models/skater.glb',
+    characterId: 'santa',
+    stats: { flow: 94, pump: 89, agility: 84 },
+  },
 ];
+
+function getSavedSkaterId(): SkaterId {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(SKATER_STORAGE_KEY);
+      if (saved === 'male' || saved === 'female' || saved === 'santa') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'male';
+}
+
+function saveSkaterId(id: SkaterId): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SKATER_STORAGE_KEY, id);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
   {
@@ -119,7 +155,9 @@ export class LandingPage {
   private noteTextEl: HTMLElement;
   private startBtnEl: HTMLElement;
   private playerNameEl: HTMLElement | null = null;
+  private skaterTaglineEl: HTMLElement | null = null;
   private skaterStatsEl: HTMLElement | null = null;
+  private skaterSectionEl: HTMLElement | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -129,8 +167,15 @@ export class LandingPage {
   private noteTimeout: number | null = null;
   private activeFocusIndex = 0;
   private currentSkaterIndex = (() => {
-    const s = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('skater') : null;
-    return s === 'female' || s === 'sophie' || s === '1' ? 1 : 0;
+    const s =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('skater')?.toLowerCase()
+        : null;
+    if (s === 'female' || s === 'sophie' || s === '1') return 1;
+    if (s === 'santa' || s === 'weihnachtsmann' || s === '2') return 2;
+    if (s === 'male' || s === 'lukas' || s === '0') return 0;
+    const savedIdx = SKATER_CHARACTERS.findIndex((c) => c.id === getSavedSkaterId());
+    return savedIdx >= 0 ? savedIdx : 0;
   })();
   public currentParkIndex = (() => {
     const p =
@@ -180,15 +225,12 @@ export class LandingPage {
   public onToggleFullscreen?: () => void;
   public onToggleSound?: () => void;
   public onSelectGameMode?: (mode: GameModeId) => void;
-  public onSelectCharacter?: (id: SkaterCharacterId) => void;
   public onOpenTutorial?: () => void;
   public onLockedBoardFallback?: (lockedBoard: SurfBoardSpec, activeBoard: SurfBoardSpec) => void;
   private fullscreenBtnEl: HTMLElement | null = null;
   private soundBtnEl: HTMLElement | null = null;
   private modeDescEl: HTMLElement | null = null;
   private missionsCountEl: HTMLElement | null = null;
-  private selectedCharacterId: SkaterCharacterId = getSavedCharacterId();
-  private characterToggleEl: HTMLElement | null = null;
   private selectedGameMode: GameModeId = (() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('surfsk8.gameMode') : null;
     if (saved === 'jam' || saved === 'flow_cup' || saved === 'zen') return saved;
@@ -257,9 +299,11 @@ export class LandingPage {
     this.noteEl = document.getElementById('landing-ig-note')!;
     this.noteTextEl = document.getElementById('landing-ig-note-text')!;
     this.startBtnEl = document.getElementById('landing-start-btn')!;
+    this.skaterSectionEl = document.getElementById('sel-section-skater');
     this.playerNameEl =
       document.getElementById('landing-skater-name') ||
       this.overlayEl.querySelector('.sel-player-name');
+    this.skaterTaglineEl = document.getElementById('landing-skater-tagline');
     this.skaterStatsEl =
       document.getElementById('landing-skater-stats') ||
       this.overlayEl.querySelector('#sel-section-skater .sel-stats');
@@ -340,7 +384,7 @@ export class LandingPage {
 
     this.dummyController = new SurfskateController(parkSurface);
     this.skaterVisuals = new SkaterVisuals(this.scene);
-    this.skaterVisuals.setCharacter(this.selectedCharacterId);
+    this.skaterVisuals.setCharacter(this.getSelectedSkater().characterId);
     this.skaterVisuals.particleMesh.visible = false;
     this.skaterVisuals.trailMesh.visible = false;
 
@@ -371,6 +415,7 @@ export class LandingPage {
     this.lastBoardDisplaySig = '';
     this.lastProgressionSig = '';
     this.updateLangToggleDisplay();
+    this.updateSkaterDisplay();
     this.updateBoardDisplay();
     if (this.modeDescEl) {
       this.modeDescEl.textContent = this.getModeDesc(this.selectedGameMode);
@@ -396,13 +441,25 @@ export class LandingPage {
     this.updateParkDisplay();
     this.updateBoardDisplay();
     this.preloadAlternativeBackground();
-    await this.skaterVisuals.load(currentSkater.modelUrl);
+    await this.skaterVisuals.load(currentSkater.modelUrl, currentSkater.characterId);
   }
 
   public updateSkaterDisplay(): void {
     const skater = this.getSelectedSkater();
+    const isSanta = skater.id === 'santa';
+    const displayName = skater.nameKey ? t(skater.nameKey) : skater.name;
+    if (this.skaterSectionEl) {
+      this.skaterSectionEl.classList.toggle('is-santa', isSanta);
+    }
     if (this.playerNameEl) {
-      this.playerNameEl.textContent = skater.name;
+      this.playerNameEl.textContent = displayName;
+      this.playerNameEl.classList.toggle('is-santa', isSanta);
+    }
+    if (this.skaterTaglineEl) {
+      const tagline = skater.taglineKey ? t(skater.taglineKey) : '';
+      this.skaterTaglineEl.textContent = tagline;
+      this.skaterTaglineEl.classList.toggle('hidden', !tagline);
+      this.skaterTaglineEl.classList.toggle('is-santa', isSanta);
     }
     if (this.skaterStatsEl) {
       const labels = [
@@ -752,20 +809,6 @@ export class LandingPage {
     return this.selectedGameMode;
   }
 
-  public getSelectedCharacter(): SkaterCharacterId {
-    return this.selectedCharacterId;
-  }
-
-  public setCharacter(id: SkaterCharacterId, notify = true): void {
-    this.selectedCharacterId = id;
-    saveCharacterId(id);
-    this.skaterVisuals.setCharacter(id);
-    syncCharacterToggleGroup(this.characterToggleEl, id);
-    if (notify) {
-      this.onSelectCharacter?.(id);
-    }
-  }
-
   public setGameMode(mode: GameModeId): void {
     this.selectedGameMode = mode;
     try {
@@ -969,12 +1012,6 @@ export class LandingPage {
       btn.addEventListener('touchend', selectHandler, { passive: false });
     });
     this.syncModePills();
-
-    this.characterToggleEl = document.getElementById('landing-character-toggle');
-    bindCharacterToggleGroup(this.characterToggleEl, (charId) => {
-      this.setCharacter(charId, true);
-    });
-    syncCharacterToggleGroup(this.characterToggleEl, this.selectedCharacterId);
 
     this.settingsBtnEl = document.getElementById('btn-landing-settings');
     this.settingsPopoverEl = document.getElementById('landing-settings-popover');
@@ -1514,8 +1551,9 @@ export class LandingPage {
       this.currentSkaterIndex =
         (this.currentSkaterIndex + dir + SKATER_CHARACTERS.length) % SKATER_CHARACTERS.length;
       const skater = this.getSelectedSkater();
+      saveSkaterId(skater.id);
       this.updateSkaterDisplay();
-      void this.skaterVisuals.load(skater.modelUrl);
+      void this.skaterVisuals.load(skater.modelUrl, skater.characterId);
       if (this.onSelectSkater) {
         this.onSelectSkater(skater.modelUrl, skater);
       }
@@ -1679,7 +1717,9 @@ export class LandingPage {
   }
 
   public getSelectedSkaterName(): string {
-    return SKATER_CHARACTERS[this.currentSkaterIndex]?.name || 'LUKAS';
+    const skater = SKATER_CHARACTERS[this.currentSkaterIndex];
+    if (!skater) return 'LUKAS';
+    return skater.nameKey ? t(skater.nameKey) : skater.name;
   }
 
   public show(): void {
@@ -1694,7 +1734,6 @@ export class LandingPage {
       this.updateProgressionDisplay(this.lastRank, this.lastMissions);
     }
     this.syncRiderNameInput();
-    syncCharacterToggleGroup(this.characterToggleEl, this.selectedCharacterId);
     this.updateActiveSectionVisuals();
     this.handleResize();
   }

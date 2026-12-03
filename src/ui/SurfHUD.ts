@@ -13,39 +13,8 @@ import {
 } from '../services/LeaderboardService';
 import { formatNum, onLangChange, t, TranslationKey } from '../i18n/i18n';
 import type { CrewNpcId } from '../world/ParkCrewEncounters';
-import type { SkaterCharacterId } from '../entities/SkaterVisuals';
 
 export type DriveControlMode = 'arrows' | 'wasd';
-
-/** Sync active/festive state and aria-pressed on a Rider Costume toggle group. */
-export function syncCharacterToggleGroup(
-  container: HTMLElement | null,
-  id: SkaterCharacterId
-): void {
-  if (!container) return;
-  container.classList.toggle('is-santa', id === 'santa');
-  container.querySelectorAll<HTMLButtonElement>('.character-pill-btn[data-character]').forEach((btn) => {
-    const active = btn.dataset.character === id;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-}
-
-/** Bind click handlers on a Rider Costume toggle group. */
-export function bindCharacterToggleGroup(
-  container: HTMLElement | null,
-  onSelect: (id: SkaterCharacterId) => void
-): void {
-  if (!container) return;
-  container.querySelectorAll<HTMLButtonElement>('.character-pill-btn[data-character]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const charId = btn.dataset.character === 'santa' ? 'santa' : 'classic';
-      onSelect(charId);
-      btn.blur();
-    });
-  });
-}
 
 export interface HUDCallbacks {
   onToggleAspect: () => void;
@@ -59,7 +28,6 @@ export interface HUDCallbacks {
   onToggleControlMode?: () => void;
   onToggleTouchControls?: () => void;
   onToggleFullscreen?: () => void;
-  onSelectCharacter?: (id: SkaterCharacterId) => void;
 }
 
 export class SurfHUD {
@@ -219,7 +187,6 @@ export class SurfHUD {
   private btnTouchEl: HTMLButtonElement | null = null;
   private btnFullscreenEl: HTMLButtonElement | null = null;
   private btnHudFullscreenEl: HTMLButtonElement | null = null;
-  private dockCharacterRowEl: HTMLElement | null = null;
 
   // SNAP trick overlays
   private snapBannerEl: HTMLDivElement;
@@ -392,10 +359,6 @@ export class SurfHUD {
     this.btnTouchEl = document.getElementById('btn-touch') as HTMLButtonElement | null;
     this.btnFullscreenEl = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
     this.btnHudFullscreenEl = document.getElementById('btn-hud-fullscreen') as HTMLButtonElement | null;
-    this.dockCharacterRowEl = document.getElementById('dock-character-toggle');
-    bindCharacterToggleGroup(this.dockCharacterRowEl, (charId) => {
-      this.callbacks.onSelectCharacter?.(charId);
-    });
     const btnResetEl = document.getElementById('btn-reset') as HTMLButtonElement;
 
     const bindHudBtn = (btn: HTMLButtonElement | null, action: (() => void) | undefined) => {
@@ -2064,10 +2027,6 @@ export class SurfHUD {
     };
     this.btnQualityEl.textContent = labels[preset];
     this.btnQualityEl.classList.toggle('active-auto', preset === 'auto');
-  }
-
-  public syncCharacterToggle(id: SkaterCharacterId): void {
-    syncCharacterToggleGroup(this.dockCharacterRowEl, id);
   }
 
   public updateTouchButton(enabled: boolean): void {
