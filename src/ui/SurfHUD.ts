@@ -1187,10 +1187,10 @@ export class SurfHUD {
     const anim = this.snapBannerEl.animate(
       [
         { opacity: 0, transform: 'translate3d(-50%, -50%, 0) scale(0.3) skewX(-20deg)', offset: 0 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.12) skewX(-12deg)', offset: 0.08 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.04) skewX(-12deg)', offset: 0.08 },
         { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(0.98) skewX(-12deg)', offset: 0.14 },
         { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.0) skewX(-12deg)', offset: 0.87 },
-        { opacity: 0, transform: 'translate3d(-50%, -62%, 0) scale(1.18) skewX(-12deg)', offset: 1.0 },
+        { opacity: 0, transform: 'translate3d(-50%, -62%, 0) scale(1.04) skewX(-12deg)', offset: 1.0 },
       ],
       {
         duration: SurfHUD.TRICK_BANNER_DURATION_MS,
@@ -1348,7 +1348,7 @@ export class SurfHUD {
         transform: translate3d(-50%, -50%, 0) scale(0.4) skewX(-12deg);
         will-change: transform, opacity;
         font-family: 'Barlow Condensed', 'Impact', sans-serif; font-style: italic;
-        font-size: clamp(64px, 12vw, 150px); font-weight: 900; letter-spacing: 0.04em;
+        font-size: clamp(46px, 8.6vw, 108px); font-weight: 900; letter-spacing: 0.04em;
         color: #f5f5f5; opacity: 0; pointer-events: none; z-index: 60; white-space: nowrap;
         text-transform: uppercase;
         text-shadow: 0 10px 30px rgba(0, 0, 0, 0.75);
@@ -1361,7 +1361,14 @@ export class SurfHUD {
         color: #ff3344;
         text-shadow: 0 10px 36px rgba(255, 51, 68, 0.7), 0 6px 20px rgba(0, 0, 0, 0.85);
       }
-      #hud-snap-banner.long { font-size: clamp(44px, 8.5vw, 116px); }
+      #hud-snap-banner.long { font-size: clamp(32px, 6.1vw, 84px); }
+      body.reel-mode #hud-snap-banner {
+        top: 28%;
+        font-size: clamp(24px, 4.2vw, 40px);
+      }
+      body.reel-mode #hud-snap-banner.long {
+        font-size: clamp(20px, 3.4vw, 32px);
+      }
       #hud-score {
         display: inline-block;
         transition: transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1), color 0.25s ease;
@@ -1410,12 +1417,14 @@ export class SurfHUD {
       #hud-snap-hint.dim { color: #9e9b95; }
       #hud-snap-hint.fail { color: #ff3d5a; border-left: 3px solid #ff3d5a; }
       @media (pointer: coarse), (max-height: 540px), (max-width: 900px) {
-        #hud-snap-banner {
+        #hud-snap-banner,
+        body.reel-mode #hud-snap-banner {
           top: 28%;
-          font-size: clamp(28px, 6.5vw, 52px);
+          font-size: clamp(20px, 4.7vw, 38px);
         }
-        #hud-snap-banner.long {
-          font-size: clamp(22px, 5vw, 40px);
+        #hud-snap-banner.long,
+        body.reel-mode #hud-snap-banner.long {
+          font-size: clamp(16px, 3.6vw, 29px);
         }
         #hud-coach-hint {
           top: 15%;

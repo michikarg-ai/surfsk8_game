@@ -317,11 +317,11 @@
         top: 35%;
         background: var(--yellow);
         color: #121212;
-        padding: 9px 36px 9px 26px;
+        padding: 7px 28px 7px 20px;
         transform: skewX(-12deg) translateX(0);
         font-family: var(--font-hud);
         font-style: italic;
-        font-size: 25px;
+        font-size: 20px;
         font-weight: 900;
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -344,6 +344,11 @@
       #hud-pump-badge.neutral {
         opacity: 0;
         transform: skewX(-12deg) translateX(36px);
+      }
+      body.reel-mode #hud-pump-badge {
+        font-size: 15px;
+        padding: 5px 20px 5px 15px;
+        top: 28%;
       }
 
       /* ---------- Bottom-Left: Speedometer + Segmented Flow + Lean ---------- */
@@ -4131,9 +4136,10 @@
         body.has-touch-controls #hud-combo-box {
           bottom: calc(10px + env(safe-area-inset-bottom, 0px));
         }
-        #hud-pump-badge {
-          font-size: 14px;
-          padding: 5px 18px 5px 14px;
+        #hud-pump-badge,
+        body.reel-mode #hud-pump-badge {
+          font-size: 11px;
+          padding: 4px 14px 4px 11px;
           top: 24%;
         }
         .hud-action-pill {
