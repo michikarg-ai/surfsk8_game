@@ -13,6 +13,7 @@ import { PretzelCollectibles } from './world/PretzelCollectibles';
 import { FlowLineChallenge } from './world/FlowLineChallenge';
 import { AirportFlyover } from './world/AirportFlyover';
 import { PacificPelicanFlyover } from './world/PacificPelicanFlyover';
+import { PacificDolphinPod } from './world/PacificDolphinPod';
 import { PacificBeachLife } from './world/PacificBeachLife';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
@@ -49,6 +50,7 @@ class SurfskateMunichGame {
   public flowLine: FlowLineChallenge;
   public airportFlyover: AirportFlyover;
   public pelicanFlyover: PacificPelicanFlyover;
+  public dolphinPod: PacificDolphinPod;
   public beachLife: PacificBeachLife;
   public pacificSwellEvent: PacificSwellEvent;
   public scooterRider: ScooterRiderNPC;
@@ -215,6 +217,7 @@ class SurfskateMunichGame {
     this.airportFlyover = new AirportFlyover(this.scene, this.audio);
     this.pelicanFlyover = new PacificPelicanFlyover(this.scene);
     this.pelicanFlyover.onFlyoverStart = () => this.audio.playPelicanCall();
+    this.dolphinPod = new PacificDolphinPod(this.scene);
     this.beachLife = new PacificBeachLife(this.scene);
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
@@ -326,6 +329,7 @@ class SurfskateMunichGame {
         : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
     this.pelicanFlyover.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
+    this.dolphinPod.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.beachLife.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
@@ -366,6 +370,7 @@ class SurfskateMunichGame {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
     this.pelicanFlyover.setEnabled(parkId === 'pacifica_bowl');
+    this.dolphinPod.setEnabled(parkId === 'pacifica_bowl');
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
     this.resetPacificaStuntState();
@@ -1906,6 +1911,7 @@ class SurfskateMunichGame {
 
     this.airportFlyover.update(dt, activeParkId);
     this.pelicanFlyover.update(dt, activeParkId);
+    this.dolphinPod.update(dt, activeParkId);
     this.beachLife.update(dt, activeParkId);
     this.scooterRider.update(dt, timeSec, activeParkId);
 
