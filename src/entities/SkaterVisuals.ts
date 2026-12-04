@@ -2709,6 +2709,9 @@ export class SkaterVisuals {
    * transforming the athletic skater silhouette into a plump, jolly Santa physique
    * (round belly, broader waist/hips, barrel chest, padded shoulders & sleeves, sturdy trousers)
    * while tapering strictly to 0.0 at neck collar, wrists, and ankles.
+   * Also renders the 3D black leather belt ridge, plush white fur coat hem, and vertical front
+   * fur placket directly on the multi-bone skinned suit mesh so they deform 100% identically
+   * with `Hips + Spine + Thighs` and can never clip in any crouch, pump, Bertslide, or bail pose.
    */
   private attachSantaPlumpShader(
     material: THREE.Material,
@@ -2717,7 +2720,33 @@ export class SkaterVisuals {
   ): void {
     material.customProgramCacheKey = () => cacheKey;
     material.onBeforeCompile = (shader) => {
-      const glslHelpers = `
+      const bindPosDecls = `
+        float santaTorsoGuard(vec3 p) {
+          return 1.0 - smoothstep(0.25, 0.30, abs(p.z));
+        }
+
+        float santaBeltCenterY(vec3 p) {
+          return 1.268 + 0.06 * clamp(p.x, -0.16, 0.12);
+        }
+
+        float santaHemCenterY(vec3 p) {
+          return 1.128 + 0.010 * smoothstep(-0.05, 0.08, p.x);
+        }
+
+        float santaHemWave(vec3 p) {
+          float ang = atan(p.z, p.x);
+          return 0.0028 * sin(ang * 14.0) + 0.0014 * cos(ang * 25.0 + 1.1);
+        }
+
+        float santaPlacketHalfW(vec3 p) {
+          return 0.027 + 0.0016 * sin(p.y * 92.0) + 0.0009 * cos(p.y * 157.0);
+        }
+      `;
+
+      const vertexHelpers = `
+        ${!isDepthOnly ? 'varying vec3 vSantaBindPos;' : ''}
+        ${bindPosDecls}
+
         vec3 santaTorsoField(vec3 p) {
           float y = p.y;
           float az = abs(p.z);
@@ -2740,8 +2769,8 @@ export class SkaterVisuals {
           float dyW = (y - 1.25) / 0.22;
           float waistLatVert = exp(-dyW * dyW * 1.10) * smoothstep(1.02, 1.11, y) * neckTaper;
 
-          float dyS = (y - 1.13) / 0.085;
-          float skirtFlare = exp(-dyS * dyS) * smoothstep(1.01, 1.07, y);
+          float dyS = (y - 1.105) / 0.090;
+          float skirtFlare = exp(-dyS * dyS) * smoothstep(0.99, 1.05, y);
 
           float dySh = (y - 1.50) / 0.13;
           float shoulderY = exp(-dySh * dySh) * neckTaper;
@@ -2755,15 +2784,60 @@ export class SkaterVisuals {
           dx -= 0.050 * chestVert * frontBias * (0.55 + 0.45 * centerDome) * torsoZ;
           dx += 0.028 * bellyVert * backBias * torsoZ;
           dx += 0.034 * chestVert * backBias * torsoZ;
-          dx -= 0.020 * skirtFlare * frontBias * torsoZ;
-          dx += 0.018 * skirtFlare * backBias * torsoZ;
+          dx -= 0.022 * skirtFlare * frontBias * torsoZ;
+          dx += 0.022 * skirtFlare * backBias * torsoZ;
 
           dz += signZ * 0.064 * waistLatVert * sideBias * torsoZ;
-          dz += signZ * 0.020 * skirtFlare * sideBias * torsoZ;
+          dz += signZ * 0.022 * skirtFlare * sideBias * torsoZ;
           dz += signZ * 0.026 * shoulderCapMask;
           dy += 0.004 * shoulderCapMask * smoothstep(0.11, 0.24, az);
 
           return vec3(dx, dy, dz);
+        }
+
+        float santaSurfaceOffset(vec3 p) {
+          float y = p.y;
+          float az = abs(p.z);
+
+          float neckTaper = 1.0 - smoothstep(1.56, 1.675, y);
+          float ankleTaper = smoothstep(0.32, 0.44, y);
+          float wristTaper = 1.0 - smoothstep(0.41, 0.485, az);
+
+          float torsoY = smoothstep(1.00, 1.11, y) * neckTaper;
+          float torsoZ = 1.0 - smoothstep(0.185, 0.285, az);
+          float torsoMask = torsoY * torsoZ;
+
+          float sleeveMask = smoothstep(0.16, 0.28, az) * smoothstep(1.16, 1.26, y) * wristTaper;
+          float sleeveUpper = 1.0 - smoothstep(0.32, 0.44, az);
+          float sleevePad = (0.022 * sleeveUpper + 0.016 * (1.0 - sleeveUpper)) * sleeveMask;
+
+          float legMask = ankleTaper * (1.0 - smoothstep(1.04, 1.16, y));
+          float thighBoost = smoothstep(0.60, 0.95, y);
+          float crotchGuard = min(1.0, 0.35 + 0.65 * smoothstep(0.015, 0.075, az));
+          float legPad = (0.017 + 0.011 * thighBoost) * legMask * crotchGuard;
+
+          float coatPad = 0.016 * torsoMask;
+
+          // Skinned 3D trim offsets: raised black belt, plush fur coat hem, and vertical front placket
+          float guard = santaTorsoGuard(p);
+          float beltDy = abs(y - santaBeltCenterY(p));
+          float beltBulge = (1.0 - smoothstep(0.020, 0.042, beltDy)) * guard;
+
+          float hemCenter = santaHemCenterY(p);
+          float hemDy = abs(y - hemCenter);
+          float ang = atan(p.z, p.x);
+          float hemFluff = 1.0 + 0.06 * sin(ang * 8.0);
+          float hemBulge = (1.0 - smoothstep(0.020, 0.042, hemDy)) * guard;
+
+          float frontMask = smoothstep(-0.035, -0.080, p.x);
+          float placketZ = 1.0 - smoothstep(0.020, 0.042, az);
+          float placketY = smoothstep(hemCenter - 0.015, hemCenter + 0.015, y) * (1.0 - smoothstep(1.655, 1.685, y));
+          float placketBulge = frontMask * placketZ * placketY * (1.0 - beltBulge);
+
+          return coatPad + sleevePad + legPad
+            + 0.012 * beltBulge
+            + 0.018 * hemBulge * hemFluff
+            + 0.012 * placketBulge;
         }
 
         vec3 santaDeformPos(vec3 p, vec3 n) {
@@ -2774,7 +2848,7 @@ export class SkaterVisuals {
           float ankleTaper = smoothstep(0.32, 0.44, y);
           float wristTaper = 1.0 - smoothstep(0.41, 0.485, az);
 
-          float torsoY = smoothstep(1.02, 1.13, y) * neckTaper;
+          float torsoY = smoothstep(1.00, 1.11, y) * neckTaper;
           float torsoZ = 1.0 - smoothstep(0.185, 0.285, az);
           float torsoMask = torsoY * torsoZ;
 
@@ -2782,19 +2856,33 @@ export class SkaterVisuals {
           float sleeveUpper = 1.0 - smoothstep(0.32, 0.44, az);
           float sleevePad = (0.022 * sleeveUpper + 0.016 * (1.0 - sleeveUpper)) * sleeveMask;
 
-          float legMask = ankleTaper * (1.0 - smoothstep(1.06, 1.18, y));
+          float legMask = ankleTaper * (1.0 - smoothstep(1.04, 1.16, y));
           float thighBoost = smoothstep(0.60, 0.95, y);
           float crotchGuard = min(1.0, 0.35 + 0.65 * smoothstep(0.015, 0.075, az));
           float legPad = (0.017 + 0.011 * thighBoost) * legMask * crotchGuard;
 
           float coatPad = 0.016 * torsoMask;
 
+          float guard = santaTorsoGuard(p);
+          float beltDy = abs(y - santaBeltCenterY(p));
+          float beltBulge = (1.0 - smoothstep(0.020, 0.042, beltDy)) * guard;
+
+          float hemCenter = santaHemCenterY(p);
+          float hemDy = abs(y - hemCenter);
+          float ang = atan(p.z, p.x);
+          float hemFluff = 1.0 + 0.06 * sin(ang * 8.0);
+          float hemBulge = (1.0 - smoothstep(0.020, 0.042, hemDy)) * guard;
+
+          float frontMask = smoothstep(-0.035, -0.080, p.x);
+          float placketZ = 1.0 - smoothstep(0.020, 0.042, az);
+          float placketY = smoothstep(hemCenter - 0.015, hemCenter + 0.015, y) * (1.0 - smoothstep(1.655, 1.685, y));
+          float placketBulge = frontMask * placketZ * placketY * (1.0 - beltBulge);
+
+          float xzPad = coatPad + sleevePad + legPad + 0.012 * beltBulge + 0.018 * hemBulge * hemFluff + 0.012 * placketBulge;
+          float yPad = coatPad * 0.35 + sleevePad * 0.75 + legPad * 0.45 + 0.006 * beltBulge + 0.009 * hemBulge * hemFluff + 0.007 * placketBulge;
+
           vec3 field = santaTorsoField(p);
-          return p + field + vec3(
-            n.x * (coatPad + sleevePad + legPad),
-            n.y * (coatPad * 0.35 + sleevePad * 0.75 + legPad * 0.45),
-            n.z * (coatPad + sleevePad + legPad)
-          );
+          return p + field + vec3(n.x * xzPad, n.y * yPad, n.z * xzPad);
         }
 
         vec3 santaDeformNormal(vec3 p, vec3 n) {
@@ -2803,8 +2891,9 @@ export class SkaterVisuals {
           vec3 t2 = cross(n, t1);
           float eps = 0.008;
           vec3 f0 = santaTorsoField(p);
-          vec3 dp1 = t1 * eps + (santaTorsoField(p + t1 * eps) - f0);
-          vec3 dp2 = t2 * eps + (santaTorsoField(p + t2 * eps) - f0);
+          float o0 = santaSurfaceOffset(p);
+          vec3 dp1 = t1 * eps + (santaTorsoField(p + t1 * eps) - f0) + n * (santaSurfaceOffset(p + t1 * eps) - o0);
+          vec3 dp2 = t2 * eps + (santaTorsoField(p + t2 * eps) - f0) + n * (santaSurfaceOffset(p + t2 * eps) - o0);
           vec3 nOut = normalize(cross(dp1, dp2));
           return dot(nOut, n) > 0.15 ? nOut : n;
         }
@@ -2812,7 +2901,7 @@ export class SkaterVisuals {
 
       shader.vertexShader = shader.vertexShader.replace(
         'void main()',
-        `${glslHelpers}\nvoid main()`
+        `${vertexHelpers}\nvoid main()`
       );
 
       if (!isDepthOnly) {
@@ -2824,8 +2913,117 @@ export class SkaterVisuals {
 
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>\ntransformed = santaDeformPos(transformed, normal);`
+        `#include <begin_vertex>\n${!isDepthOnly ? 'vSantaBindPos = position;' : ''}\ntransformed = santaDeformPos(transformed, normal);`
       );
+
+      if (!isDepthOnly) {
+        const fragHelpers = `
+          varying vec3 vSantaBindPos;
+          ${bindPosDecls}
+
+          void santaComputeTrimMasks(
+            vec3 p,
+            out float beltMask,
+            out float beltDy,
+            out float beltEdgeCrease,
+            out float furMask,
+            out float hemTopCrease,
+            out float placketEdgeCrease
+          ) {
+            float guard = santaTorsoGuard(p);
+
+            // 1. Continuous 360-degree black leather waist belt
+            float beltY = santaBeltCenterY(p);
+            beltDy = abs(p.y - beltY);
+            beltMask = (1.0 - smoothstep(0.027, 0.032, beltDy)) * guard;
+            beltEdgeCrease = smoothstep(0.027, 0.033, beltDy) * (1.0 - smoothstep(0.033, 0.043, beltDy)) * guard;
+
+            // 2. Plush snow-white fur coat hem wrapping front, sides & back along coat bottom rim
+            float hemCenter = santaHemCenterY(p) + santaHemWave(p);
+            float hemDy = abs(p.y - hemCenter);
+            float hemMask = (1.0 - smoothstep(0.025, 0.030, hemDy)) * guard;
+            hemTopCrease = smoothstep(0.025, 0.030, hemDy) * (1.0 - smoothstep(0.030, 0.041, hemDy)) * guard;
+
+            // 3. Continuous vertical front fur placket from hem to neck collar (under belt)
+            float frontMask = smoothstep(-0.040, -0.075, p.x);
+            float halfW = santaPlacketHalfW(p);
+            float az = abs(p.z);
+            float placketY = smoothstep(hemCenter - 0.015, hemCenter + 0.010, p.y) * (1.0 - smoothstep(1.660, 1.678, p.y));
+            float placketRaw = frontMask * (1.0 - smoothstep(halfW - 0.0025, halfW + 0.0025, az)) * placketY;
+            placketEdgeCrease = frontMask
+              * smoothstep(halfW, halfW + 0.004, az)
+              * (1.0 - smoothstep(halfW + 0.004, halfW + 0.012, az))
+              * smoothstep(hemCenter + 0.025, hemCenter + 0.045, p.y)
+              * (1.0 - smoothstep(1.655, 1.675, p.y))
+              * (1.0 - beltMask);
+
+            furMask = clamp(max(hemMask, placketRaw) * (1.0 - beltMask), 0.0, 1.0);
+          }
+        `;
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          'void main()',
+          `${fragHelpers}\nvoid main()`
+        );
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          float sBeltMask, sBeltDy, sBeltCrease, sFurMask, sHemCrease, sPlacketCrease;
+          santaComputeTrimMasks(vSantaBindPos, sBeltMask, sBeltDy, sBeltCrease, sFurMask, sHemCrease, sPlacketCrease);
+
+          // Soft seam AO shadows on crimson velvet next to belt, hem & placket
+          diffuseColor.rgb *= (1.0
+            - 0.24 * sBeltCrease * (1.0 - sBeltMask)
+            - 0.18 * sHemCrease * (1.0 - sFurMask)
+            - 0.18 * sPlacketCrease * (1.0 - sFurMask));
+
+          // Plush snow-white fleece (#f3f5fa linear) with organic curly wool micro-texture
+          float sCurl = sin(vSantaBindPos.x * 130.0 + sin(vSantaBindPos.y * 110.0))
+                      * cos(vSantaBindPos.z * 135.0 + sin(vSantaBindPos.y * 95.0));
+          float sWoolShade = 0.96 + 0.045 * sCurl;
+          vec3 sFurAlbedo = vec3(0.896, 0.913, 0.956) * sWoolShade;
+          diffuseColor.rgb = mix(diffuseColor.rgb, sFurAlbedo, sFurMask);
+
+          // Rich supple black leather (#14151a linear) with beveled edges, subtle stitching & rear keeper loop
+          float sAng = atan(vSantaBindPos.z, vSantaBindPos.x);
+          float sStitchLine = smoothstep(0.0225, 0.0245, sBeltDy) * (1.0 - smoothstep(0.0245, 0.0268, sBeltDy));
+          float sStitchDash = step(0.38, fract(sAng * 30.0));
+          float sEdgeShade = 0.78 + 0.25 * clamp(1.0 - sBeltDy / 0.034, 0.0, 1.0);
+          float sRearLoop = smoothstep(0.045, 0.075, vSantaBindPos.x)
+            * (1.0 - smoothstep(0.015, 0.020, abs(vSantaBindPos.z)))
+            * sBeltMask;
+          vec3 sBeltAlbedo = vec3(0.0070, 0.0076, 0.0103) * sEdgeShade;
+          sBeltAlbedo += vec3(0.012, 0.012, 0.015) * sStitchLine * sStitchDash;
+          sBeltAlbedo = mix(sBeltAlbedo, vec3(0.0048, 0.0052, 0.0072), 0.55 * sRearLoop);
+          diffuseColor.rgb = mix(diffuseColor.rgb, sBeltAlbedo, sBeltMask);
+          `
+        );
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, 0.90, sFurMask);
+          roughnessFactor = mix(roughnessFactor, 0.34, sBeltMask);
+          `
+        );
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+          metalnessFactor = mix(metalnessFactor, 0.0, sFurMask);
+          metalnessFactor = mix(metalnessFactor, 0.12, sBeltMask);
+          `
+        );
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.012, 0.013, 0.017), sFurMask);
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.0), sBeltMask);
+          `
+        );
+      }
     };
   }
 
@@ -3289,11 +3487,6 @@ export class SkaterVisuals {
       emissive: new THREE.Color('#1e0305'),
       emissiveIntensity: 0.07,
     });
-    const leatherMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18191e'),
-      roughness: 0.34,
-      metalness: 0.14,
-    });
     const goldMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#f2c14e'),
       roughness: 0.24,
@@ -3310,7 +3503,7 @@ export class SkaterVisuals {
       emissive: new THREE.Color('#181a22'),
       emissiveIntensity: 0.06,
     });
-    this.santaMaterials.push(furMat, beardMat, beardBaseMat, velvetMat, leatherMat, goldMat, mittenMat);
+    this.santaMaterials.push(furMat, beardMat, beardBaseMat, velvetMat, goldMat, mittenMat);
 
     // Geometry helper utilities (disposes temporary component geos immediately after merge)
     const xform = (
@@ -3425,143 +3618,6 @@ export class SkaterVisuals {
       geo.setIndex(indices);
       geo.computeVertexNormals();
       return [geo];
-    };
-
-    /** Continuous sculpted plush fur placket strip lofted along a 3D curve (no sphere snowballs!). */
-    const makePlushFurStrip = (
-      curve: THREE.CatmullRomCurve3,
-      halfW: number,
-      thick: number,
-      uSteps = 22
-    ): THREE.BufferGeometry => {
-      const vSteps = 12;
-      const positions: number[] = [];
-      const uvs: number[] = [];
-      const indices: number[] = [];
-      const fwd = new THREE.Vector3();
-      const right = new THREE.Vector3(1, 0, 0);
-      const out = new THREE.Vector3();
-
-      for (let iu = 0; iu <= uSteps; iu++) {
-        const t = iu / uSteps;
-        const pt = curve.getPoint(t);
-        curve.getTangent(t, fwd).normalize();
-        out.crossVectors(right, fwd).normalize();
-        const endPinch = 0.72 + 0.28 * Math.sin(Math.PI * (0.08 + 0.84 * t));
-        const wave = 1.0 + 0.06 * Math.sin(t * Math.PI * 8.0);
-
-        for (let iv = 0; iv <= vSteps; iv++) {
-          const vf = iv / vSteps;
-          const phi = vf * Math.PI * 2;
-          const px = Math.cos(phi) * halfW * endPinch * wave;
-          const pz = Math.sin(phi) * thick * (Math.sin(phi) >= 0 ? 1.0 : 0.65) * endPinch;
-          positions.push(pt.x + right.x * px + out.x * pz, pt.y + right.y * px + out.y * pz, pt.z + right.z * px + out.z * pz);
-          uvs.push(vf * 2.0, t * 3.0);
-        }
-      }
-
-      const row = vSteps + 1;
-      for (let iu = 0; iu < uSteps; iu++) {
-        for (let iv = 0; iv < vSteps; iv++) {
-          const a = iu * row + iv;
-          const b = (iu + 1) * row + iv;
-          const c = iu * row + (iv + 1);
-          const d = (iu + 1) * row + (iv + 1);
-          indices.push(a, b, c, b, d, c);
-        }
-      }
-      // Close start & end caps
-      const startCenter = positions.length / 3;
-      const p0 = curve.getPoint(0);
-      positions.push(p0.x, p0.y, p0.z);
-      uvs.push(0.5, 0);
-      for (let iv = 0; iv < vSteps; iv++) {
-        indices.push(startCenter, iv + 1, iv);
-      }
-      const endCenter = positions.length / 3;
-      const p1 = curve.getPoint(1);
-      positions.push(p1.x, p1.y, p1.z);
-      uvs.push(0.5, 1);
-      const baseEnd = uSteps * row;
-      for (let iv = 0; iv < vSteps; iv++) {
-        indices.push(endCenter, baseEnd + iv, baseEnd + iv + 1);
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      geo.setIndex(indices);
-      geo.computeVertexNormals();
-      return geo;
-    };
-
-    /**
-     * Sculpted 3D contoured belt ring with real leather thickness (outer, inner, top, bottom faces).
-     */
-    const makeContouredBeltBand = (
-      rx: number,
-      rz: number,
-      height: number,
-      thick: number,
-      yCenter: number,
-      zCenter: number,
-      tiltX: number,
-      segs = 48
-    ): THREE.BufferGeometry => {
-      const positions: number[] = [];
-      const uvs: number[] = [];
-      const indices: number[] = [];
-      const cosT = Math.cos(tiltX);
-      const sinT = Math.sin(tiltX);
-      // 4 corners in cross-section: outer extends +thick outward from inner radius (rx, rz)
-      const hh = height * 0.5;
-      const profile: Array<[number, number]> = [
-        [thick, -hh],
-        [thick, hh],
-        [0, hh * 0.96],
-        [0, -hh * 0.96],
-        [thick, -hh],
-      ];
-
-      for (let iu = 0; iu <= segs; iu++) {
-        const uf = iu / segs;
-        const a = uf * Math.PI * 2;
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
-        const bx = ca * rx;
-        const bz = sa * rz;
-        const nLen = Math.hypot(ca / rx, sa / rz) || 1;
-        const ox = (ca / rx) / nLen;
-        const oz = (sa / rz) / nLen;
-
-        for (let iv = 0; iv < profile.length; iv++) {
-          const [dr, dy] = profile[iv];
-          const lx = bx + ox * dr;
-          const lz = bz + oz * dr;
-          const ty = dy * cosT - lz * sinT + yCenter;
-          const tz = dy * sinT + lz * cosT + zCenter;
-          positions.push(lx, ty, tz);
-          uvs.push(uf * 4.0, iv / 4.0);
-        }
-      }
-
-      const row = profile.length;
-      for (let iu = 0; iu < segs; iu++) {
-        for (let iv = 0; iv < row - 1; iv++) {
-          const a = iu * row + iv;
-          const b = (iu + 1) * row + iv;
-          const c = iu * row + (iv + 1);
-          const d = (iu + 1) * row + (iv + 1);
-          indices.push(a, b, c, b, d, c);
-        }
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      geo.setIndex(indices);
-      geo.computeVertexNormals();
-      return geo;
     };
 
     /**
@@ -3786,94 +3842,50 @@ export class SkaterVisuals {
     };
 
     // -------------------------------------------------------------------------
-    // 3. TORSO: Contoured Black Leather Belt + Big Gold Buckle (mounted on `Spine`)
+    // 3. TORSO: Front Beveled 3D Gold Belt Buckle (mounted on `Spine`)
+    //    (The black leather belt band, plush fur coat hem, and vertical front
+    //     fur placket are rendered directly on the multi-bone skinned suit mesh
+    //     via `attachSantaPlumpShader` so they never clip in any crouch pose.)
     // -------------------------------------------------------------------------
     const spineBone = this.bones.Spine;
     if (spineBone) {
-      const beltGroup = new THREE.Group();
-      beltGroup.name = 'SantaBelt_Group';
-      beltGroup.visible = this.characterId === 'santa';
-      spineBone.add(beltGroup);
-      this.santaAttachments.push(beltGroup);
-
-      // Waist of inflated Santa belly in `Spine`: snug fit around sides (`rx=0.273`) & plump forward belly (`rz=0.208`, `cz=0.092`)
-      const beltTilt = 0.016;
-      const leatherGeos: THREE.BufferGeometry[] = [
-        makeContouredBeltBand(0.273, 0.208, 0.062, 0.012, 0.042, 0.092, beltTilt, 52),
-        // Belt tongue strap passing cleanly through buckle & overlapping right side of belly
-        xform(new THREE.BoxGeometry(0.068, 0.048, 0.012), [0.044, 0.041, 0.304], [beltTilt, -0.18, 0]),
-        // Dark leather backing pad behind the gold buckle window
-        xform(new THREE.BoxGeometry(0.082, 0.052, 0.010), [0, 0.041, 0.301], [beltTilt, 0, 0]),
-        // Rear belt keeper loop (visible from 3rd-person skate camera!)
-        xform(new THREE.BoxGeometry(0.036, 0.068, 0.014), [0, 0.043, -0.120], [beltTilt, 0, 0]),
-      ];
-      mergeAndAdd(leatherGeos, leatherMat, 'SantaBelt_Leather', beltGroup, false);
-
-      // Gleaming Gold Front Buckle (hugging belly curve) + Rear Gold Clasp & Studs
+      const beltTilt = 0.0;
+      const buckleY = 0.075; // aligned with skinned belt center at front belly (bindY = 1.258)
+      const buckleZ = 0.315; // sits proudly +0.015m ahead of the skinned belt ridge without sinking in deep crouch
       const goldGeos: THREE.BufferGeometry[] = [
-        xform(new THREE.BoxGeometry(0.104, 0.015, 0.016), [0, 0.075, 0.308], [beltTilt, 0, 0]),
-        xform(new THREE.BoxGeometry(0.104, 0.015, 0.016), [0, 0.007, 0.310], [beltTilt, 0, 0]),
-        xform(new THREE.BoxGeometry(0.015, 0.082, 0.016), [-0.045, 0.041, 0.306], [beltTilt, 0.14, 0]),
-        xform(new THREE.BoxGeometry(0.015, 0.082, 0.016), [0.045, 0.041, 0.306], [beltTilt, -0.14, 0]),
+        // Top & bottom beveled gold bars hugging the skinned black leather belt
+        xform(new THREE.BoxGeometry(0.106, 0.015, 0.022), [0, buckleY + 0.034, buckleZ], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.106, 0.015, 0.022), [0, buckleY - 0.034, buckleZ + 0.001], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.098, 0.009, 0.010), [0, buckleY + 0.034, buckleZ + 0.010], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.098, 0.009, 0.010), [0, buckleY - 0.034, buckleZ + 0.011], [beltTilt, 0, 0]),
+        // Left & right angled frame bars + stepped front bevels
+        xform(new THREE.BoxGeometry(0.015, 0.083, 0.022), [-0.045, buckleY, buckleZ - 0.002], [beltTilt, 0.14, 0]),
+        xform(new THREE.BoxGeometry(0.015, 0.083, 0.022), [0.045, buckleY, buckleZ - 0.002], [beltTilt, -0.14, 0]),
+        xform(new THREE.BoxGeometry(0.009, 0.075, 0.010), [-0.045, buckleY, buckleZ + 0.008], [beltTilt, 0.14, 0]),
+        xform(new THREE.BoxGeometry(0.009, 0.075, 0.010), [0.045, buckleY, buckleZ + 0.008], [beltTilt, -0.14, 0]),
         // Buckle center bar & prong
-        xform(new THREE.BoxGeometry(0.010, 0.064, 0.016), [-0.004, 0.041, 0.310], [beltTilt, 0, 0]),
-        xform(new THREE.BoxGeometry(0.032, 0.009, 0.012), [0.012, 0.041, 0.314], [beltTilt, 0, 0]),
-        // Rear gold clasp & rivets (clearly visible from 3rd-person camera!)
-        xform(new THREE.BoxGeometry(0.060, 0.028, 0.014), [0, 0.043, -0.122], [beltTilt, 0, 0]),
-        xform(new THREE.SphereGeometry(0.008, 10, 8), [-0.050, 0.043, -0.120]),
-        xform(new THREE.SphereGeometry(0.008, 10, 8), [0.050, 0.043, -0.120]),
+        xform(new THREE.BoxGeometry(0.011, 0.066, 0.022), [-0.004, buckleY, buckleZ + 0.002], [beltTilt, 0, 0]),
+        xform(new THREE.BoxGeometry(0.034, 0.009, 0.016), [0.012, buckleY, buckleZ + 0.007], [beltTilt, 0, 0]),
       ];
-      mergeAndAdd(goldGeos, goldMat, 'SantaBelt_GoldBuckle', beltGroup, false);
-
-      // Lower continuous plush fur placket strip bridging below the belt neatly to coat hem
-      const lowerPlacketCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.012, 0.296),
-        new THREE.Vector3(0, -0.022, 0.289),
-        new THREE.Vector3(0, -0.052, 0.271),
-      ]);
-      mergeAndAdd(
-        [makePlushFurStrip(lowerPlacketCurve, 0.026, 0.015, 12)],
-        furMat,
-        'SantaCoat_LowerPlacket',
-        beltGroup,
-        false
-      );
+      mergeAndAdd(goldGeos, goldMat, 'SantaBelt_GoldBuckle', spineBone);
     }
 
     // -------------------------------------------------------------------------
-    // 4. COAT HEM: Wider Plush Snow-White Fur Skirt Ring (mounted on `Hips`)
-    // -------------------------------------------------------------------------
-    const hipsBone = this.bones.Hips;
-    if (hipsBone) {
-      const hemGeos = makePlushFurRing(0.248, 0.194, 0.031, 38, 1.06, -0.045, 0.050, 0.08);
-      mergeAndAdd(hemGeos, furMat, 'SantaCoat_FurHem', hipsBone);
-    }
-
-    // -------------------------------------------------------------------------
-    // 5. COLLAR & CURVED FRONT PLACKET (mounted on `Spine2`)
+    // 4. COLLAR & GOLD COAT BUTTONS (mounted on `Spine2`)
     // -------------------------------------------------------------------------
     const spine2Bone = this.bones.Spine2;
     if (spine2Bone) {
-      const collarAndPlacketGeos: THREE.BufferGeometry[] = [
-        // Single plush snow-white fleece neck collar & rear mantle (clean seam-free chest fit)
+      const collarGeos: THREE.BufferGeometry[] = [
+        // Plush snow-white fleece neck collar & rear mantle (clean seam-free chest fit)
         ...makePlushFurRing(0.148, 0.092, 0.031, 34, 1.18, 0.304, 0.075, 0.20),
       ];
+      mergeAndAdd(collarGeos, furMat, 'SantaCoat_FurCollar', spine2Bone);
 
-      // Smooth continuous curved plush fur front placket arching over barrel chest & upper belly
-      const placketCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.286, 0.168),
-        new THREE.Vector3(0, 0.215, 0.221),
-        new THREE.Vector3(0, 0.135, 0.270),
-        new THREE.Vector3(0, 0.055, 0.285),
-      ]);
-      collarAndPlacketGeos.push(makePlushFurStrip(placketCurve, 0.026, 0.015, 22));
-      mergeAndAdd(collarAndPlacketGeos, furMat, 'SantaCoat_FurCollarPlacket', spine2Bone);
-
-      // Gleaming gold coat buttons nestled cleanly on top of the curved placket
+      // Gleaming gold coat buttons nestled cleanly on top of the skinned vertical front placket
       const chestGoldGeos: THREE.BufferGeometry[] = [
-        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.224, 0.230], undefined, [1.0, 1.0, 0.65]),
-        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.152, 0.276], undefined, [1.0, 1.0, 0.65]),
-        xform(new THREE.SphereGeometry(0.0095, 12, 10), [0, 0.084, 0.292], undefined, [1.0, 1.0, 0.65]),
+        xform(new THREE.SphereGeometry(0.010, 12, 10), [0, 0.212, 0.226], undefined, [1.0, 1.0, 0.75]),
+        xform(new THREE.SphereGeometry(0.010, 12, 10), [0, 0.144, 0.271], undefined, [1.0, 1.0, 0.75]),
+        xform(new THREE.SphereGeometry(0.010, 12, 10), [0, 0.080, 0.285], undefined, [1.0, 1.0, 0.75]),
       ];
       mergeAndAdd(chestGoldGeos, goldMat, 'SantaCoat_Buttons', spine2Bone);
     }
