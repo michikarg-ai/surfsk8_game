@@ -81,6 +81,12 @@ export class SurfHUD {
   private truckDialFrontEl: HTMLElement;
   private leanReadoutEl: HTMLElement;
 
+  private topLeftStackEl: HTMLElement | null = null;
+  private hudBottomEl: HTMLElement | null = null;
+  private bottomLeftClusterEl: HTMLElement | null = null;
+  private lastTouchLayoutActive: boolean | null = null;
+  private touchBodyObserver: MutationObserver | null = null;
+
   // Progression, Hot-Spot & Summary Modal elements
   private hotSpotPillEl: HTMLElement | null = null;
   private hotSpotPillTextEl: HTMLElement | null = null;
@@ -382,9 +388,48 @@ export class SurfHUD {
     bindHudBtn(this.btnQualityEl, () => this.callbacks.onCycleQuality?.());
     bindHudBtn(btnResetEl, () => this.callbacks.onResetSession());
 
+    this.topLeftStackEl = document.querySelector<HTMLElement>('.hud-top-left-stack');
+    this.hudBottomEl = document.querySelector<HTMLElement>('.hud-bottom');
+    this.bottomLeftClusterEl = document.getElementById('hud-bottom-left');
+    this.syncTouchLayout(document.body.classList.contains('has-touch-controls'));
+    if (typeof MutationObserver !== 'undefined') {
+      this.touchBodyObserver = new MutationObserver(() => {
+        this.syncTouchLayout(document.body.classList.contains('has-touch-controls'));
+      });
+      this.touchBodyObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+
     onLangChange(() => {
       this.refreshLocalizedUI();
     });
+  }
+
+  /**
+   * Reparents `#hud-bottom-left` (speedometer + flow/lean cluster) into
+   * `.hud-top-left-stack` when touch controls are active so CSS flex flow
+   * places it cleanly below Score Bar / Hot-Spot / Challenges with zero
+   * overlap, and restores it to `.hud-bottom` on desktop non-touch.
+   */
+  public syncTouchLayout(hasTouchControls: boolean): void {
+    const cluster = this.bottomLeftClusterEl;
+    if (!cluster) return;
+    if (this.lastTouchLayoutActive === hasTouchControls) return;
+    this.lastTouchLayoutActive = hasTouchControls;
+
+    if (hasTouchControls) {
+      if (this.topLeftStackEl && cluster.parentElement !== this.topLeftStackEl) {
+        this.topLeftStackEl.appendChild(cluster);
+      }
+    } else if (this.hudBottomEl && cluster.parentElement !== this.hudBottomEl) {
+      if (this.comboContainerEl && this.comboContainerEl.parentElement === this.hudBottomEl) {
+        this.hudBottomEl.insertBefore(cluster, this.comboContainerEl);
+      } else {
+        this.hudBottomEl.prepend(cluster);
+      }
+    }
   }
 
   private refreshLocalizedUI(): void {

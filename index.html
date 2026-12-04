@@ -150,6 +150,10 @@
         align-items: flex-start;
         gap: 6px;
       }
+      body.reel-mode .hud-top-left-stack {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
       body.reel-mode .score-card {
         flex: 1 1 auto;
         min-width: 0;
@@ -2978,16 +2982,63 @@
       /* Adjust HUD elements when touch controls are visible */
       body.has-touch-controls #hud-bottom-left,
       body.has-touch-controls .bottom-left-cluster {
-        position: absolute;
-        top: calc(96px + env(safe-area-inset-top, 0px));
-        left: max(16px, env(safe-area-inset-left, 16px));
+        position: relative;
+        top: auto;
+        left: auto;
         bottom: auto;
+        margin-top: 2px;
         margin-bottom: 0;
-        transform: scale(0.72);
-        transform-origin: top left;
+        transform: none;
         z-index: 25;
-        gap: 16px;
-        transition: transform 0.2s ease, top 0.2s ease, left 0.2s ease;
+        gap: 12px;
+        align-items: flex-end;
+        max-width: 100%;
+      }
+      body.has-touch-controls #hud-speed {
+        font-size: 62px;
+      }
+      body.has-touch-controls .speedo-unit {
+        font-size: 11px;
+        margin-top: 5px;
+      }
+      body.has-touch-controls .pump-surge-tag {
+        left: calc(100% + 8px);
+        top: -4px;
+        font-size: 10px;
+        padding: 1.5px 7px;
+      }
+      body.has-touch-controls .flow-card {
+        width: 186px;
+        gap: 5px;
+      }
+      body.has-touch-controls .flow-title {
+        font-size: 10.5px;
+      }
+      body.has-touch-controls #hud-flow-pct {
+        font-size: 16px;
+      }
+      body.has-touch-controls .flow-bar-track {
+        height: 11px;
+        gap: 3px;
+      }
+      body.has-touch-controls .telemetry-row {
+        margin-top: 1px;
+      }
+      body.has-touch-controls .truck-widget {
+        gap: 6px;
+      }
+      body.has-touch-controls .lean-label {
+        font-size: 9.5px;
+      }
+      body.has-touch-controls .truck-dial {
+        width: 15px;
+        height: 15px;
+      }
+      body.has-touch-controls #hud-truck-front {
+        width: 9px;
+      }
+      body.has-touch-controls #hud-lean-deg {
+        font-size: 11px;
       }
       body.has-touch-controls .dock-toggle .key-cap {
         display: none !important;
@@ -3013,10 +3064,14 @@
       }
       body.reel-mode.has-touch-controls #hud-bottom-left,
       body.reel-mode.has-touch-controls .bottom-left-cluster {
-        top: calc(88px + env(safe-area-inset-top, 0px));
-        left: max(12px, env(safe-area-inset-left, 12px));
-        transform: scale(0.68);
-        transform-origin: top left;
+        gap: 10px;
+      }
+      body.reel-mode.has-touch-controls #hud-speed {
+        font-size: 48px;
+      }
+      body.reel-mode.has-touch-controls .flow-card {
+        width: 132px;
+        gap: 4px;
       }
 
       /* Left zone: Ergonomic 4-Way Carve Rocker & Push/Brake Steuerkreuz (#touch-left) */
@@ -3378,24 +3433,53 @@
       @media (max-width: 960px), (max-height: 540px) {
         body.has-touch-controls #hud-bottom-left,
         body.has-touch-controls .bottom-left-cluster {
-          position: absolute !important;
-          top: calc(84px + env(safe-area-inset-top, 0px)) !important;
-          left: max(12px, env(safe-area-inset-left, 12px)) !important;
-          bottom: auto !important;
-          margin-bottom: 0 !important;
-          transform: scale(0.62) !important;
-          transform-origin: top left !important;
-          gap: 14px !important;
+          position: relative;
+          top: auto;
+          left: auto;
+          bottom: auto;
+          margin-top: 2px;
+          margin-bottom: 0;
+          transform: none;
+          gap: 10px;
         }
-        body.reel-mode.has-touch-controls #hud-bottom-left,
-        body.reel-mode.has-touch-controls .bottom-left-cluster {
-          top: calc(88px + env(safe-area-inset-top, 0px)) !important;
+        body.has-touch-controls #hud-speed,
+        body.reel-mode.has-touch-controls #hud-speed {
+          font-size: 48px;
         }
-        body.has-touch-controls #hud-speed {
-          font-size: 76px;
+        body.has-touch-controls .speedo-unit {
+          font-size: 10px;
+          margin-top: 4px;
         }
-        body.has-touch-controls .flow-card {
-          width: 184px;
+        body.has-touch-controls .pump-surge-tag {
+          left: calc(100% + 6px);
+          top: -4px;
+          font-size: 9.5px;
+          padding: 1px 6px;
+        }
+        body.has-touch-controls .flow-card,
+        body.reel-mode.has-touch-controls .flow-card {
+          width: 132px;
+          gap: 4px;
+        }
+        body.has-touch-controls .flow-title {
+          font-size: 9.5px;
+        }
+        body.has-touch-controls #hud-flow-pct {
+          font-size: 14.5px;
+        }
+        body.has-touch-controls .flow-bar-track {
+          height: 9px;
+          gap: 2.5px;
+        }
+        body.has-touch-controls .lean-label {
+          font-size: 9px;
+        }
+        body.has-touch-controls .truck-dial {
+          width: 14px;
+          height: 14px;
+        }
+        body.has-touch-controls #hud-lean-deg {
+          font-size: 10px;
         }
         body.has-touch-controls .dock-toggle .toggle-label {
           padding: 5px 10px;
@@ -4533,6 +4617,9 @@
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
+      }
+      .hud-status-pills:not(:has(> :not(.hidden))) {
+        display: none;
       }
       .hud-hotspot-pill {
         display: inline-flex;
