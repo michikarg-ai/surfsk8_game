@@ -3,7 +3,7 @@ import * as THREE from 'three';
 interface DolphinLeapSpec {
   /** Local elapsed time offset from pod start at which this leap reaches its apex */
   apexTime: number;
-  /** Peak height above OCEAN_Y (in meters, 2.2m - 3.4m) */
+  /** Peak height above OCEAN_Y (in meters, 1.1m - 1.7m) */
   peakHeight: number;
   /** Half-duration above OCEAN_Y (airborne half-span) */
   tAirHalf: number;
@@ -82,7 +82,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
  *   falcate dorsal fin & swept pectoral flippers, flexing caudal peduncle +
  *   horizontal tail flukes) sharing geometry & wet marine PBR material
  *   (< 2,500 tris total across pod & pooled rings).
- * - Natural parabolic breach arcs (2.2m-3.4m above ocean_y = -0.46m) with
+ * - Natural parabolic breach arcs (1.1m-1.7m above ocean_y = -0.46m) with
  *   tangent-aligned pitch, graceful dorsal arc flex, peak roll bank, and
  *   lively exit/re-entry fluke flicks.
  * - Pre-allocated zero-GC splash droplet plume (THREE.Points) and 8 pooled
@@ -110,8 +110,8 @@ export class PacificDolphinPod {
   public static readonly MAX_LEAPS_PER_DOLPHIN = 3;
   public static readonly STAGGER_MIN_SEC = 0.45;
   public static readonly STAGGER_MAX_SEC = 0.85;
-  public static readonly LEAP_HEIGHT_MIN_M = 2.2;
-  public static readonly LEAP_HEIGHT_MAX_M = 3.4;
+  public static readonly LEAP_HEIGHT_MIN_M = 1.1;
+  public static readonly LEAP_HEIGHT_MAX_M = 1.7;
 
   private static readonly GRAVITY = 9.81;
   private static readonly SUBMERGE_OFFSET_M = 1.68; // Strictly below ocean_y - 1.5m
@@ -306,7 +306,7 @@ export class PacificDolphinPod {
     const coastAngle = this.randomRange(-0.09, 0.09);
 
     // Pre-pick leap heights and gaps for the pod template so entire span stays within [-28, +28]
-    const gapDurations = [this.randomRange(0.38, 0.65), this.randomRange(0.38, 0.65)];
+    const gapDurations = [this.randomRange(0.28, 0.5), this.randomRange(0.28, 0.5)];
     let templateSpanTime = 0;
     const templateHeights: number[] = [];
 
@@ -603,10 +603,10 @@ export class PacificDolphinPod {
     // 1. Expanding horizontal Ocean Foam Ring at y = -0.36m
     this.acquireFoamRing(clampedX, clampedZ, isExit);
 
-    // 2. White Sea-Spray Splash Plume (1.5m - 2.6m tall spray crown)
+    // 2. White Sea-Spray Splash Plume (1.05m - 1.8m tall spray crown)
     const count = PacificDolphinPod.SPLASH_DROPS_PER_EVENT;
-    const minPeakH = isExit ? 1.5 : 1.85;
-    const maxPeakH = isExit ? 2.25 : 2.6;
+    const minPeakH = isExit ? 1.05 : 1.25;
+    const maxPeakH = isExit ? 1.45 : 1.8;
 
     for (let n = 0; n < count; n++) {
       const idx = this.splashCursor;
@@ -857,9 +857,9 @@ export class PacificDolphinPod {
       for (let k = 0; k < PacificDolphinPod.MAX_LEAPS_PER_DOLPHIN; k++) {
         leaps.push({
           apexTime: 0,
-          peakHeight: 2.6,
-          tAirHalf: 0.72,
-          tTotalHalf: 0.92,
+          peakHeight: 1.4,
+          tAirHalf: 0.53,
+          tTotalHalf: 0.79,
           apexX: 0,
           apexZ: 48,
           vx: 6.2,
