@@ -287,7 +287,7 @@ export class FlowGhostSkater {
         float holoFresnel = pow(max(0.0001, 1.0 - clamp(holoNdotV, 0.0, 1.0)), 2.1);
         float holoPulse = 0.90 + 0.10 * sin(uGhostTime * 3.4);
         outgoingLight += uFresnelColor * holoFresnel * uFresnelBoost * holoPulse;
-        diffuseColor.a = clamp(diffuseColor.a + holoFresnel * 0.34, 0.0, 0.92);
+        diffuseColor.a = clamp(diffuseColor.a + holoFresnel * 0.16, 0.0, 0.50);
         #include <opaque_fragment>
         `
       );
@@ -319,7 +319,7 @@ export class FlowGhostSkater {
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
@@ -360,7 +360,7 @@ export class FlowGhostSkater {
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -382,14 +382,14 @@ export class FlowGhostSkater {
     const deckMat = this.createHologramMaterial({
       color: 0x5efce8,
       emissive: 0x00f5e0,
-      emissiveIntensity: 0.65,
-      opacity: 0.56,
+      emissiveIntensity: 0.45,
+      opacity: 0.28,
     });
     const bodyMat = this.createHologramMaterial({
       color: 0x38f8ec,
       emissive: 0x00f5e0,
-      emissiveIntensity: 0.52,
-      opacity: 0.44,
+      emissiveIntensity: 0.38,
+      opacity: 0.21,
     });
 
     const addPart = (
@@ -451,35 +451,35 @@ export class FlowGhostSkater {
       const holoBodyMat = this.createHologramMaterial({
         color: 0x22d3ee,
         emissive: 0x00f5e0,
-        emissiveIntensity: 0.42,
-        opacity: 0.30,
+        emissiveIntensity: 0.32,
+        opacity: 0.14,
         roughness: 0.28,
-        fresnelBoost: 0.72,
+        fresnelBoost: 0.60,
       });
       const holoOutfitMat = this.createHologramMaterial({
         color: 0x52fff0,
         emissive: 0x00f5e0,
-        emissiveIntensity: 0.55,
-        opacity: 0.48,
+        emissiveIntensity: 0.40,
+        opacity: 0.22,
         roughness: 0.25,
-        fresnelBoost: 0.95,
+        fresnelBoost: 0.75,
       });
       const holoDeckMat = this.createHologramMaterial({
         color: 0x70fff3,
         emissive: 0x00f5e0,
-        emissiveIntensity: 0.65,
-        opacity: 0.62,
+        emissiveIntensity: 0.48,
+        opacity: 0.30,
         roughness: 0.20,
         metalness: 0.25,
-        fresnelBoost: 1.0,
+        fresnelBoost: 0.80,
       });
       const holoWheelMat = this.createHologramMaterial({
         color: 0xb8fff9,
         emissive: 0x00fff0,
-        emissiveIntensity: 0.85,
-        opacity: 0.76,
+        emissiveIntensity: 0.58,
+        opacity: 0.36,
         roughness: 0.18,
-        fresnelBoost: 0.9,
+        fresnelBoost: 0.75,
       });
 
       const legacyPlaceholders = new Set([
@@ -880,7 +880,7 @@ export class FlowGhostSkater {
 
     // Pulse ground aura gently
     const auraMat = this.groundGlowMesh.material as THREE.MeshBasicMaterial;
-    auraMat.opacity = 0.58 + 0.16 * Math.sin(timeSec * 3.8);
+    auraMat.opacity = 0.28 + 0.08 * Math.sin(timeSec * 3.8);
 
     if (this.hasSkeleton && this.deckMesh) {
       // Deck leans right on right turns (+smoothLean in modelRoot frame where +Z is nose, -X is right)
