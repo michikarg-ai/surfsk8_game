@@ -105,6 +105,7 @@ export class PacificPelicanFlyover {
   private rhythmClock = 0;
   private corridorIndex = 0;
   private activeCorridor: PelicanCorridor;
+  public onFlyoverStart: (() => void) | null = null;
 
   constructor(private scene: THREE.Scene) {
     this.rootGroup.name = 'PacificPelicanFlyoverRoot';
@@ -216,6 +217,7 @@ export class PacificPelicanFlyover {
     this.flyoverDuration = Math.max(8.0, curveLength / this.activeCorridor.speed);
 
     this.updateFormationPose(0.0);
+    this.onFlyoverStart?.();
   }
 
   private resetToInitialState(): void {

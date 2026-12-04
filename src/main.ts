@@ -14,6 +14,7 @@ import { FlowLineChallenge } from './world/FlowLineChallenge';
 import { AirportFlyover } from './world/AirportFlyover';
 import { PacificPelicanFlyover } from './world/PacificPelicanFlyover';
 import { PacificBeachLife } from './world/PacificBeachLife';
+import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -49,6 +50,7 @@ class SurfskateMunichGame {
   public airportFlyover: AirportFlyover;
   public pelicanFlyover: PacificPelicanFlyover;
   public beachLife: PacificBeachLife;
+  public pacificSwellEvent: PacificSwellEvent;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -89,6 +91,17 @@ class SurfskateMunichGame {
   private readonly jetwashSlowMoDuration = 0.35;
   private readonly jetwashSlowMoScale = 0.28;
   private crowdHypeQuoteIdx: Record<CrewNpcId, number> = { sepp: 0, michi: 0, kai: 0 };
+
+  // Pacifica Beach Bowl stunt cooldowns, pool transfer tracking & Big Swell slow-mo pulse
+  private barrelSlowMoTimer = 0;
+  private readonly barrelSlowMoDuration = 0.55;
+  private readonly barrelSlowMoScale = 0.28;
+  private tileSlashCooldown = 0;
+  private poolTransferCooldown = 0;
+  private pacificaCrowdHypeCooldown = 0;
+  private airTakeoffPoolId: string | null = null;
+  private lastPacificaPoolId: string | null = null;
+  private lastPoolSeenTimer = 0;
   private parkSwitchToken = 0;
 
   // Exact LiDAR/DOP20 Waypoints around Skatepark "Im Gefilde" for Auto-Shred / Instagram Reel Filmer
@@ -201,7 +214,9 @@ class SurfskateMunichGame {
 
     this.airportFlyover = new AirportFlyover(this.scene, this.audio);
     this.pelicanFlyover = new PacificPelicanFlyover(this.scene);
+    this.pelicanFlyover.onFlyoverStart = () => this.audio.playPelicanCall();
     this.beachLife = new PacificBeachLife(this.scene);
+    this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
       this.parkSurface,
@@ -312,6 +327,7 @@ class SurfskateMunichGame {
     this.worldScene.setAtmosphereMode(initialAtmosphere);
     this.pelicanFlyover.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.beachLife.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
+    this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
@@ -351,6 +367,8 @@ class SurfskateMunichGame {
     }
     this.pelicanFlyover.setEnabled(parkId === 'pacifica_bowl');
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
+    this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
+    this.resetPacificaStuntState();
     (this.flowLine as unknown as { refreshSurfaceHeights: (parkId?: string) => void }).refreshSurfaceHeights(
       parkId
     );
@@ -961,6 +979,7 @@ class SurfskateMunichGame {
       this.scooterRider.reset();
       this.jetwashCooldown = 0;
       this.jetwashSlowMoTimer = 0;
+      this.resetPacificaStuntState();
     } catch (e) {
       if (token !== this.parkSwitchToken) return;
       console.error('Error switching skatepark:', e);
@@ -1052,6 +1071,8 @@ class SurfskateMunichGame {
     this.audio.playGarageMusic();
     this.slowMoTimer = 0;
     this.jetwashSlowMoTimer = 0;
+    this.barrelSlowMoTimer = 0;
+    this.audio.updateOceanAmbience(0, false, 0, 0);
     this.progression.recordSessionScore(this.hud.totalScore);
     this.syncProgressionUI();
     this.syncHUDButtons();
@@ -1119,6 +1140,7 @@ class SurfskateMunichGame {
     this.inOutlawSpotlight = false;
     this.jetwashCooldown = 0;
     this.jetwashSlowMoTimer = 0;
+    this.resetPacificaStuntState();
     this.syncProgressionUI();
     this.syncFlowRecorderUI();
   }
@@ -1438,6 +1460,97 @@ class SurfskateMunichGame {
     this.audio.playPretzelPickup(true);
   }
 
+  private resetPacificaStuntState(): void {
+    this.barrelSlowMoTimer = 0;
+    this.tileSlashCooldown = 0;
+    this.poolTransferCooldown = 0;
+    this.pacificaCrowdHypeCooldown = 0;
+    this.airTakeoffPoolId = null;
+    this.lastPacificaPoolId = null;
+    this.lastPoolSeenTimer = 0;
+  }
+
+  private isNearPacificaBarrelZone(pos: THREE.Vector3): boolean {
+    return (
+      Math.hypot(pos.x + 18.6, pos.z - 4.4) < 12.5 ||
+      pos.x > 21 ||
+      (pos.x < -21 && pos.z < -4)
+    );
+  }
+
+  private canTriggerPacificaBarrel(
+    activeParkId: string,
+    swellState: PacificSwellFrameState
+  ): boolean {
+    return (
+      activeParkId === 'pacifica_bowl' &&
+      swellState.isPeakWindow &&
+      swellState.barrelAvailable &&
+      !this.controller.isBailing &&
+      this.isGameplayActive() &&
+      this.isNearPacificaBarrelZone(this.controller.position)
+    );
+  }
+
+  private triggerPacificaBarrel(): void {
+    if (!this.pacificSwellEvent.consumeBarrelStunt()) return;
+    this.barrelSlowMoTimer = this.barrelSlowMoDuration;
+    if (this.surfCamera.cameraStyle !== 'orbit') {
+      this.surfCamera.camera.fov = Math.min(92, this.surfCamera.camera.fov + 4.5);
+      this.surfCamera.camera.updateProjectionMatrix();
+    }
+    this.surfCamera.triggerBailShake(0.24, 0.08);
+    this.hud.awardBonusPoints(2000, `${t('pacifica.barrelStunt')} +${formatNum(2000)}`);
+    this.progression.recordSessionScore(this.hud.totalScore);
+    this.syncProgressionUI();
+    this.audio.playTileClack(1.0);
+    this.beachLife.triggerSpectatorCheer(3.2);
+    this.controller.perfectPumpFlashTimer = Math.max(this.controller.perfectPumpFlashTimer, 0.35);
+  }
+
+  private tryTriggerPacificaTileSlash(activeParkId: string): void {
+    if (
+      activeParkId !== 'pacifica_bowl' ||
+      this.tileSlashCooldown > 0 ||
+      this.controller.isBailing ||
+      !this.controller.isGrounded ||
+      !this.isGameplayActive()
+    ) {
+      return;
+    }
+    const pos = this.controller.position;
+    const surf = this.controller.currentSurface;
+    const groundY = surf.height;
+    const slope = Math.hypot(surf.slopeX, surf.slopeZ);
+    if (groundY < -1.10 || groundY > -0.06 || slope < 0.42) {
+      return;
+    }
+    if (this.parkSurface.getPacificaPoolId(pos.x, pos.z) === null) {
+      return;
+    }
+    this.tileSlashCooldown = 2.8;
+    this.audio.playTileClack(0.95);
+    this.hud.awardBonusPoints(800, `${t('pacifica.tileSlash')} +${formatNum(800)}`);
+    this.progression.recordSessionScore(this.hud.totalScore);
+    this.syncProgressionUI();
+    this.controller.perfectPumpFlashTimer = Math.max(this.controller.perfectPumpFlashTimer, 0.22);
+  }
+
+  private triggerPacificaCrowdHype(showBanner = true): void {
+    this.pacificaCrowdHypeCooldown = 12.0;
+    this.beachLife.triggerSpectatorCheer(2.6);
+    const label = `${t('pacifica.crowdHype')} +${formatNum(500)}`;
+    if (showBanner) {
+      this.hud.awardBonusPoints(500, label);
+    } else {
+      this.hud.addBonusScore(500);
+      this.hud.showMissionToast(label);
+    }
+    this.progression.recordSessionScore(this.hud.totalScore);
+    this.syncProgressionUI();
+    this.audio.playPretzelPickup(false);
+  }
+
   private animate(now: number): void {
     const realDt = Math.min((now - this.lastTime) * 0.001, 0.05);
     this.lastTime = now;
@@ -1445,6 +1558,7 @@ class SurfskateMunichGame {
 
     if (this.landingPage.isVisible) {
       this.audio.stopSurfskateAudio();
+      this.audio.updateOceanAmbience(realDt, false, 0, 0);
       this.landingPage.update(timeSec, realDt);
       requestAnimationFrame((t) => this.animate(t));
       return;
@@ -1464,13 +1578,40 @@ class SurfskateMunichGame {
       const jetwashScale = this.jetwashSlowMoScale + (1 - this.jetwashSlowMoScale) * (1 - easeOut);
       timeScale = Math.min(timeScale, jetwashScale);
     }
+    // Pacific Barrel slow-motion pulse: dip to 0.28 and ease smoothly back to 1.0 over the last 0.14 s
+    if (this.barrelSlowMoTimer > 0) {
+      this.barrelSlowMoTimer = Math.max(0, this.barrelSlowMoTimer - realDt);
+      const easeOut = Math.min(1, this.barrelSlowMoTimer / 0.14);
+      const barrelScale = this.barrelSlowMoScale + (1 - this.barrelSlowMoScale) * (1 - easeOut);
+      timeScale = Math.min(timeScale, barrelScale);
+    }
     const dt = realDt * timeScale;
 
-    if (this.jetwashCooldown > 0 && this.isGameplayActive()) {
-      this.jetwashCooldown = Math.max(0, this.jetwashCooldown - realDt);
+    if (this.isGameplayActive()) {
+      if (this.jetwashCooldown > 0) {
+        this.jetwashCooldown = Math.max(0, this.jetwashCooldown - realDt);
+      }
+      if (this.tileSlashCooldown > 0) {
+        this.tileSlashCooldown = Math.max(0, this.tileSlashCooldown - realDt);
+      }
+      if (this.poolTransferCooldown > 0) {
+        this.poolTransferCooldown = Math.max(0, this.poolTransferCooldown - realDt);
+      }
+      if (this.pacificaCrowdHypeCooldown > 0) {
+        this.pacificaCrowdHypeCooldown = Math.max(0, this.pacificaCrowdHypeCooldown - realDt);
+      }
+      if (this.lastPoolSeenTimer > 0) {
+        this.lastPoolSeenTimer = Math.max(0, this.lastPoolSeenTimer - realDt);
+      }
     }
 
     const activeParkId = this.landingPage.getSelectedPark().id;
+    const isPacifica = activeParkId === 'pacifica_bowl';
+    const swellState = this.pacificSwellEvent.update(dt, this.controller.position, isPacifica);
+    this.worldScene.setPacificaBigSwell(swellState.swellFactor);
+    if (swellState.justStarted && this.isGameplayActive()) {
+      this.hud.showMissionToast(t('pacifica.bigSwellIncoming'));
+    }
     this.hotSpotZone.update(dt, timeSec, this.controller.position, activeParkId);
     const inHotSpot = this.hotSpotZone.isSkaterInside(this.controller.position);
     (this.controller as unknown as { hotSpotMultiplier?: number }).hotSpotMultiplier = inHotSpot
@@ -1481,6 +1622,11 @@ class SurfskateMunichGame {
       this.hotSpotZone.activeTimer,
       inHotSpot
     );
+
+    const wasGroundedBeforeUpdate = this.controller.isGrounded;
+    const prevAirTime = this.controller.airTime;
+    const prevSkaterX = this.controller.position.x;
+    const prevSkaterZ = this.controller.position.z;
 
     const input = this.buildInputState(timeSec);
     this.controller.update(dt, input, (ev) => {
@@ -1537,6 +1683,19 @@ class SurfskateMunichGame {
       if (isAirManeuver && this.canTriggerJetwashStunt(activeParkId)) {
         this.triggerJetwashStunt();
       }
+
+      const isPacificaBarrelTrick =
+        isAirManeuver ||
+        ev.trick === 'SNAP' ||
+        ev.trick === 'LAYBACK' ||
+        /\b(snap|layback)\b/i.test(ev.name);
+      if (isPacificaBarrelTrick && this.canTriggerPacificaBarrel(activeParkId, swellState)) {
+        this.triggerPacificaBarrel();
+      }
+
+      if (ev.trick === 'SNAP' || ev.trick === 'LAYBACK' || ev.trick === 'BERTSLIDE') {
+        this.tryTriggerPacificaTileSlash(activeParkId);
+      }
     });
     if (this.controller.pumpEventSeq !== this.lastPumpEventSeq) {
       this.lastPumpEventSeq = this.controller.pumpEventSeq;
@@ -1561,6 +1720,96 @@ class SurfskateMunichGame {
         this.canTriggerJetwashStunt(activeParkId)
       ) {
         this.triggerJetwashStunt();
+      }
+
+      if (isPacifica) {
+        if (
+          !this.controller.isGrounded &&
+          this.controller.airTime > 0.08 &&
+          this.canTriggerPacificaBarrel(activeParkId, swellState)
+        ) {
+          this.triggerPacificaBarrel();
+        }
+
+        if (
+          this.controller.isGrounded &&
+          (this.controller.snapActive ||
+            this.controller.laybackActive ||
+            this.controller.bertSlideActive)
+        ) {
+          this.tryTriggerPacificaTileSlash(activeParkId);
+        }
+
+        if (
+          swellState.isPeakWindow &&
+          !this.controller.isBailing &&
+          this.controller.isGrounded &&
+          this.controller.speed > 0.6
+        ) {
+          const tailwindBonus = Math.max(0, swellState.tailwindMultiplier - 1.0);
+          if (tailwindBonus > 0) {
+            const speedCap = this.controller.maxSpeedLimit * 0.96;
+            if (this.controller.speed < speedCap) {
+              this.controller.speed = Math.min(
+                speedCap,
+                this.controller.speed + tailwindBonus * 2.2 * dt
+              );
+            }
+            this.controller.flowMeter = Math.min(
+              100,
+              this.controller.flowMeter + tailwindBonus * 4.0 * dt
+            );
+          }
+        }
+
+        if (this.controller.isBailing) {
+          this.airTakeoffPoolId = null;
+          this.lastPacificaPoolId = null;
+          this.lastPoolSeenTimer = 0;
+        } else {
+          if (wasGroundedBeforeUpdate && !this.controller.isGrounded) {
+            this.airTakeoffPoolId =
+              this.parkSurface.getPacificaPoolId(prevSkaterX, prevSkaterZ) ??
+              (this.lastPoolSeenTimer > 0 ? this.lastPacificaPoolId : null);
+          }
+
+          if (this.controller.isGrounded) {
+            const curPoolId = this.parkSurface.getPacificaPoolId(
+              this.controller.position.x,
+              this.controller.position.z
+            );
+            if (curPoolId) {
+              this.lastPacificaPoolId = curPoolId;
+              this.lastPoolSeenTimer = 0.65;
+            }
+
+            if (!wasGroundedBeforeUpdate) {
+              let didPoolTransfer = false;
+              if (
+                curPoolId &&
+                this.airTakeoffPoolId &&
+                curPoolId !== this.airTakeoffPoolId &&
+                this.poolTransferCooldown <= 0
+              ) {
+                didPoolTransfer = true;
+                this.poolTransferCooldown = 2.5;
+                this.hud.awardBonusPoints(
+                  1200,
+                  `${t('pacifica.poolTransfer')} +${formatNum(1200)}`
+                );
+                this.progression.recordSessionScore(this.hud.totalScore);
+                this.syncProgressionUI();
+                this.audio.playTileClack(0.85);
+                this.beachLife.triggerSpectatorCheer(2.6);
+              }
+              this.airTakeoffPoolId = null;
+
+              if (prevAirTime >= 0.48 && this.pacificaCrowdHypeCooldown <= 0) {
+                this.triggerPacificaCrowdHype(!didPoolTransfer);
+              }
+            }
+          }
+        }
       }
       const crewState = this.parkCrew.update(dt, this.controller.position, this.controller.speed);
       this.hud.updateCrewInteract(
@@ -1662,7 +1911,20 @@ class SurfskateMunichGame {
 
     this.surfCamera.update(realDt, this.controller, this.parkSurface);
     this.worldScene.updateLensFlare(this.surfCamera.camera, realDt, timeSec, this.parkSurface);
+    const prevActiveComboScore = this.hud.activeComboBase * this.hud.comboMultiplier;
+    const prevHudTotalScore = this.hud.totalScore;
     this.hud.update(dt, this.controller);
+    if (
+      isPacifica &&
+      isGameplayActive &&
+      !this.controller.isBailing &&
+      prevActiveComboScore >= 2500 &&
+      this.hud.comboMultiplier === 0 &&
+      this.hud.totalScore >= prevHudTotalScore + prevActiveComboScore &&
+      this.pacificaCrowdHypeCooldown <= 0
+    ) {
+      this.triggerPacificaCrowdHype(true);
+    }
     this.progression.update(
       dt,
       this.controller,
@@ -1690,6 +1952,12 @@ class SurfskateMunichGame {
         this.controller.railDriftIntensity
       );
     }
+    this.audio.updateOceanAmbience(
+      dt,
+      isPacifica && !shouldStopSurfAudio,
+      this.controller.position.z,
+      swellState.swellFactor
+    );
 
     const ctrlAny = this.controller as unknown as {
       sessionTimer?: number;

@@ -494,6 +494,11 @@ const EN_TRANSLATIONS = {
   'crew.kai.hype1': 'Shaka! Pure endless-wave style on that wall! (+500 CROWD HYPE)',
   'crew.kai.hype2': 'Full Venice Beach shred — barreled that pocket! (+500 CROWD HYPE)',
   'stunt.jetwashBanner': '✈️ JETWASH STUNT! +2,000 PTS',
+  'pacifica.bigSwellIncoming': '🌊 BIG SWELL INCOMING! HIT THE LIP!',
+  'pacifica.barrelStunt': '🌊 PACIFIC BARREL',
+  'pacifica.tileSlash': '🌊 TILE SLASH',
+  'pacifica.poolTransfer': '🌊 POOL TRANSFER',
+  'pacifica.crowdHype': '🙌 BOARDWALK YEW!',
 
   // AFTER HOURS: 5-Star Park-Verbot (Issue #38)
   'wanted.outlawBadge': '🚨 OUTLAW 2.5×',
@@ -1020,6 +1025,11 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'crew.kai.hype1': 'Shaka! Reiner Endless-Wave-Style an der Wand! (+500 CROWD HYPE)',
   'crew.kai.hype2': 'Purer Venice-Beach-Shred — sauber durch die Pocket gecarvt! (+500 CROWD HYPE)',
   'stunt.jetwashBanner': '✈️ JETWASH STUNT! +2.000 PTS',
+  'pacifica.bigSwellIncoming': '🌊 BIG SWELL KOMMT! AB AN DIE LIPPE!',
+  'pacifica.barrelStunt': '🌊 PACIFIC BARREL',
+  'pacifica.tileSlash': '🌊 FLIESEN-SLASH',
+  'pacifica.poolTransfer': '🌊 POOL-TRANSFER',
+  'pacifica.crowdHype': '🙌 BOARDWALK-JUBEL!',
 
   // AFTER HOURS: 5-Star Park-Verbot (Issue #38)
   'wanted.outlawBadge': '🚨 OUTLAW 2.5×',

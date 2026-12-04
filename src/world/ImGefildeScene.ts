@@ -142,6 +142,9 @@ export class ImGefildeScene {
   private pacificaTimeUniform = { value: 0.0 };
   private pacificaSunDirUniform = { value: ImGefildeScene.GOLDEN_SKY_SUN_DIR.clone() };
   private pacificaNightFactorUniform = { value: 0.0 };
+  private pacificaBigSwellUniform = { value: 0.0 };
+  private pacificaOceanWaveTime = 0.0;
+  private pacificaLastUpdateTimeSec: number | null = null;
   private pacificaOceanMat: THREE.ShaderMaterial | null = null;
 
   private nightEnvMap: THREE.Texture | null = null;
@@ -585,6 +588,8 @@ export class ImGefildeScene {
       fog: false,
       uniforms: {
         uTime: { value: this.pacificaTimeUniform.value },
+        uWaveTime: { value: this.pacificaOceanWaveTime },
+        uBigSwellFactor: this.pacificaBigSwellUniform,
         uSunDir: {
           value: (isNight
             ? ImGefildeScene.PACIFICA_MOON_DIR
@@ -601,6 +606,8 @@ export class ImGefildeScene {
       },
       vertexShader: /* glsl */ `
         uniform float uTime;
+        uniform float uWaveTime;
+        uniform float uBigSwellFactor;
         varying vec3 vWorldPos;
         varying vec3 vNormal;
         varying float vWaveCrest;
@@ -613,6 +620,7 @@ export class ImGefildeScene {
           float amp,
           float speed,
           float ampScale,
+          float steepScale,
           inout vec3 disp,
           inout vec3 dPdx,
           inout vec3 dPdz
@@ -620,9 +628,9 @@ export class ImGefildeScene {
           float k = 6.2831853 / wavelength;
           float c = sqrt(9.81 / k) * speed;
           vec2 d = normalize(dir);
-          float f = k * (dot(d, xz) - c * uTime);
+          float f = k * (dot(d, xz) - c * uWaveTime);
           float a = amp * ampScale;
-          float q = steepness * ampScale;
+          float q = steepness * steepScale;
 
           float cosF = cos(f);
           float sinF = sin(f);
@@ -643,22 +651,27 @@ export class ImGefildeScene {
           float shoreRamp = smoothstep(29.15, 37.0, xz.y);
           float farTaper = 1.0 - smoothstep(210.0, 415.0, xz.y);
           float latTaper = 1.0 - smoothstep(420.0, 620.0, abs(xz.x));
-          float ampScale = shoreRamp * farTaper * latTaper;
+          float baseMask = shoreRamp * farTaper * latTaper;
 
-          float swashPulse = 0.5 + 0.5 * sin(xz.x * 0.11 + uTime * 1.35);
+          float swellAmpMul = 1.0 + uBigSwellFactor * 1.45;
+          float swellSteepMul = 1.0 + uBigSwellFactor * 0.65;
+          float ampScale = baseMask * swellAmpMul;
+          float steepScale = baseMask * swellSteepMul;
+
+          float swashPulse = 0.5 + 0.5 * sin(xz.x * 0.11 + uWaveTime * 1.35);
           float swashLift = smoothstep(28.75, 29.35, xz.y)
                           * (1.0 - smoothstep(30.0, 34.5, xz.y))
-                          * 0.045 * swashPulse;
+                          * 0.045 * swashPulse * swellAmpMul;
 
           vec3 disp = vec3(0.0);
           vec3 dPdx = vec3(1.0, 0.0, 0.0);
           vec3 dPdz = vec3(0.0, 0.0, 1.0);
 
           // 4 directional coastal Gerstner wave trains rolling shoreward (-Z)
-          addGerstnerWave(xz, vec2(0.14, -0.99),  24.0, 0.28, 0.22,  0.92, ampScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(-0.26, -0.965), 15.0, 0.25, 0.13,  1.05, ampScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(0.36, -0.933),  9.8, 0.22, 0.075, 1.18, ampScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(-0.12, -0.993), 6.8, 0.18, 0.045, 1.32, ampScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(0.14, -0.99),  24.0, 0.28, 0.22,  0.92, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(-0.26, -0.965), 15.0, 0.25, 0.13,  1.05, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(0.36, -0.933),  9.8, 0.22, 0.075, 1.18, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, vec2(-0.12, -0.993), 6.8, 0.18, 0.045, 1.32, ampScale, steepScale, disp, dPdx, dPdz);
 
           vec3 finalPos = vec3(xz.x + disp.x, -0.46 + swashLift + disp.y, xz.y + disp.z);
           vec3 waveNormal = normalize(cross(dPdz, dPdx));
@@ -673,6 +686,8 @@ export class ImGefildeScene {
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform float uWaveTime;
+        uniform float uBigSwellFactor;
         uniform vec3 uSunDir;
         uniform vec3 uMoonDir;
         uniform vec3 uSunColor;
@@ -730,7 +745,7 @@ export class ImGefildeScene {
             (rH1 - 0.5) * 0.19 + (rH2 - 0.5) * 0.13 + sin(vWorldPos.x * 1.4 + vWorldPos.z * 2.1 + uTime * 2.4) * 0.025,
             0.0,
             (rH2 - 0.5) * 0.21 + (rH1 - 0.5) * 0.12 + cos(vWorldPos.z * 2.6 + uTime * 2.8) * 0.032
-          ) * detailAtten;
+          ) * detailAtten * (1.0 + uBigSwellFactor * 0.25);
 
           vec3 N = normalize(vNormal + microPerturb);
 
@@ -742,10 +757,13 @@ export class ImGefildeScene {
           float depthT = smoothstep(2.5, 42.0, shoreDist);
           vec3 waterBody = mix(uShallowColor, uDeepColor, depthT);
 
-          // Subsurface wave-crest translucency when backlit by the setting sun
-          float backLight = pow(max(0.0, dot(V, -uSunDir)), 3.0);
-          float crestGlow = smoothstep(0.02, 0.28, vWaveCrest);
-          waterBody += vec3(0.04, 0.34, 0.28) * backLight * crestGlow * (1.0 - uNightFactor * 0.85);
+          // Subsurface wave-crest translucency when backlit by the setting sun (amplified during Big Swell)
+          float backLight = pow(max(0.0, dot(V, -uSunDir)), mix(3.0, 1.95, uBigSwellFactor));
+          float crestGlow = smoothstep(0.02, mix(0.28, 0.52, uBigSwellFactor), vWaveCrest);
+          float slopeGlow = mix(0.0, smoothstep(0.18, 0.55, 1.0 - N.y) * 0.42, uBigSwellFactor);
+          vec3 sssTint = mix(vec3(0.04, 0.34, 0.28), vec3(0.05, 0.54, 0.48), uBigSwellFactor);
+          float sssStrength = (1.0 + uBigSwellFactor * 1.65) * (1.0 - uNightFactor * mix(0.85, 0.68, uBigSwellFactor));
+          waterBody += sssTint * (backLight * crestGlow + slopeGlow * crestGlow) * sssStrength;
 
           // Fresnel reflection sampling actual 360 California sunset / night skybox
           float cosTheta = max(dot(N, V), 0.0);
@@ -765,27 +783,42 @@ export class ImGefildeScene {
 
           // Animated rolling shore-break foam + delicate organic lacy swash bubbles (never a solid white bar)
           float organicWarp = 1.85 * oceanFbm(vWorldPos.xz * 0.15);
-          float wavePhase = shoreDist * 0.52 + uTime * 1.42 + organicWarp;
-          float roller = pow(max(0.0, sin(wavePhase)), 6.0) * smoothstep(26.0, 1.5, shoreDist);
-          float laceFine = oceanFbm(vec2(vWorldPos.x * 0.95 + uTime * 0.16, vWorldPos.z * 1.35 + uTime * 0.58));
-          float laceCoarse = oceanFbm(vec2(vWorldPos.x * 0.32 - uTime * 0.08, vWorldPos.z * 0.45 + uTime * 0.32));
-          float surfFoam = smoothstep(0.32, 0.74, roller * (0.42 + 0.98 * laceFine) + 0.16 * laceCoarse * roller);
+          float wavePhase = shoreDist * mix(0.52, 0.42, uBigSwellFactor) + uWaveTime * 1.42 + organicWarp;
+          float breakerReach = mix(26.0, 52.0, uBigSwellFactor);
+          float roller = pow(max(0.0, sin(wavePhase)), mix(6.0, 3.6, uBigSwellFactor))
+                       * smoothstep(breakerReach, 1.5, shoreDist);
+          float laceFine = oceanFbm(vec2(vWorldPos.x * 0.95 + uTime * 0.16, vWorldPos.z * 1.35 + uWaveTime * 0.58));
+          float laceCoarse = oceanFbm(vec2(vWorldPos.x * 0.32 - uTime * 0.08, vWorldPos.z * 0.45 + uWaveTime * 0.32));
+          float surfIntensity = 1.0 + uBigSwellFactor * 0.52;
+          float surfFoam = smoothstep(
+            mix(0.32, 0.20, uBigSwellFactor),
+            mix(0.74, 0.58, uBigSwellFactor),
+            (roller * (0.42 + 0.98 * laceFine) + 0.16 * laceCoarse * roller) * surfIntensity
+          );
 
           // Lacy bubbly swash wash right along the shoreline, feathered cleanly at wet-sand contact edge
-          float swashOsc = 0.5 + 0.5 * sin(uTime * 1.42 + vWorldPos.x * 0.08 + laceCoarse * 2.2);
-          float swashEnvelope = smoothstep(2.2 + 0.9 * swashOsc, 0.25, shoreDist)
+          float swashOsc = 0.5 + 0.5 * sin(uWaveTime * 1.42 + vWorldPos.x * 0.08 + laceCoarse * 2.2);
+          float swashEnvelope = smoothstep(mix(2.2, 4.6, uBigSwellFactor) + 0.9 * swashOsc, 0.25, shoreDist)
                               * smoothstep(0.02, 0.38, shoreDist);
-          float swashFoam = smoothstep(0.42, 0.78, swashEnvelope * (0.34 + 0.96 * laceFine));
+          float swashFoam = smoothstep(
+            mix(0.42, 0.28, uBigSwellFactor),
+            mix(0.78, 0.64, uBigSwellFactor),
+            swashEnvelope * (0.34 + 0.96 * laceFine) * (1.0 + uBigSwellFactor * 0.35)
+          );
 
-          float whitecaps = smoothstep(0.18, 0.34, vWaveCrest)
-                          * smoothstep(0.48, 0.74, laceFine)
-                          * (1.0 - smoothstep(85.0, 230.0, dist));
+          float whitecaps = smoothstep(mix(0.18, 0.14, uBigSwellFactor), mix(0.34, 0.52, uBigSwellFactor), vWaveCrest)
+                          * smoothstep(mix(0.48, 0.30, uBigSwellFactor), mix(0.74, 0.68, uBigSwellFactor), laceFine)
+                          * (1.0 - smoothstep(mix(85.0, 150.0, uBigSwellFactor), mix(230.0, 320.0, uBigSwellFactor), dist));
 
-          float foamMask = clamp(max(surfFoam, swashFoam) + whitecaps * 0.60, 0.0, 0.92);
+          float foamMask = clamp(
+            max(surfFoam, swashFoam) + whitecaps * mix(0.60, 0.96, uBigSwellFactor),
+            0.0,
+            mix(0.92, 0.98, uBigSwellFactor)
+          );
           vec3 foamDayCol = mix(vec3(0.84, 0.80, 0.76), vec3(0.98, 0.92, 0.85), 0.5 + 0.5 * max(dot(N, uSunDir), 0.0));
-          vec3 foamNightCol = vec3(0.20, 0.28, 0.40);
+          vec3 foamNightCol = mix(vec3(0.20, 0.28, 0.40), vec3(0.30, 0.42, 0.58), uBigSwellFactor);
           vec3 foamCol = mix(foamDayCol, foamNightCol, uNightFactor);
-          col = mix(col, foamCol, foamMask * 0.78);
+          col = mix(col, foamCol, foamMask * mix(0.78, 0.92, uBigSwellFactor));
 
           // Seamless far-horizon atmospheric mist matching the 360 skybox horizon pixel
           float horizonMist = smoothstep(200.0, 425.0, dist);
@@ -961,6 +994,8 @@ export class ImGefildeScene {
     this.pacificaParkMaterials = [];
     this.activeOuterGroundMat = null;
     this.pacificaOceanMat = null;
+    this.pacificaBigSwellUniform.value = 0.0;
+    this.pacificaLastUpdateTimeSec = null;
 
     while (this.activeParkGroup.children.length > 0) {
       const child = this.activeParkGroup.children[0];
@@ -1059,7 +1094,7 @@ export class ImGefildeScene {
             mesh.castShadow = false;
             mesh.receiveShadow = false;
             mesh.geometry.computeBoundingBox();
-            mesh.geometry.boundingBox?.expandByScalar(1.2);
+            mesh.geometry.boundingBox?.expandByScalar(2.2);
             pendingPacificaOceanMat = oceanMat;
             return;
           }
@@ -1247,12 +1282,36 @@ export class ImGefildeScene {
     return true;
   }
 
+  /**
+   * Sets the Pacifica Ocean Big Swell surge factor (clamped 0..1).
+   * Safe no-op when not in `pacifica_bowl`.
+   */
+  public setPacificaBigSwell(factor: number): void {
+    if (this.currentParkId !== 'pacifica_bowl' || !this.pacificaOceanMat) {
+      return;
+    }
+    const clamped = Number.isFinite(factor) ? THREE.MathUtils.clamp(factor, 0, 1) : 0;
+    this.pacificaBigSwellUniform.value = clamped;
+  }
+
   public update(timeSec: number): void {
+    if (this.pacificaLastUpdateTimeSec === null || timeSec < this.pacificaLastUpdateTimeSec - 1.0) {
+      this.pacificaLastUpdateTimeSec = timeSec;
+      this.pacificaOceanWaveTime = timeSec;
+    } else {
+      const dt = Math.max(0, Math.min(0.25, timeSec - this.pacificaLastUpdateTimeSec));
+      this.pacificaLastUpdateTimeSec = timeSec;
+      // Smoothly accelerate incoming swell phase during Big Swell without phase jumps on ramp-in/out
+      const swellSpeedBoost = 1.0 + this.pacificaBigSwellUniform.value * 0.28;
+      this.pacificaOceanWaveTime += dt * swellSpeedBoost;
+    }
+
     this.skyUniforms.uTime.value = timeSec;
     this.pacificaTimeUniform.value = timeSec;
     this.pacificaSkyUniforms.uTime.value = timeSec;
     if (this.pacificaOceanMat) {
       this.pacificaOceanMat.uniforms.uTime.value = timeSec;
+      this.pacificaOceanMat.uniforms.uWaveTime.value = this.pacificaOceanWaveTime;
     }
   }
 

@@ -93,6 +93,11 @@ WAVE_ARC_CENTER = (16.5, 2.2)
 WAVE_ARC_RX = 11.8
 WAVE_ARC_RZ = 14.0
 
+NW_WAVE_CENTER = (-16.8, -10.5)
+NW_WAVE_RX = 10.90
+NW_WAVE_RZ = 7.30
+NW_MOUND_CENTER = (-20.2, -11.2)
+
 
 # ---------------------------------------------------------------------------
 # C2 Smooth Analytical Math Primitives
@@ -216,7 +221,43 @@ def evaluate_surface_details(x, z):
     )
     wave_y = crest_h * t_wave * smoothstep5((d_bowl - 0.6) / 1.4)
 
-    concrete_y = bowl_y + wave_y
+    # 2b. NW Plaza Surf-Wave Bank (+1.35m curved quarter-berm) & Flow Spine Mound (+0.55m)
+    dx_n = -(x - NW_WAVE_CENTER[0]) / NW_WAVE_RX
+    dz_n = (z - NW_WAVE_CENTER[1]) / NW_WAVE_RZ
+    phi_n = np.arctan2(dz_n, dx_n)
+
+    r_mod_n = 1.0 + 0.02 * np.cos(2.0 * phi_n)
+    ellip_scale_n = np.hypot(NW_WAVE_RX * np.cos(phi_n), NW_WAVE_RZ * np.sin(phi_n))
+    r_norm_n = np.hypot(dx_n, dz_n)
+    d_nw = (r_norm_n - r_mod_n) * ellip_scale_n
+
+    phi_n_start = -0.215 * math.pi
+    phi_n_end = 0.205 * math.pi
+    w_n_start = smoothstep5((phi_n - phi_n_start) / (0.10 * math.pi))
+    w_n_end = 1.0 - smoothstep5((phi_n - (phi_n_end - 0.10 * math.pi)) / (0.10 * math.pi))
+    w_n_arc = np.where((phi_n >= phi_n_start) & (phi_n <= phi_n_end), w_n_start * w_n_end, 0.0)
+
+    h_nw = (1.30 + 0.05 * np.exp(-(phi_n / 0.25) ** 2)) * w_n_arc
+    t_nw = np.where(
+        d_nw < 0.0,
+        smoothstep5(1.0 + d_nw / 2.95),
+        smoothstep5(1.0 - d_nw / 2.25),
+    )
+    bowl_guard_nw = smoothstep5((d_bowl - 0.8) / 1.4)
+    # Keeps After Hours Sign (-18,-18.5), Pay'n'Spray (-26.5,-18), and patrol (-24,-17.5) strictly at y=0.000m
+    north_guard_nw = smoothstep5((z + 15.6) / 1.2)
+    nw_wave_y = h_nw * t_nw * bowl_guard_nw * north_guard_nw
+
+    mx = x - NW_MOUND_CENTER[0]
+    mz = z - NW_MOUND_CENTER[1]
+    ang_m = math.radians(32.0)
+    ca_m, sa_m = math.cos(ang_m), math.sin(ang_m)
+    u_m = mx * ca_m + mz * sa_m
+    v_m = -mx * sa_m + mz * ca_m
+    r_mound = np.hypot(u_m / 3.15, v_m / 2.55)
+    nw_mound_y = 0.55 * smoothstep5(1.0 - r_mound) * bowl_guard_nw * north_guard_nw
+
+    concrete_y = bowl_y + wave_y + nw_wave_y + nw_mound_y
 
     # 3. Concrete Deck (64m x 44m) vs Beach Sand Perimeter Transition
     d_deck = rounded_box_sdf(x, z, 32.0, 22.0, 3.2)
@@ -243,6 +284,8 @@ def evaluate_surface_details(x, z):
         "d_deck": d_deck,
         "concrete_mask": concrete_mask,
         "wave_y": wave_y,
+        "nw_wave_y": nw_wave_y,
+        "nw_mound_y": nw_mound_y,
     }
 
 
@@ -495,6 +538,10 @@ def generate_concrete_textures():
     w_rollin = info["w_rollin"]
     d_deck = info["d_deck"]
     wave_y = info["wave_y"]
+    nw_wave_y = info["nw_wave_y"]
+    nw_mound_y = info["nw_mound_y"]
+    nw_wave_y = info["nw_wave_y"]
+    nw_mound_y = info["nw_mound_y"]
 
     mn_macro = periodic_fbm(mh, mw, base_freq=8, octaves=4, seed=201)
     mn_fine = periodic_fbm(mh, mw, base_freq=64, octaves=3, seed=202)
@@ -503,9 +550,13 @@ def generate_concrete_textures():
     sand_drift = 0.48 * mn_macro + 0.14 * mn_fine
     sand_over_conc = smoothstep5((d_deck + sand_drift + 1.15) / 1.55)
 
-    # Skated/polished flow paths (5-pool snake-run walls, roll-in, wave bank) vs matte concrete pores
+    # Skated/polished flow paths (5-pool snake-run walls, roll-in, East & NW wave banks, Flow Spine) vs matte deck
     skated_bowl = smoothstep5((u_wall - 0.12) / 0.28) * (1.0 - 0.45 * smoothstep5((u_wall - 0.88) / 0.12)) * (d_bowl < 0.0)
-    skated_wave = np.clip(wave_y / 0.45, 0.0, 1.0)
+    skated_wave = np.clip(
+        np.maximum(wave_y / 0.45, np.maximum(nw_wave_y / 0.40, nw_mound_y / 0.28)),
+        0.0,
+        1.0,
+    )
     skated_roll = w_rollin * 0.85
     skated_mask = np.clip(np.maximum(skated_bowl, np.maximum(skated_wave, skated_roll)), 0.0, 1.0)
 
@@ -521,10 +572,12 @@ def generate_concrete_textures():
     bowl_depth_ao = np.clip(-ty / 3.10, 0.0, 1.0)
     bowl_curve_ao = np.exp(-((u_wall - 0.72) / 0.26) ** 2) * (d_bowl < 0.0)
     ao *= 1.0 - 0.24 * bowl_depth_ao - 0.10 * bowl_curve_ao
-    # East Surf-Wave Bank concave base crease occlusion
-    ao *= 1.0 - 0.14 * np.exp(-((wave_y - 0.16) / 0.22) ** 2) * np.clip(wave_y / 0.05, 0.0, 1.0)
+    # East & NW Surf-Wave Bank concave base crease occlusion
+    any_wave = np.maximum(wave_y, nw_wave_y)
+    ao *= 1.0 - 0.14 * np.exp(-((any_wave - 0.16) / 0.22) ** 2) * np.clip(any_wave / 0.05, 0.0, 1.0)
+    ao *= 1.0 - 0.06 * np.exp(-((nw_mound_y - 0.06) / 0.08) ** 2) * np.clip(nw_mound_y / 0.02, 0.0, 1.0)
 
-    # Sweeping urethane wheel carve marks along all 5 round pools and East Wave face
+    # Sweeping urethane wheel carve marks along all 5 round pools and East & NW Wave faces
     carve_mask = np.zeros((mh, mw), dtype=np.float32)
     for idx_p, (cx, cz, rad_p, _, ww_p, _) in enumerate(POOL_SPECS):
         rr = np.hypot(wx - cx, wz - cz)
@@ -544,6 +597,13 @@ def generate_concrete_textures():
     for tr_idx in range(4):
         target_y = 0.40 + tr_idx * 0.25 + 0.12 * np.sin(phi_w * 4.0 + tr_idx * 1.5)
         band = np.exp(-((wave_y - target_y) / 0.09) ** 2) * (wave_y > 0.22)
+        carve_mask = np.maximum(carve_mask, band * 0.85)
+
+    # NW Wave Bank surf carve arcs
+    phi_nw = np.arctan2((wz - NW_WAVE_CENTER[1]) / NW_WAVE_RZ, -(wx - NW_WAVE_CENTER[0]) / NW_WAVE_RX)
+    for tr_idx in range(4):
+        target_y = 0.32 + tr_idx * 0.22 + 0.10 * np.sin(phi_nw * 5.0 + tr_idx * 1.4)
+        band = np.exp(-((nw_wave_y - target_y) / 0.085) ** 2) * (nw_wave_y > 0.18)
         carve_mask = np.maximum(carve_mask, band * 0.85)
 
     ao *= 1.0 - 0.18 * carve_mask * (0.6 + 0.4 * mn_fine)
@@ -1099,6 +1159,201 @@ def generate_prop_textures():
     )
 
 
+def _draw_sdf_text_uv(canvas, u, v, text, u0, v0, u1, v1, fg_col, shadow_col=None, stroke=0.14):
+    """Crisp antialiased capsule-stroke vector text rasterized directly into a [0,1] UV canvas."""
+    glyphs = {
+        "A": [(0.08, 0.0, 0.50, 1.0), (0.50, 1.0, 0.92, 0.0), (0.24, 0.36, 0.76, 0.36)],
+        "B": [
+            (0.12, 0.0, 0.12, 1.0), (0.12, 1.0, 0.68, 1.0), (0.68, 1.0, 0.86, 0.85),
+            (0.86, 0.85, 0.86, 0.62), (0.86, 0.62, 0.65, 0.50), (0.12, 0.50, 0.68, 0.50),
+            (0.68, 0.50, 0.88, 0.36), (0.88, 0.36, 0.88, 0.14), (0.88, 0.14, 0.68, 0.0),
+            (0.68, 0.0, 0.12, 0.0),
+        ],
+        "C": [
+            (0.86, 0.84, 0.66, 1.0), (0.66, 1.0, 0.34, 1.0), (0.34, 1.0, 0.14, 0.80),
+            (0.14, 0.80, 0.14, 0.20), (0.14, 0.20, 0.34, 0.0), (0.34, 0.0, 0.66, 0.0),
+            (0.66, 0.0, 0.86, 0.16),
+        ],
+        "E": [(0.14, 0.0, 0.14, 1.0), (0.14, 1.0, 0.86, 1.0), (0.14, 0.52, 0.72, 0.52), (0.14, 0.0, 0.86, 0.0)],
+        "F": [(0.14, 0.0, 0.14, 1.0), (0.14, 1.0, 0.86, 1.0), (0.14, 0.52, 0.72, 0.52)],
+        "I": [(0.50, 0.0, 0.50, 1.0), (0.24, 1.0, 0.76, 1.0), (0.24, 0.0, 0.76, 0.0)],
+        "J": [(0.74, 1.0, 0.74, 0.22), (0.74, 0.22, 0.56, 0.0), (0.56, 0.0, 0.30, 0.0), (0.30, 0.0, 0.14, 0.18)],
+        "N": [(0.14, 0.0, 0.14, 1.0), (0.14, 1.0, 0.86, 0.0), (0.86, 0.0, 0.86, 1.0)],
+        "O": [
+            (0.34, 1.0, 0.66, 1.0), (0.66, 1.0, 0.88, 0.78), (0.88, 0.78, 0.88, 0.22),
+            (0.88, 0.22, 0.66, 0.0), (0.66, 0.0, 0.34, 0.0), (0.34, 0.0, 0.12, 0.22),
+            (0.12, 0.22, 0.12, 0.78), (0.12, 0.78, 0.34, 1.0),
+        ],
+        "P": [
+            (0.14, 0.0, 0.14, 1.0), (0.14, 1.0, 0.68, 1.0), (0.68, 1.0, 0.88, 0.84),
+            (0.88, 0.84, 0.88, 0.62), (0.88, 0.62, 0.68, 0.48), (0.68, 0.48, 0.14, 0.48),
+        ],
+        "R": [
+            (0.14, 0.0, 0.14, 1.0), (0.14, 1.0, 0.68, 1.0), (0.68, 1.0, 0.88, 0.84),
+            (0.88, 0.84, 0.88, 0.62), (0.88, 0.62, 0.68, 0.48), (0.68, 0.48, 0.14, 0.48),
+            (0.52, 0.48, 0.88, 0.0),
+        ],
+        "S": [
+            (0.84, 0.86, 0.66, 1.0), (0.66, 1.0, 0.32, 1.0), (0.32, 1.0, 0.14, 0.84),
+            (0.14, 0.84, 0.16, 0.62), (0.16, 0.62, 0.84, 0.40), (0.84, 0.40, 0.86, 0.16),
+            (0.86, 0.16, 0.66, 0.0), (0.66, 0.0, 0.32, 0.0), (0.32, 0.0, 0.14, 0.14),
+        ],
+        "T": [(0.06, 1.0, 0.94, 1.0), (0.50, 1.0, 0.50, 0.0)],
+        "$": [
+            (0.82, 0.82, 0.64, 0.92), (0.64, 0.92, 0.34, 0.92), (0.34, 0.92, 0.18, 0.78),
+            (0.18, 0.78, 0.20, 0.58), (0.20, 0.58, 0.80, 0.42), (0.80, 0.42, 0.82, 0.20),
+            (0.82, 0.20, 0.64, 0.08), (0.64, 0.08, 0.34, 0.08), (0.34, 0.08, 0.16, 0.18),
+            (0.50, 0.0, 0.50, 1.0),
+        ],
+        "4": [(0.74, 0.0, 0.74, 1.0), (0.74, 1.0, 0.14, 0.34), (0.14, 0.34, 0.90, 0.34)],
+        " ": [],
+    }
+    n = len(text)
+    if n == 0:
+        return
+    cw = (u1 - u0) / (n + 0.28 * max(0, n - 1))
+    gap = cw * 0.28
+    ch_h = v1 - v0
+    aa = 0.045
+
+    def _paint_pass(du_off, dv_off, col_rgb):
+        col_arr = np.array(col_rgb, dtype=np.float32)
+        for idx, ch in enumerate(text):
+            segs = glyphs.get(ch.upper(), [])
+            if not segs:
+                continue
+            cu0 = u0 + idx * (cw + gap) + du_off
+            cv0 = v0 + dv_off
+            mask = (
+                (u >= cu0 - 0.22 * cw) & (u <= cu0 + 1.22 * cw)
+                & (v >= cv0 - 0.22 * ch_h) & (v <= cv0 + 1.22 * ch_h)
+            )
+            lu = (u[mask] - cu0) / cw
+            lv = (v[mask] - cv0) / ch_h
+            d_min = np.full_like(lu, 1e6)
+            for ax, ay, bx, by in segs:
+                pax, pay = lu - ax, lv - ay
+                bax, bay = bx - ax, by - ay
+                denom = bax * bax + bay * bay + 1e-12
+                t = np.clip((pax * bax + pay * bay) / denom, 0.0, 1.0)
+                d = np.hypot(pax - bax * t, pay - bay * t)
+                d_min = np.minimum(d_min, d)
+            alpha = np.clip((stroke * 0.5 + aa - d_min) / aa, 0.0, 1.0)
+            canvas[mask] = canvas[mask] * (1.0 - alpha[:, None]) + col_arr[None, :] * alpha[:, None]
+
+    if shadow_col is not None:
+        _paint_pass(0.08 * cw, -0.07 * ch_h, shadow_col)
+    _paint_pass(0.0, 0.0, fg_col)
+
+
+def generate_taco_truck_atlas():
+    """
+    Generates a crisp 512x512 RGB texture atlas (`Pacifica_TacoTruck_Atlas`) packing:
+      - Top half (v in [0.50, 1.00]): Roof signboard (`PACIFICA TACOS` + California sun, curling wave & taco)
+      - Bottom-left (u in [0.00, 0.50], v in [0.00, 0.50]): Coral-and-cream striped canvas awning
+      - Bottom-right (u in [0.50, 1.00], v in [0.00, 0.50]): Sidewalk A-frame chalkboard taco menu
+    """
+    s = 512
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    u = (xx + 0.5) / s
+    # Match numpy_to_blender_image flipud so (u, v) directly matches glTF UV space
+    v = 1.0 - (yy + 0.5) / s
+
+    grain = periodic_fbm(s, s, base_freq=12, octaves=3, seed=911)
+    weave = np.sin(u * math.tau * 96.0) * np.cos(v * math.tau * 96.0)
+    canvas = np.zeros((s, s, 3), dtype=np.float32)
+
+    # --- 1. Top Half: Vintage Roof Signboard ("PACIFICA TACOS" + Taco & Surf Wave Emblem) ---
+    top = v >= 0.50
+    wood_plank = 0.028 * np.sin(v * 95.0) + 0.025 * grain
+    sign_bg = np.array([0.96, 0.91, 0.82], dtype=np.float32)
+    canvas[top] = np.clip(sign_bg[None, :] + wood_plank[top, None], 0.0, 1.0)
+
+    # Outer teak border + teal/coral retro pinstripe frame
+    dist_edge = np.minimum(np.minimum(u, 1.0 - u), np.minimum(v - 0.50, 1.0 - v))
+    teak_frame = top & (dist_edge < 0.022)
+    teal_stripe = top & (dist_edge >= 0.024) & (dist_edge < 0.038)
+    coral_stripe = top & (dist_edge >= 0.043) & (dist_edge < 0.052)
+    canvas[teak_frame] = np.array([0.45, 0.28, 0.14], dtype=np.float32)
+    canvas[teal_stripe] = np.array([0.14, 0.52, 0.50], dtype=np.float32)
+    canvas[coral_stripe] = np.array([0.90, 0.35, 0.23], dtype=np.float32)
+
+    # Stylized Sun + Curling Surf Wave + Golden Taco Emblem (u in [0.07..0.30], v in [0.56..0.94])
+    sun_r = np.hypot((u - 0.175) / 0.095, (v - 0.77) / 0.155)
+    sun_m = np.clip((1.02 - sun_r) / 0.06, 0.0, 1.0) * top
+    sun_col = np.array([0.96, 0.72, 0.22], dtype=np.float32)
+    canvas = canvas * (1.0 - sun_m[:, :, None]) + sun_col[None, None, :] * sun_m[:, :, None]
+
+    # Curling turquoise surf wave beneath sun
+    wave_y_c = 0.67 + 0.045 * np.sin((u - 0.08) * 32.0) - 0.22 * np.maximum(0.0, 0.16 - u)
+    in_wave = top & (u >= 0.075) & (u <= 0.285) & (v >= 0.585) & (v <= wave_y_c)
+    foam_band = top & (u >= 0.08) & (u <= 0.285) & (np.abs(v - wave_y_c) < 0.013)
+    canvas[in_wave] = np.array([0.11, 0.56, 0.60], dtype=np.float32)
+    canvas[foam_band] = np.array([0.98, 0.96, 0.92], dtype=np.float32)
+
+    # Golden Crispy Taco nestled on right edge of emblem (u_c=0.218, v_c=0.625)
+    tu = (u - 0.218) / 0.066
+    tv = (v - 0.625) / 0.100
+    taco_r = np.hypot(tu, tv)
+    taco_fillings = top & (tv >= 0.0) & (taco_r <= 1.08) & (taco_r >= 0.75)
+    # Lettuce green + red salsa speckles
+    lettuce_m = taco_fillings & (np.sin(tu * 14.0) > -0.25)
+    salsa_m = taco_fillings & (np.sin(tu * 22.0 + 1.2) > 0.45)
+    canvas[lettuce_m] = np.array([0.28, 0.68, 0.26], dtype=np.float32)
+    canvas[salsa_m] = np.array([0.88, 0.24, 0.18], dtype=np.float32)
+    taco_shell = top & (tv >= 0.0) & (taco_r <= 0.92)
+    shell_toast = 0.06 * np.sin(tu * 18.0) * np.cos(tv * 16.0)
+    canvas[taco_shell] = np.clip(np.array([0.93, 0.71, 0.22], dtype=np.float32) + shell_toast[taco_shell, None], 0.0, 1.0)
+
+    # Crisp Sign Lettering: "PACIFICA" & "TACOS"
+    _draw_sdf_text_uv(
+        canvas, u, v, "PACIFICA", 0.33, 0.765, 0.93, 0.915,
+        fg_col=(0.09, 0.38, 0.38), shadow_col=(0.91, 0.69, 0.24), stroke=0.17,
+    )
+    _draw_sdf_text_uv(
+        canvas, u, v, "TACOS", 0.36, 0.585, 0.90, 0.735,
+        fg_col=(0.89, 0.31, 0.20), shadow_col=(0.24, 0.15, 0.09), stroke=0.19,
+    )
+
+    # --- 2. Bottom-Left Quadrant: Coral-and-Cream Striped Canvas Awning ---
+    bl = (u < 0.50) & (v < 0.50)
+    stripe_idx = np.floor((u / 0.50) * 11.0).astype(np.int32)
+    is_coral = (stripe_idx % 2) == 0
+    coral_c = np.array([0.90, 0.34, 0.24], dtype=np.float32)
+    cream_c = np.array([0.97, 0.92, 0.83], dtype=np.float32)
+    awning_c = np.where(is_coral[:, :, None], coral_c[None, None, :], cream_c[None, None, :])
+    # Canvas weave & bottom scalloped valance shading
+    valance_shade = 1.0 - 0.18 * np.exp(-((v - 0.08) / 0.03) ** 2) - 0.10 * (v < 0.08)
+    awning_c = np.clip(awning_c * (valance_shade[:, :, None] + 0.025 * weave[:, :, None] + 0.02 * grain[:, :, None]), 0.0, 1.0)
+    canvas[bl] = awning_c[bl]
+
+    # --- 3. Bottom-Right Quadrant: Sidewalk A-Frame Chalkboard Menu ---
+    br = (u >= 0.50) & (v < 0.50)
+    chalk_bg = np.clip(np.array([0.12, 0.16, 0.18], dtype=np.float32) + 0.025 * grain[:, :, None], 0.0, 1.0)
+    canvas[br] = chalk_bg[br]
+
+    br_dist = np.minimum(np.minimum(u - 0.50, 1.0 - u), np.minimum(v, 0.50 - v))
+    br_border = br & (br_dist >= 0.018) & (br_dist < 0.028)
+    canvas[br_border] = np.array([0.45, 0.82, 0.75], dtype=np.float32)
+
+    # Mini golden taco header icon on menu
+    mtu = (u - 0.75) / 0.055
+    mtv = (v - 0.39) / 0.048
+    mt_r = np.hypot(mtu, mtv)
+    mt_shell = br & (mtv >= 0.0) & (mt_r <= 0.95)
+    canvas[mt_shell] = np.array([0.94, 0.74, 0.25], dtype=np.float32)
+
+    _draw_sdf_text_uv(canvas, u, v, "TACOS", 0.58, 0.27, 0.92, 0.355, fg_col=(0.97, 0.94, 0.86), stroke=0.16)
+    _draw_sdf_text_uv(canvas, u, v, "BAJA $4", 0.56, 0.17, 0.94, 0.235, fg_col=(0.94, 0.48, 0.35), stroke=0.14)
+    _draw_sdf_text_uv(canvas, u, v, "CARNE $4", 0.55, 0.085, 0.95, 0.145, fg_col=(0.50, 0.86, 0.78), stroke=0.14)
+
+    # Turquoise wave underline at bottom of chalkboard
+    wave_line = br & (u >= 0.56) & (u <= 0.94) & (np.abs(v - (0.05 + 0.010 * np.sin((u - 0.56) * 45.0))) < 0.006)
+    canvas[wave_line] = np.array([0.24, 0.76, 0.80], dtype=np.float32)
+
+    return numpy_to_blender_image("Pacifica_TacoTruck_Atlas", np.clip(canvas, 0.0, 1.0).astype(np.float32), non_color=False)
+
+
 # ---------------------------------------------------------------------------
 # Material Factory (glTF 2.0 Compliant PBR + Normal + Roughness + AO + AlphaMask)
 # ---------------------------------------------------------------------------
@@ -1132,6 +1387,8 @@ def make_pbr_mat(
     double_sided=False,
     specular_ior=0.5,
     subsurface_weight=0.0,
+    emission_color=None,
+    emission_strength=0.0,
 ):
     mat = bpy.data.materials.new(name=name)
     if not mat.use_nodes:
@@ -1147,6 +1404,9 @@ def make_pbr_mat(
         bsdf.inputs["Specular IOR Level"].default_value = specular_ior
     if subsurface_weight > 0.0 and "Subsurface Weight" in bsdf.inputs:
         bsdf.inputs["Subsurface Weight"].default_value = subsurface_weight
+    if emission_color is not None and emission_strength > 0.0 and "Emission Color" in bsdf.inputs:
+        bsdf.inputs["Emission Color"].default_value = emission_color
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
 
     uv0 = nodes.new("ShaderNodeUVMap")
     uv0.uv_map = uv_map
@@ -1253,6 +1513,8 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     w_rollin = info["w_rollin"]
     d_deck = info["d_deck"]
     wave_y = info["wave_y"]
+    nw_wave_y = info["nw_wave_y"]
+    nw_mound_y = info["nw_mound_y"]
 
     conc_base_mult = srgb_to_linear(CONC_TARGET_SRGB) / np.maximum(1e-4, conc_actual_lin)
     sand_match_mult = sand_actual_lin / np.maximum(1e-4, conc_actual_lin)
@@ -1274,9 +1536,15 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_g = conc_base_mult[1] * (1.0 + 0.060 * slab_var + 0.032 * n_drift)
     c_b = conc_base_mult[2] * (1.0 + 0.052 * slab_var + 0.026 * n_drift)
 
-    # Crest highlight & base crease AO on East Surf-Wave Bank
-    crest = 0.08 * np.clip(wave_y / 1.6, 0.0, 1.0)
-    base_ao = 1.0 - 0.16 * np.exp(-((wave_y - 0.16) / 0.22) ** 2) * np.clip(wave_y / 0.05, 0.0, 1.0)
+    # Crest highlight & base crease AO on East & NW Surf-Wave Banks + Flow Spine Mound
+    any_wave = np.maximum(wave_y, nw_wave_y)
+    crest = 0.08 * np.clip(
+        np.maximum(np.maximum(wave_y / 1.6, nw_wave_y / 1.35), nw_mound_y / 0.85),
+        0.0,
+        1.0,
+    )
+    base_ao = 1.0 - 0.16 * np.exp(-((any_wave - 0.16) / 0.22) ** 2) * np.clip(any_wave / 0.05, 0.0, 1.0)
+    base_ao *= 1.0 - 0.06 * np.exp(-((nw_mound_y - 0.06) / 0.08) ** 2) * np.clip(nw_mound_y / 0.02, 0.0, 1.0)
     c_r = (c_r + crest) * base_ao
     c_g = (c_g + crest * 0.95) * base_ao
     c_b = (c_b + crest * 0.88) * base_ao
@@ -1290,8 +1558,11 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_g = c_g * (1.0 - 0.70 * inside_bowl) + plaster_mult[1] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
     c_b = c_b * (1.0 - 0.70 * inside_bowl) + plaster_mult[2] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
 
-    # Visible sweeping urethane wheel carve tracks along bowl walls and wave faces
-    wave_carve = np.clip(wave_y / 1.15, 0.0, 1.0) * np.exp(-((wave_y - 0.88) / 0.38) ** 2)
+    # Visible sweeping urethane wheel carve tracks along bowl walls and East/NW wave faces
+    wave_carve = np.maximum(
+        np.clip(wave_y / 1.15, 0.0, 1.0) * np.exp(-((wave_y - 0.88) / 0.38) ** 2),
+        np.clip(nw_wave_y / 0.98, 0.0, 1.0) * np.exp(-((nw_wave_y - 0.74) / 0.32) ** 2),
+    )
     bowl_carve = np.exp(-((u_wall - 0.50) / 0.22) ** 2) * (d_bowl < -0.20) * (1.0 - w_rollin)
     carve_streaks = 0.55 + 0.45 * np.sin(xx * 0.95 + zz * 1.15)
     patina = np.clip(wave_carve + 0.9 * bowl_carve, 0.0, 1.0) * carve_streaks
@@ -1402,6 +1673,8 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
     d_deck = info["d_deck"]
     d_bowl = info["d_bowl"]
     wave_y = info["wave_y"]
+    nw_wave_y = info["nw_wave_y"]
+    nw_mound_y = info["nw_mound_y"]
 
     for iz in range(nz_m - 1):
         r0 = verts[iz]
@@ -1418,6 +1691,8 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
                 q_bowl_min = min(d_bowl[iz, ix], d_bowl[iz + 1, ix], d_bowl[iz + 1, ix + 1], d_bowl[iz, ix + 1])
                 q_feat = max(
                     wave_y[iz, ix], wave_y[iz + 1, ix], wave_y[iz + 1, ix + 1], wave_y[iz, ix + 1],
+                    nw_wave_y[iz, ix], nw_wave_y[iz + 1, ix], nw_wave_y[iz + 1, ix + 1], nw_wave_y[iz, ix + 1],
+                    nw_mound_y[iz, ix], nw_mound_y[iz + 1, ix], nw_mound_y[iz + 1, ix + 1], nw_mound_y[iz, ix + 1],
                 )
                 is_flat_slab = (q_d_deck_max < -0.55) and (q_abs_y < 0.045) and (q_bowl_min > 0.35) and (q_feat < 0.04)
                 mat_idx = 1 if is_flat_slab else 0
@@ -2300,6 +2575,266 @@ def build_surfboard_rack_and_benches(mats):
     return obj
 
 
+def build_taco_truck(mats):
+    """
+    Builds a charming, low-poly California Vintage Surf Taco Truck (`Pacifica_TacoTruck`)
+    parked on the North promenade sand at (12.5, y, -29.2), rotated -8 deg toward the
+    boardwalk & skatepark (strictly outside [-34, 34] x [-24, 24] LiDAR bounds).
+    mats = [mint_body, cream_upper, chrome, glass, tire_rubber, atlas, interior_glow, wood_trim, taillight]
+    """
+    tx0, tz0 = 12.5, -29.2
+    rot_z = math.radians(-8.0)
+    ca, sa = math.cos(rot_z), math.sin(rot_z)
+
+    def wheel_ground_y(lx, lz):
+        wx = tx0 + lx * ca + lz * sa
+        wz = tz0 - lx * sa + lz * ca
+        return float(evaluate_surface_height(wx, wz))
+
+    y_fr = wheel_ground_y(1.82, 1.06)
+    y_fl = wheel_ground_y(1.82, -1.06)
+    y_rr = wheel_ground_y(-1.82, 1.06)
+    y_rl = wheel_ground_y(-1.82, -1.06)
+
+    base_y = 0.25 * (y_fr + y_fl + y_rr + y_rl) - 0.025
+    pitch_y = math.atan2(-(0.5 * (y_fr + y_fl) - 0.5 * (y_rr + y_rl)), 3.64)
+    roll_x = math.atan2(-(0.5 * (y_fr + y_rr) - 0.5 * (y_fl + y_rl)), 2.12)
+
+    m_truck = (
+        Matrix.Translation((tx0, -tz0, base_y))
+        @ Matrix.Rotation(rot_z, 4, "Z")
+        @ Matrix.Rotation(pitch_y, 4, "Y")
+        @ Matrix.Rotation(roll_x, 4, "X")
+    )
+
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+
+    def add_local_box(
+        lx, ly, lz, sx, sy, sz, mat_idx=0, rx=0.0, ry=0.0, rz=0.0,
+        uv_mode="planar", uv_rect=None, parent_mat=m_truck,
+    ):
+        m_loc = (
+            Matrix.Translation((lx, -lz, ly))
+            @ Matrix.Rotation(rz, 4, "Z")
+            @ Matrix.Rotation(ry, 4, "Y")
+            @ Matrix.Rotation(rx, 4, "X")
+            @ Matrix.Diagonal((sx, sz, sy, 1.0))
+        )
+        ret = bmesh.ops.create_cube(bm, size=1.0)
+        verts = ret["verts"]
+        # Store normalized unit-cube local positions before transforming
+        unit_pos = {v: v.co.copy() for v in verts}
+        v_set = set(verts)
+        for v in verts:
+            v.co = parent_mat @ m_loc @ v.co
+
+        for f in bm.faces:
+            if not all(v in v_set for v in f.verts):
+                continue
+            f.material_index = mat_idx
+            # Compute face normal in unit-cube space for crisp non-mirrored atlas mapping
+            p0, p1, p2 = unit_pos[f.verts[0]], unit_pos[f.verts[1]], unit_pos[f.verts[2]]
+            un = (p1 - p0).cross(p2 - p0).normalized()
+            if uv_mode == "signboard" and uv_rect is not None:
+                u0, v0, u1, v1 = uv_rect
+                for lp in f.loops:
+                    c = unit_pos[lp.vert]
+                    if un.y < -0.5:
+                        ur, vr = c.x + 0.5, c.z + 0.5
+                    elif un.y > 0.5:
+                        ur, vr = 0.5 - c.x, c.z + 0.5
+                    else:
+                        ur, vr = 0.01, 0.02
+                    lp[uv_layer].uv = (u0 + ur * (u1 - u0), v0 + vr * (v1 - v0))
+            elif uv_mode == "awning" and uv_rect is not None:
+                u0, v0, u1, v1 = uv_rect
+                for lp in f.loops:
+                    c = unit_pos[lp.vert]
+                    ur = c.x + 0.5
+                    if abs(un.z) > 0.5:
+                        vr = c.y + 0.5
+                    elif un.y < -0.5:
+                        vr = (c.z + 0.5) * 0.18
+                    else:
+                        vr = 0.85
+                    lp[uv_layer].uv = (u0 + ur * (u1 - u0), v0 + vr * (v1 - v0))
+            elif uv_mode == "chalkboard" and uv_rect is not None:
+                u0, v0, u1, v1 = uv_rect
+                for lp in f.loops:
+                    c = unit_pos[lp.vert]
+                    if un.y < -0.5:
+                        ur, vr = c.x + 0.5, c.z + 0.5
+                    elif un.y > 0.5:
+                        ur, vr = 0.5 - c.x, c.z + 0.5
+                    else:
+                        ur, vr = 0.04, 0.04
+                    lp[uv_layer].uv = (u0 + ur * (u1 - u0), v0 + vr * (v1 - v0))
+            else:
+                n = f.normal
+                ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+                for lp in f.loops:
+                    co = lp.vert.co
+                    if az >= ax and az >= ay:
+                        lp[uv_layer].uv = (co.x * 0.5, co.y * 0.5)
+                    elif ax >= ay:
+                        lp[uv_layer].uv = (co.y * 0.5, co.z * 0.5)
+                    else:
+                        lp[uv_layer].uv = (co.x * 0.5, co.z * 0.5)
+
+    def add_local_cyl(lx, ly, lz, radius, depth, segments, axis, mat_idx, smooth=True):
+        if axis == "Z":
+            rot_ax = Matrix.Rotation(math.pi * 0.5, 4, "X")
+        elif axis == "X":
+            rot_ax = Matrix.Rotation(math.pi * 0.5, 4, "Y")
+        else:
+            rot_ax = Matrix.Identity(4)
+        m_cyl = m_truck @ Matrix.Translation((lx, -lz, ly)) @ rot_ax
+        ret = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=segments,
+            radius1=radius, radius2=radius, depth=depth, matrix=m_cyl,
+        )
+        v_set = set(ret["verts"])
+        for f in bm.faces:
+            if all(v in v_set for v in f.verts):
+                f.material_index = mat_idx
+                f.smooth = smooth
+                for lp in f.loops:
+                    lp[uv_layer].uv = (0.5, 0.5)
+
+    # 1. Underbody Chassis + 4 Vintage Whitewall Wheels (radius 0.40m, axles at lx = +-1.82)
+    add_local_box(-0.05, 0.37, 0.0, 5.88, 0.14, 1.72, mat_idx=4)
+    for wx in (-1.82, 1.82):
+        add_local_box(wx, 0.40, 0.0, 0.12, 0.12, 2.04, mat_idx=4)
+        for wz, side_s in ((-1.05, -1.0), (1.05, 1.0)):
+            add_local_cyl(wx, 0.40, wz, 0.40, 0.25, 14, "Z", mat_idx=4)
+            add_local_cyl(wx, 0.40, wz + side_s * 0.015, 0.27, 0.24, 12, "Z", mat_idx=1)
+            add_local_cyl(wx, 0.40, wz + side_s * 0.032, 0.15, 0.23, 10, "Z", mat_idx=2)
+
+    # 2. Pastel Seafoam-Mint Lower Body (#72c7b8) with real wheel-well cutouts
+    add_local_box(-2.66, 0.90, 0.0, 0.78, 0.98, 2.28, mat_idx=0)   # Rear tail skirt
+    add_local_box(0.00, 0.90, 0.0, 2.72, 0.98, 2.28, mat_idx=0)    # Mid lower body
+    add_local_box(2.66, 0.85, 0.0, 0.78, 0.88, 2.24, mat_idx=0)    # Front nose cowl
+    add_local_box(-1.82, 1.14, 0.0, 0.92, 0.50, 2.28, mat_idx=0)   # Rear wheel-arch header
+    add_local_box(1.82, 1.12, 0.0, 0.92, 0.46, 2.26, mat_idx=0)    # Front wheel-arch header
+    # Inner recessed wheel-well backing + mint wheel-arch flare lips
+    for wx in (-1.82, 1.82):
+        add_local_box(wx, 0.65, 0.0, 0.92, 0.48, 1.66, mat_idx=4)
+        for wz in (-1.15, 1.15):
+            add_local_box(wx, 0.91, wz, 0.98, 0.08, 0.08, mat_idx=0)
+
+    # Classic Chrome Waist Beltline Molding
+    add_local_box(0.0, 1.39, 0.0, 6.12, 0.055, 2.33, mat_idx=2)
+
+    # 3. Warm Vintage Cream Upper Body (#f5ebd8) + Open South (+Z) Serving Window
+    add_local_box(-0.75, 2.02, -1.08, 4.60, 1.24, 0.12, mat_idx=1)  # North wall
+    add_local_box(-3.00, 2.02, 0.0, 0.12, 1.24, 2.28, mat_idx=1)    # Rear doors wall
+    # Twin rear porthole/door windows
+    for pz in (-0.52, 0.52):
+        add_local_box(-3.07, 2.04, pz, 0.03, 0.44, 0.54, mat_idx=3)
+    add_local_box(-3.08, 1.46, 0.08, 0.04, 0.14, 0.05, mat_idx=2)   # Rear door handle
+
+    # South (+Z) serving wall split cleanly around open 3.0m x 0.84m serving cutout
+    add_local_box(-2.55, 2.02, 1.08, 1.00, 1.24, 0.12, mat_idx=1)   # South rear corner
+    add_local_box(1.25, 2.02, 1.08, 0.60, 1.24, 0.12, mat_idx=1)    # South cab divider
+    add_local_box(-0.55, 2.44, 1.08, 3.00, 0.40, 0.12, mat_idx=1)   # South top header
+    # Brushed stainless serving window jambs
+    add_local_box(-2.03, 1.83, 1.08, 0.06, 0.84, 0.15, mat_idx=2)
+    add_local_box(0.93, 1.83, 1.08, 0.06, 0.84, 0.15, mat_idx=2)
+    add_local_box(-0.55, 2.25, 1.08, 3.02, 0.06, 0.15, mat_idx=2)
+
+    # 4. Warm Illuminated Kitchen Interior & Folded Stainless Serving Counter
+    add_local_box(-0.55, 1.38, 0.52, 3.00, 0.06, 0.96, mat_idx=2)   # Interior counter deck
+    add_local_box(-0.55, 1.84, 0.06, 2.88, 0.88, 0.08, mat_idx=6)   # Glowing warm back wall
+    add_local_box(-0.55, 2.26, 0.56, 2.84, 0.08, 0.82, mat_idx=6)   # Overhead warm order light
+    add_local_box(-2.06, 1.88, 0.50, 0.06, 0.96, 1.08, mat_idx=1)   # Interior left bulkhead
+    add_local_box(0.96, 1.88, 0.50, 0.06, 0.96, 1.08, mat_idx=1)    # Interior right bulkhead
+
+    # Folded outside stainless steel serving counter + 3 support brackets + taco counter props
+    add_local_box(-0.55, 1.37, 1.34, 3.02, 0.05, 0.44, mat_idx=2)
+    for bx in (-1.75, -0.55, 0.65):
+        add_local_box(bx, 1.24, 1.28, 0.06, 0.24, 0.06, mat_idx=2, rx=0.72)
+    add_local_box(-1.25, 1.46, 1.36, 0.22, 0.12, 0.14, mat_idx=2)   # Napkin dispenser
+    add_local_cyl(-0.15, 1.47, 1.36, 0.045, 0.16, 8, "Y", mat_idx=8)  # Red salsa bottle
+    add_local_cyl(-0.02, 1.46, 1.38, 0.045, 0.14, 8, "Y", mat_idx=0)  # Green salsa bottle
+
+    # 5. Front Cab, Flush Windshield, Overhanging Roof Cap & Sun Visor
+    for cz in (-1.05, 1.05):
+        add_local_box(2.04, 2.02, cz, 1.06, 1.24, 0.12, mat_idx=1)            # Flush full-height cab wall
+        add_local_box(2.04, 1.98, cz + (0.05 if cz > 0 else -0.05), 0.72, 0.56, 0.04, mat_idx=3)
+        add_local_box(2.56, 1.98, cz, 0.26, 1.24, 0.14, mat_idx=1, ry=-0.20)  # Flush sloped A-pillar
+    add_local_box(2.54, 1.98, 0.0, 0.24, 1.22, 2.22, mat_idx=1, ry=-0.20)     # Windshield frame
+    add_local_box(2.63, 1.98, 0.0, 0.07, 0.76, 1.94, mat_idx=3, ry=-0.20)     # Tinted windshield
+    add_local_box(2.67, 1.98, 0.0, 0.04, 0.78, 0.05, mat_idx=2, ry=-0.20)     # Split center mullion
+    add_local_box(-0.18, 2.66, 0.0, 5.76, 0.14, 2.34, mat_idx=1)              # Main roof deck
+    add_local_box(-0.22, 2.74, 0.0, 5.44, 0.08, 2.08, mat_idx=1)              # Rounded roof crown
+    add_local_box(2.68, 2.52, 0.0, 0.36, 0.06, 2.24, mat_idx=0, ry=0.22)      # Mint sun visor
+
+    # 6. Coral-and-Cream Striped Canvas Awning tilted over serving window
+    add_local_box(
+        -0.55, 2.13, 1.56, 3.16, 0.045, 0.98, mat_idx=5, rx=0.35,
+        uv_mode="awning", uv_rect=(0.01, 0.02, 0.49, 0.48),
+    )
+    add_local_box(
+        -0.55, 1.92, 2.00, 3.16, 0.14, 0.035, mat_idx=5,
+        uv_mode="awning", uv_rect=(0.01, 0.01, 0.49, 0.11),
+    )
+    for ax in (-1.98, 0.88):
+        add_local_box(ax, 1.78, 1.54, 0.045, 0.045, 0.92, mat_idx=2, rx=-0.38)
+
+    # 7. Chrome Bumpers, Grille, Round Headlights, Taillights & Wing Mirrors
+    add_local_box(3.13, 0.46, 0.0, 0.14, 0.15, 2.30, mat_idx=2)               # Front chrome bumper
+    add_local_box(-3.13, 0.46, 0.0, 0.14, 0.15, 2.30, mat_idx=2)              # Rear chrome bumper
+    for gz in (-0.56, 0.56):
+        add_local_box(3.21, 0.49, gz, 0.08, 0.22, 0.07, mat_idx=2)            # Bumper overriders
+    add_local_box(3.06, 0.86, 0.0, 0.06, 0.34, 1.02, mat_idx=2)               # Chrome grille rim
+    add_local_box(3.08, 0.86, 0.0, 0.04, 0.24, 0.88, mat_idx=4)               # Recessed grille intake
+    for hz in (-0.76, 0.76):
+        add_local_cyl(3.05, 0.89, hz, 0.14, 0.08, 10, "X", mat_idx=2)         # Headlight chrome bezel
+        add_local_cyl(3.08, 0.89, hz, 0.11, 0.05, 10, "X", mat_idx=6)         # Glowing lens
+        add_local_box(3.06, 0.68, hz * 1.12, 0.05, 0.08, 0.14, mat_idx=8)     # Front turn marker
+        add_local_box(-3.06, 0.84, hz * 1.12, 0.05, 0.18, 0.10, mat_idx=8)    # Rear taillight
+    for mz in (-1.26, 1.26):
+        add_local_box(2.44, 1.72, mz, 0.08, 0.18, 0.05, mat_idx=2)            # Wing mirror
+        add_local_box(2.44, 1.66, mz * 0.94, 0.04, 0.04, 0.16, mat_idx=2)     # Mirror bracket
+
+    # 8. Roof-Mounted Vintage Wooden Signboard ("PACIFICA TACOS" + wave & taco art)
+    add_local_box(-0.55, 3.12, 0.05, 2.66, 0.60, 0.06, mat_idx=5, uv_mode="signboard", uv_rect=(0.015, 0.515, 0.985, 0.985))
+    add_local_box(-1.91, 3.09, 0.05, 0.08, 0.68, 0.10, mat_idx=7)             # Left wooden post
+    add_local_box(0.81, 3.09, 0.05, 0.08, 0.68, 0.10, mat_idx=7)              # Right wooden post
+    add_local_box(-0.55, 3.44, 0.05, 2.84, 0.07, 0.11, mat_idx=7)             # Top wood header
+    add_local_box(-0.55, 2.80, 0.05, 2.84, 0.07, 0.11, mat_idx=7)             # Bottom wood sill
+
+    # 9. Small Sidewalk A-Frame Taco Menu Board on sand beside serving counter
+    af_lx, af_lz = -2.65, 1.72
+    af_wx = tx0 + af_lx * ca + af_lz * sa
+    af_wz = tz0 - af_lx * sa + af_lz * ca
+    af_y = float(evaluate_surface_height(af_wx, af_wz)) - 0.01
+    m_aframe = Matrix.Translation((af_wx, -af_wz, af_y)) @ Matrix.Rotation(rot_z + 0.34, 4, "Z")
+    for leg_x in (-0.31, 0.31):
+        add_local_box(leg_x, 0.45, 0.11, 0.055, 0.92, 0.055, mat_idx=7, rx=-0.24, parent_mat=m_aframe)
+        add_local_box(leg_x, 0.45, -0.11, 0.055, 0.92, 0.055, mat_idx=7, rx=0.24, parent_mat=m_aframe)
+    add_local_box(
+        0.0, 0.50, 0.12, 0.58, 0.66, 0.035, mat_idx=5, rx=-0.24,
+        uv_mode="chalkboard", uv_rect=(0.515, 0.015, 0.985, 0.485), parent_mat=m_aframe,
+    )
+    add_local_box(
+        0.0, 0.50, -0.12, 0.58, 0.66, 0.035, mat_idx=5, rx=0.24,
+        uv_mode="chalkboard", uv_rect=(0.515, 0.015, 0.985, 0.485), parent_mat=m_aframe,
+    )
+
+    mesh = bpy.data.meshes.new("Pacifica_TacoTruck")
+    obj = bpy.data.objects.new("Pacifica_TacoTruck", mesh)
+    bpy.context.collection.objects.link(obj)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mats:
+        obj.data.materials.append(m)
+    return obj
+
+
 # ---------------------------------------------------------------------------
 # LiDAR JSON Export & Exactness / Slope Verification
 # ---------------------------------------------------------------------------
@@ -2321,8 +2856,20 @@ def export_and_verify_lidar_json():
     max_slope = float(np.max(slope_mag[playable_mask]))
     max_deg = math.degrees(math.atan(max_slope))
     print(f"Playable Concrete Slope Check: max |grad| = {max_slope:.3f} ({max_deg:.1f} deg)")
-    if max_slope > 1.55:
-        raise RuntimeError(f"Playable slope exceeded ParkSurface safe gradient limit 1.55: {max_slope:.3f} ({max_deg:.1f} deg)")
+    if max_slope > 1.45:
+        raise RuntimeError(f"Playable slope exceeded ParkSurface safe gradient limit 1.45: {max_slope:.3f} ({max_deg:.1f} deg)")
+
+    for px, pz, label in [(-18.0, -18.5, "AfterHoursSign_NW"), (-26.5, -18.0, "PayNSpray_NW"), (-24.0, -17.5, "Patrol_NW")]:
+        py = float(evaluate_surface_height(px, pz))
+        print(f"Flat Landmark Check {label} ({px}, {pz}): y = {py:.6f}m")
+        if abs(py) > 1e-4:
+            raise RuntimeError(f"Landmark {label} at ({px}, {pz}) is not flat y=0: {py:.6f}m")
+
+    nw_mask = (xx >= -30.5) & (xx <= -17.0) & (zz >= -15.6) & (zz <= -5.5)
+    nw_peak_idx = int(np.argmax(yy[nw_mask]))
+    nw_xx, nw_zz, nw_yy = xx[nw_mask][nw_peak_idx], zz[nw_mask][nw_peak_idx], yy[nw_mask][nw_peak_idx]
+    nw_max_grad = float(np.max(slope_mag[nw_mask]))
+    print(f"NW Surf-Wave Crest: ({nw_xx:.2f}, {nw_yy:.3f}, {nw_zz:.2f}), NW max |grad| = {nw_max_grad:.3f} ({math.degrees(math.atan(nw_max_grad)):.1f} deg)")
 
     grid_list = [[round(float(yy[iz, ix]), 3) for ix in range(LIDAR_NX)] for iz in range(LIDAR_NZ)]
     payload = {
@@ -2401,7 +2948,7 @@ def verify_glb_against_lidar():
         m_tris = sum(gltf["accessors"][p["indices"]]["count"] // 3 for p in m["primitives"] if "indices" in p)
         m_verts = sum(gltf["accessors"][p["attributes"]["POSITION"]]["count"] for p in m["primitives"])
         total_tris += m_tris
-        if "Palm" in m["name"]:
+        if "Palm" in m["name"] or "TacoTruck" in m["name"]:
             attrs = list(m["primitives"][0]["attributes"].keys())
             print(f"  {m['name']}: {m_verts} verts, {m_tris} tris, attrs={attrs}")
     print(f"Total GLB Triangles: {total_tris:,}")
@@ -2462,14 +3009,14 @@ def render_hero_thumbnail():
     # Elevated NE diagonal camera framing the entire 5-pool Snake-Run, East Wave Bank,
     # Washingtonia palms, detailed lifeguard tower, boardwalk, wet shoreline, and Pacific sunset horizon
     cam_data = bpy.data.cameras.new("HeroCam")
-    cam_data.lens = 21.0
+    cam_data.lens = 18.5
     cam_data.clip_end = 950.0
     cam_obj = bpy.data.objects.new("HeroCam", cam_data)
     scene.collection.objects.link(cam_obj)
     scene.camera = cam_obj
 
-    cam_pos = Vector((29.2, 24.5, 15.2))
-    target_pos = Vector((-3.8, -1.5, -0.8))
+    cam_pos = Vector((28.0, 36.8, 19.8))
+    target_pos = Vector((-3.5, -5.0, -1.8))
     cam_obj.location = cam_pos
     cam_obj.rotation_euler = (target_pos - cam_pos).to_track_quat("-Z", "Y").to_euler()
 
@@ -2496,6 +3043,7 @@ def main():
     ocean_alb, ocean_norm = generate_ocean_textures()
     bark_alb, bark_norm, bark_rough, thatch_rgba, thatch_norm, frond_rgba, frond_norm, frond_rough = generate_palm_textures()
     wood_alb, wood_norm, surfboards_alb = generate_prop_textures()
+    taco_atlas = generate_taco_truck_atlas()
 
     conc_mat = make_pbr_mat(
         "Pacifica_Concrete",
@@ -2670,7 +3218,64 @@ def main():
         specular_ior=0.62,
     )
 
-    print("2/5 Building 3D meshes (terrain, pool tiles, pool coping, ocean, Washingtonia palms, lifeguard tower, boardwalk)...")
+    mint_lin = srgb_to_linear(np.array([0x72 / 255.0, 0xC7 / 255.0, 0xB8 / 255.0]))
+    cream_lin = srgb_to_linear(np.array([0xF5 / 255.0, 0xEB / 255.0, 0xD8 / 255.0]))
+    taco_mint_mat = make_pbr_mat(
+        "TacoTruck_Mint_Mat",
+        base_color=(float(mint_lin[0]), float(mint_lin[1]), float(mint_lin[2]), 1.0),
+        roughness=0.28,
+        metallic=0.05,
+        specular_ior=0.60,
+    )
+    taco_cream_mat = make_pbr_mat(
+        "TacoTruck_Cream_Mat",
+        base_color=(float(cream_lin[0]), float(cream_lin[1]), float(cream_lin[2]), 1.0),
+        roughness=0.30,
+        metallic=0.0,
+        specular_ior=0.55,
+    )
+    taco_chrome_mat = make_pbr_mat(
+        "TacoTruck_Chrome_Mat",
+        base_color=(0.82, 0.85, 0.87, 1.0),
+        roughness=0.28,
+        metallic=0.82,
+        specular_ior=0.80,
+    )
+    taco_glass_mat = make_pbr_mat(
+        "TacoTruck_Glass_Mat",
+        base_color=(0.04, 0.09, 0.12, 1.0),
+        roughness=0.07,
+        metallic=0.10,
+        specular_ior=0.85,
+    )
+    taco_tire_mat = make_pbr_mat(
+        "TacoTruck_Tire_Mat",
+        base_color=(0.03, 0.03, 0.035, 1.0),
+        roughness=0.85,
+        metallic=0.0,
+    )
+    taco_atlas_mat = make_pbr_mat(
+        "TacoTruck_Atlas_Mat",
+        roughness=0.55,
+        albedo_img=taco_atlas,
+        tex_extend="EXTEND",
+    )
+    taco_glow_mat = make_pbr_mat(
+        "TacoTruck_Glow_Mat",
+        base_color=(1.0, 0.86, 0.58, 1.0),
+        roughness=0.40,
+        emission_color=(1.0, 0.76, 0.36, 1.0),
+        emission_strength=2.2,
+    )
+    taco_taillight_mat = make_pbr_mat(
+        "TacoTruck_Taillight_Mat",
+        base_color=(0.82, 0.10, 0.06, 1.0),
+        roughness=0.18,
+        emission_color=(0.85, 0.12, 0.05, 1.0),
+        emission_strength=0.7,
+    )
+
+    print("2/5 Building 3D meshes (terrain, pool tiles, pool coping, ocean, Washingtonia palms, lifeguard tower, boardwalk, taco truck)...")
     build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actual_lin)
     build_pool_tiles(tile_mat)
     build_pool_coping(coping_mat)
@@ -2678,6 +3283,10 @@ def main():
     build_california_palms(bark_mat, thatch_mat, frond_mat)
     build_lifeguard_tower([white_wood, pastel_blue, dark_window, red_buoy, timber_mat])
     build_surfboard_rack_and_benches([timber_mat, bench_conc_mat, surfboards_mat])
+    build_taco_truck([
+        taco_mint_mat, taco_cream_mat, taco_chrome_mat, taco_glass_mat,
+        taco_tire_mat, taco_atlas_mat, taco_glow_mat, timber_mat, taco_taillight_mat,
+    ])
 
     print("3/5 Exporting & verifying pacifica_bowl_lidar.json...")
     export_and_verify_lidar_json()

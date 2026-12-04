@@ -45,6 +45,20 @@ export class SurfAudio {
   private lastSurfGritOscFreq = -1;
   private lastSurfSlideGain = -1;
 
+  // Spatial Pacific ocean surf soundscape nodes (Pacifica Bowl only)
+  private oceanBodyFilter: BiquadFilterNode | null = null;
+  private oceanBodyGain: GainNode | null = null;
+  private oceanFoamFilter: BiquadFilterNode | null = null;
+  private oceanFoamGain: GainNode | null = null;
+  private oceanNodesReady = false;
+  private oceanSilenced = true;
+  private oceanLfoPhase1 = 0.35; // ~0.11 Hz primary Pacific swell LFO
+  private oceanLfoPhase2 = 1.85; // ~0.17 Hz incommensurate secondary swell LFO
+  private lastOceanBodyFreq = -1;
+  private lastOceanBodyGain = -1;
+  private lastOceanFoamFreq = -1;
+  private lastOceanFoamGain = -1;
+
   private isMuted = false;
   private isPaused = true;
 
@@ -193,6 +207,20 @@ export class SurfAudio {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.rampSurfskateLayersToZero(now, 0.015);
+    this.rampOceanToZero(now, 0.015);
+    if (this.oceanBodyGain) {
+      this.oceanBodyGain.gain.cancelScheduledValues(now);
+      this.oceanBodyGain.gain.setValueAtTime(0, now);
+      this.oceanBodyGain.gain.value = 0;
+    }
+    if (this.oceanFoamGain) {
+      this.oceanFoamGain.gain.cancelScheduledValues(now);
+      this.oceanFoamGain.gain.setValueAtTime(0, now);
+      this.oceanFoamGain.gain.value = 0;
+    }
+    this.oceanSilenced = true;
+    this.lastOceanBodyGain = 0;
+    this.lastOceanFoamGain = 0;
     if (this.rollGain) {
       this.rollGain.gain.cancelScheduledValues(now);
       this.rollGain.gain.setValueAtTime(0, now);
@@ -604,14 +632,15 @@ export class SurfAudio {
   }
 
   /**
-   * Immediately ramps all continuous roll/carve/slide gains smoothly to 0
+   * Immediately ramps all continuous roll/carve/slide and ocean ambience gains smoothly to 0
    * (used for pause, landing page, or summary modal transitions).
    */
   public stopSurfskateAudio(): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    if (this.surfLayersSilenced && this.legacyAudioSilenced) return;
+    if (this.surfLayersSilenced && this.legacyAudioSilenced && this.oceanSilenced) return;
     const now = this.ctx.currentTime;
     this.rampSurfskateLayersToZero(now, 0.015);
+    this.rampOceanToZero(now, 0.025);
     if (!this.legacyAudioSilenced) {
       if (this.rollGain) {
         this.rollGain.gain.setTargetAtTime(0, now, 0.015);
@@ -1211,5 +1240,449 @@ export class SurfAudio {
 
     subOsc.start(now);
     subOsc.stop(end + 0.1);
+  }
+
+  private ensureNoiseBuffers(ctx: AudioContext): void {
+    if (!this.whiteNoise) {
+      this.whiteNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const wn = this.whiteNoise.getChannelData(0);
+      for (let i = 0; i < wn.length; i++) wn[i] = Math.random() * 2 - 1;
+    }
+    if (!this.brownNoise) {
+      const bufferSize = ctx.sampleRate * 2;
+      this.brownNoise = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const out = this.brownNoise.getChannelData(0);
+      let lastOut = 0.0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        out[i] = (lastOut + 0.04 * white) / 1.04;
+        lastOut = out[i];
+        out[i] *= 2.5;
+      }
+    }
+  }
+
+  private ensureOceanNodes(): boolean {
+    if (this.oceanNodesReady) return true;
+    if (!this.ctx || !this.masterGain) return false;
+
+    const ctx = this.ctx;
+    this.ensureNoiseBuffers(ctx);
+    if (!this.brownNoise) return false;
+
+    // 1. Primary Pacific surf body (shared brown/pink noise -> lowpass 180-950 Hz)
+    const bodySource = ctx.createBufferSource();
+    bodySource.buffer = this.brownNoise;
+    bodySource.loop = true;
+
+    this.oceanBodyFilter = ctx.createBiquadFilter();
+    this.oceanBodyFilter.type = 'lowpass';
+    this.oceanBodyFilter.frequency.value = 260;
+    this.oceanBodyFilter.Q.value = 0.78;
+
+    this.oceanBodyGain = ctx.createGain();
+    this.oceanBodyGain.gain.value = 0.0;
+
+    bodySource.connect(this.oceanBodyFilter);
+    this.oceanBodyFilter.connect(this.oceanBodyGain);
+    this.oceanBodyGain.connect(this.masterGain);
+    bodySource.start(0, 0.29);
+
+    // 2. Secondary shore-fizz / whitewater foam hiss (bandpass 1400-2600 Hz)
+    const foamSource = ctx.createBufferSource();
+    foamSource.buffer = this.brownNoise;
+    foamSource.loop = true;
+
+    this.oceanFoamFilter = ctx.createBiquadFilter();
+    this.oceanFoamFilter.type = 'bandpass';
+    this.oceanFoamFilter.frequency.value = 1750;
+    this.oceanFoamFilter.Q.value = 1.1;
+
+    this.oceanFoamGain = ctx.createGain();
+    this.oceanFoamGain.gain.value = 0.0;
+
+    foamSource.connect(this.oceanFoamFilter);
+    this.oceanFoamFilter.connect(this.oceanFoamGain);
+    this.oceanFoamGain.connect(this.masterGain);
+    foamSource.start(0, 1.17);
+
+    this.oceanNodesReady = true;
+    return true;
+  }
+
+  private rampOceanToZero(now: number, timeConstant: number): void {
+    if (this.oceanSilenced || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.oceanBodyGain) {
+      this.oceanBodyGain.gain.setTargetAtTime(0, now, timeConstant);
+    }
+    if (this.oceanFoamGain) {
+      this.oceanFoamGain.gain.setTargetAtTime(0, now, timeConstant);
+    }
+    this.oceanSilenced = true;
+    this.lastOceanBodyGain = 0;
+    this.lastOceanFoamGain = 0;
+  }
+
+  /**
+   * Spatial Pacific Ocean surf soundscape (active ONLY in Pacifica Bowl):
+   * - Synthesized from shared brown/pink noise through a 180-950 Hz lowpass
+   *   modulated by two slow incommensurate LFOs (~0.11 Hz and ~0.17 Hz)
+   * - Secondary softer 1400-2600 Hz bandpass shore-fizz/foam hiss peaking
+   *   just after each wave crest
+   * - Spatial proximity scaling from North Boardwalk (z = -18m, ~0.06) to
+   *   South Promenade / Deep End (z = +22m, ~0.18), plus +0.12 swell & wider
+   *   cutoff during Big Swell Sets
+   */
+  public updateOceanAmbience(
+    dt: number,
+    active: boolean,
+    skaterZ: number,
+    bigSwellFactor: number
+  ): void {
+    if (!this.ctx || !this.masterGain) return;
+
+    if (!active) {
+      if (this.oceanNodesReady && this.ctx.state === 'running') {
+        this.rampOceanToZero(this.ctx.currentTime, 0.08);
+      }
+      return;
+    }
+
+    if (this.isMuted || this.isPaused) {
+      if (this.oceanNodesReady && this.ctx.state === 'running') {
+        this.rampOceanToZero(this.ctx.currentTime, 0.04);
+      }
+      return;
+    }
+
+    if (this.ctx.state !== 'running') {
+      this.tryAutoResume();
+      return;
+    }
+
+    if (!this.ensureOceanNodes()) return;
+
+    const now = this.ctx.currentTime;
+    if (this.masterGain.gain.value < 0.5) {
+      this.masterGain.gain.setTargetAtTime(1.0, now, 0.02);
+    }
+
+    const safeDt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
+    const TWO_PI = Math.PI * 2;
+    this.oceanLfoPhase1 = (this.oceanLfoPhase1 + safeDt * 0.11 * TWO_PI) % TWO_PI;
+    this.oceanLfoPhase2 = (this.oceanLfoPhase2 + safeDt * 0.17 * TWO_PI) % TWO_PI;
+
+    const rawSwell =
+      0.5 +
+      0.5 * (0.58 * Math.sin(this.oceanLfoPhase1) + 0.42 * Math.sin(this.oceanLfoPhase2));
+    const waveCrest = Math.pow(rawSwell, 1.35);
+
+    // Delayed whitewater foam hiss peaking right after each wave crest
+    const rawFoam =
+      0.5 +
+      0.5 *
+        (0.58 * Math.sin(this.oceanLfoPhase1 - 0.85) +
+          0.42 * Math.sin(this.oceanLfoPhase2 - 0.85));
+    const foamCrest = Math.pow(rawFoam, 2.0);
+
+    const safeZ = Number.isFinite(skaterZ) ? skaterZ : 0;
+    const proximity = Math.min(1, Math.max(0, (safeZ + 18) / 40));
+    const safeSwell = Number.isFinite(bigSwellFactor)
+      ? Math.min(1, Math.max(0, bigSwellFactor))
+      : 0;
+
+    const spatialGain = 0.06 + proximity * 0.12 + safeSwell * 0.12;
+    const bodyGainTarget = spatialGain * (0.68 + 0.32 * waveCrest);
+    const bodyFreqTarget = Math.min(
+      950,
+      180 + waveCrest * (480 + proximity * 120) + safeSwell * (140 + waveCrest * 150)
+    );
+
+    const foamFreqTarget = Math.min(2600, 1400 + foamCrest * 850 + safeSwell * 350);
+    const foamGainTarget = spatialGain * (0.06 + 0.52 * foamCrest);
+
+    this.oceanSilenced = false;
+
+    if (this.oceanBodyFilter && this.oceanBodyGain) {
+      this.lastOceanBodyFreq = this.setParamTarget(
+        this.oceanBodyFilter.frequency,
+        bodyFreqTarget,
+        now,
+        0.12,
+        this.lastOceanBodyFreq,
+        3.0
+      );
+      this.lastOceanBodyGain = this.setParamTarget(
+        this.oceanBodyGain.gain,
+        bodyGainTarget,
+        now,
+        0.1,
+        this.lastOceanBodyGain,
+        0.0015
+      );
+    }
+
+    if (this.oceanFoamFilter && this.oceanFoamGain) {
+      this.lastOceanFoamFreq = this.setParamTarget(
+        this.oceanFoamFilter.frequency,
+        foamFreqTarget,
+        now,
+        0.1,
+        this.lastOceanFoamFreq,
+        8.0
+      );
+      this.lastOceanFoamGain = this.setParamTarget(
+        this.oceanFoamGain.gain,
+        foamGainTarget,
+        now,
+        0.09,
+        this.lastOceanFoamGain,
+        0.0012
+      );
+    }
+  }
+
+  /**
+   * Distant California coastal gull / seabird cry:
+   * 2-3 short descending FM formant chirps (1450 Hz -> 920 Hz) through an airy
+   * vocal bandpass filter with a soft stereo delay tail.
+   * Safe no-op if audio is locked or muted.
+   */
+  public playPelicanCall(): void {
+    if (!this.ctx || !this.masterGain || this.isMuted || this.isPaused) return;
+    if (this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    this.ensureNoiseBuffers(ctx);
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = 0.36;
+
+    const delay = ctx.createDelay(0.6);
+    delay.delayTime.value = 0.145;
+
+    const fb = ctx.createGain();
+    fb.gain.value = 0.34;
+
+    const damp = ctx.createBiquadFilter();
+    damp.type = 'lowpass';
+    damp.frequency.value = 1450;
+
+    let callOut: AudioNode = master;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const pan = ctx.createStereoPanner();
+      pan.pan.setValueAtTime((Math.random() * 2 - 1) * 0.75, now);
+      pan.connect(master);
+      callOut = pan;
+    }
+
+    wetGain.connect(delay);
+    delay.connect(damp);
+    damp.connect(fb);
+    fb.connect(delay);
+    damp.connect(callOut);
+
+    const chirpCount = Math.random() < 0.55 ? 3 : 2;
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+    let cursor = now + 0.02;
+
+    for (let i = 0; i < chirpCount; i++) {
+      const chirpDur = (0.17 + Math.random() * 0.06) * (i === chirpCount - 1 ? 1.15 : 1.0);
+      const t0 = cursor;
+      const tPeak = t0 + 0.028;
+      const tEnd = t0 + chirpDur;
+
+      const fStart = 1340 * pitchJitter;
+      const fPeak = 1450 * pitchJitter * (1 - i * 0.03);
+      const fEnd = 920 * pitchJitter * (1 - i * 0.04);
+
+      const carrier = ctx.createOscillator();
+      carrier.type = 'sawtooth';
+      carrier.frequency.setValueAtTime(fStart, t0);
+      carrier.frequency.exponentialRampToValueAtTime(fPeak, tPeak);
+      carrier.frequency.exponentialRampToValueAtTime(fEnd, tEnd);
+
+      const mod = ctx.createOscillator();
+      mod.type = 'sine';
+      mod.frequency.setValueAtTime(26 + Math.random() * 8, t0);
+      const modGain = ctx.createGain();
+      modGain.gain.setValueAtTime(38, t0);
+      modGain.gain.exponentialRampToValueAtTime(16, tEnd);
+      mod.connect(modGain);
+      modGain.connect(carrier.frequency);
+
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.Q.value = 3.4;
+      formant.frequency.setValueAtTime(fStart * 1.04, t0);
+      formant.frequency.exponentialRampToValueAtTime(fPeak * 1.05, tPeak);
+      formant.frequency.exponentialRampToValueAtTime(fEnd * 1.06, tEnd);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.exponentialRampToValueAtTime(0.036, tPeak);
+      env.gain.exponentialRampToValueAtTime(0.024, t0 + chirpDur * 0.55);
+      env.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+      carrier.connect(formant);
+      formant.connect(env);
+      env.connect(callOut);
+      env.connect(wetGain);
+
+      carrier.start(t0);
+      carrier.stop(tEnd + 0.02);
+      mod.start(t0);
+      mod.stop(tEnd + 0.02);
+
+      if (this.whiteNoise) {
+        const breath = ctx.createBufferSource();
+        breath.buffer = this.whiteNoise;
+        const breathBp = ctx.createBiquadFilter();
+        breathBp.type = 'bandpass';
+        breathBp.Q.value = 2.4;
+        breathBp.frequency.setValueAtTime(fPeak * 1.25, t0);
+        breathBp.frequency.exponentialRampToValueAtTime(fEnd * 1.15, tEnd);
+
+        const breathGain = ctx.createGain();
+        breathGain.gain.setValueAtTime(0.0001, t0);
+        breathGain.gain.exponentialRampToValueAtTime(0.009, tPeak);
+        breathGain.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+        breath.connect(breathBp);
+        breathBp.connect(breathGain);
+        breathGain.connect(callOut);
+        breathGain.connect(wetGain);
+
+        breath.start(t0, Math.random() * 1.0);
+        breath.stop(tEnd + 0.02);
+      }
+
+      cursor = tEnd + 0.09 + Math.random() * 0.08;
+    }
+
+    const cleanupDelayMs = (cursor - now + 1.6) * 1000;
+    window.setTimeout(() => {
+      try {
+        fb.disconnect();
+        damp.disconnect();
+        delay.disconnect();
+        wetGain.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }, cleanupDelayMs);
+  }
+
+  /**
+   * Venice Beach swimming-pool urethane-over-ceramic-tile "clack-clack-clack-shhh" slash:
+   * 3-4 rapid micro-staggered (22-38ms) high-Q resonant ceramic taps (1650 Hz, 2180 Hz, 2740 Hz,
+   * 18ms decay) layered over a crisp 110ms urethane wheel-bark burst.
+   * Safe no-op if audio is locked or muted.
+   */
+  public playTileClack(intensity = 0.85): void {
+    if (!this.ctx || !this.masterGain || this.isMuted || this.isPaused) return;
+    if (this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    this.ensureNoiseBuffers(ctx);
+    if (!this.whiteNoise) return;
+
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+    const amp = Number.isFinite(intensity) ? Math.min(1.25, Math.max(0.25, intensity)) : 0.85;
+
+    // 1. Parallel high-Q ceramic tile resonator bank (1650 Hz, 2180 Hz, 2740 Hz)
+    const tapBus = ctx.createGain();
+    tapBus.gain.value = 1.0;
+
+    const ceramicModes: Array<{ freq: number; q: number; weight: number }> = [
+      { freq: 1650, q: 12.0, weight: 0.34 },
+      { freq: 2180, q: 15.0, weight: 0.38 },
+      { freq: 2740, q: 18.0, weight: 0.28 },
+    ];
+
+    for (const mode of ceramicModes) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(mode.freq, now);
+      bp.Q.value = mode.q;
+
+      const modeGain = ctx.createGain();
+      modeGain.gain.value = mode.weight;
+
+      tapBus.connect(bp);
+      bp.connect(modeGain);
+      modeGain.connect(master);
+    }
+
+    // 2. 3-4 rapid micro-staggered (22-38ms) tile-grout taps with 18ms ceramic decay
+    const tapCount = amp >= 0.7 ? 4 : 3;
+    const pingModeOrder = [1, 0, 2, 1];
+    let tapTime = now;
+
+    for (let i = 0; i < tapCount; i++) {
+      const tapDecay = 0.018;
+      const tapScale = (i <= 1 ? 1.0 : i === 2 ? 0.88 : 0.74) * amp;
+
+      const tapSrc = ctx.createBufferSource();
+      tapSrc.buffer = this.whiteNoise;
+
+      const tapEnv = ctx.createGain();
+      tapEnv.gain.setValueAtTime(0.0001, tapTime);
+      tapEnv.gain.exponentialRampToValueAtTime(0.85 * tapScale, tapTime + 0.002);
+      tapEnv.gain.exponentialRampToValueAtTime(0.0001, tapTime + tapDecay);
+
+      tapSrc.connect(tapEnv);
+      tapEnv.connect(tapBus);
+      tapSrc.start(tapTime, Math.random() * 1.0);
+      tapSrc.stop(tapTime + tapDecay + 0.005);
+
+      const baseMode = ceramicModes[pingModeOrder[i % pingModeOrder.length]].freq;
+      const pingFreq = baseMode * (0.97 + Math.random() * 0.06);
+      const ping = ctx.createOscillator();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(pingFreq * 1.04, tapTime);
+      ping.frequency.exponentialRampToValueAtTime(pingFreq * 0.96, tapTime + tapDecay);
+
+      const pingGain = ctx.createGain();
+      pingGain.gain.setValueAtTime(0.0001, tapTime);
+      pingGain.gain.exponentialRampToValueAtTime(0.065 * tapScale, tapTime + 0.0015);
+      pingGain.gain.exponentialRampToValueAtTime(0.0001, tapTime + tapDecay);
+
+      ping.connect(pingGain);
+      pingGain.connect(master);
+      ping.start(tapTime);
+      ping.stop(tapTime + tapDecay + 0.004);
+
+      tapTime += 0.022 + Math.random() * 0.016; // 22-38ms spacing
+    }
+
+    // 3. Crisp 110ms urethane wheel-bark burst ("shhh") layered over the tile clacks
+    const barkStart = now + 0.012;
+    const barkDur = 0.11;
+    const barkEnd = barkStart + barkDur;
+
+    const barkSrc = ctx.createBufferSource();
+    barkSrc.buffer = this.whiteNoise;
+
+    const barkFilter = ctx.createBiquadFilter();
+    barkFilter.type = 'bandpass';
+    barkFilter.Q.value = 2.6;
+    barkFilter.frequency.setValueAtTime(1480, barkStart);
+    barkFilter.frequency.exponentialRampToValueAtTime(2150, barkStart + barkDur * 0.35);
+    barkFilter.frequency.exponentialRampToValueAtTime(1250, barkEnd);
+
+    const barkGain = ctx.createGain();
+    barkGain.gain.setValueAtTime(0.0001, barkStart);
+    barkGain.gain.exponentialRampToValueAtTime(0.16 * amp, barkStart + 0.022);
+    barkGain.gain.exponentialRampToValueAtTime(0.0001, barkEnd);
+
+    barkSrc.connect(barkFilter);
+    barkFilter.connect(barkGain);
+    barkGain.connect(master);
+    barkSrc.start(barkStart, Math.random() * 1.0);
+    barkSrc.stop(barkEnd + 0.01);
   }
 }

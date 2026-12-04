@@ -116,6 +116,13 @@ interface MakeHumanSkeletonRig {
   pelvisUpLocal: THREE.Vector3;
 }
 
+interface SpectatorFingerBone {
+  bone: THREE.Bone;
+  restQuat: THREE.Quaternion;
+  isShakaExt: boolean;
+  isThumb: boolean;
+}
+
 interface BeachPersonRig {
   root: THREE.Group;
   contactShadow: THREE.Mesh;
@@ -123,11 +130,14 @@ interface BeachPersonRig {
   appearance: FigureAppearance;
   heightScale: number;
   hasSurfboard: boolean;
+  isSpectator: boolean;
   skeleton: MakeHumanSkeletonRig | null;
   ponytailMount: THREE.Group | null;
+  spectatorFingers: SpectatorFingerBone[] | null;
   worldX: number;
   worldZ: number;
   yaw: number;
+  hopOffset: number;
   separationX: number;
   separationZ: number;
   seed: number;
@@ -167,6 +177,25 @@ interface SoccerPlayer {
   posZ: number;
   kickTimer: number;
   idlePhase: number;
+}
+
+type SpectatorIdleStyle = 'one_hand_hip' | 'hands_on_hips' | 'relaxed';
+type SpectatorCheerStyle = 'high_v_shaka' | 'double_fist_pump' | 'high_wave_pump';
+
+interface SpectatorAgent {
+  rig: BeachPersonRig;
+  x: number;
+  z: number;
+  baseYaw: number;
+  idleStyle: SpectatorIdleStyle;
+  cheerStyle: SpectatorCheerStyle;
+  idlePhase: number;
+  staggerDelay: number;
+  cheerPendingDelay: number;
+  cheerRemaining: number;
+  cheerFadeOutSec: number;
+  cheerAnimTime: number;
+  cheerBlend: number;
 }
 
 interface LoftStation {
@@ -517,6 +546,7 @@ function createSoccerBallGeometry(radius: number): THREE.BufferGeometry {
  *  - Vignette A: 5 shoreline strollers & wet-sand joggers (couple + 3 solo walkers/joggers)
  *  - Vignette B: 3 wetsuit/rashguard surfers carrying sculpted 3D surfboards down to the ocean
  *  - Vignette C: 4 beach soccer players in an animated 2-vs-2 East Beach kickabout with bouncing ball
+ *  - Vignette D: 4 cheering Venice Boardwalk spectators along the North promenade (2 on mobile)
  *
  * Uses a single lazily-loaded MakeHuman character GLB (`models/skater.glb`) cloned via
  * `SkeletonUtils.clone`, customized per beachgoer, and animated at 60 FPS with zero per-frame allocations.
@@ -537,6 +567,7 @@ export class PacificBeachLife {
   private readonly strollers: StrollerAgent[] = [];
   private readonly surfers: SurferAgent[] = [];
   private readonly soccerPlayers: SoccerPlayer[] = [];
+  private readonly spectators: SpectatorAgent[] = [];
 
   // Shared coastal headwear, hair & accessory geometries
   private hairCrownGeo!: THREE.BufferGeometry;
@@ -586,6 +617,8 @@ export class PacificBeachLife {
   private readonly tmpSide = new THREE.Vector3();
   private readonly tmpQuatA = new THREE.Quaternion();
   private readonly tmpQuatB = new THREE.Quaternion();
+  private readonly tmpQuatC = new THREE.Quaternion();
+  private readonly tmpLocalX = new THREE.Vector3(1, 0, 0);
   private readonly tmpShadowNorm = new THREE.Vector3();
   private readonly tmpShadowTx = new THREE.Vector3();
   private readonly tmpShadowTz = new THREE.Vector3();
@@ -604,9 +637,37 @@ export class PacificBeachLife {
     this.buildVignetteStrollers();
     this.buildVignetteSurfers();
     this.buildVignetteSoccer();
+    this.buildVignetteSpectators();
 
     // Prime initial world positions & soccer pass on sand
     this.updateInternal(0.016);
+  }
+
+  /**
+   * Triggers an enthusiastic group cheer from the North Boardwalk spectators
+   * (e.g. on big bowl airs or trick combos), with staggered reactions and smooth
+   * easing back into relaxed Venice Beach spectator idle.
+   */
+  public triggerSpectatorCheer(durationSec = 2.6): void {
+    if (this.disposed || !Number.isFinite(durationSec) || durationSec <= 0) {
+      return;
+    }
+    const safeDuration = Math.min(durationSec, 12.0);
+    const fadeOutSec = Math.min(0.48, safeDuration * 0.32);
+
+    for (let i = 0; i < this.spectators.length; i++) {
+      const sp = this.spectators[i];
+      if (sp.cheerRemaining > 0.05) {
+        // Extend active cheer smoothly without snapping arm-pump rhythm
+        sp.cheerRemaining = Math.max(sp.cheerRemaining, safeDuration);
+        sp.cheerFadeOutSec = Math.max(sp.cheerFadeOutSec, fadeOutSec);
+      } else {
+        sp.cheerPendingDelay = sp.staggerDelay;
+        sp.cheerRemaining = safeDuration;
+        sp.cheerFadeOutSec = fadeOutSec;
+        sp.cheerAnimTime = 0;
+      }
+    }
   }
 
   public setEnabled(enabled: boolean): void {
@@ -664,6 +725,8 @@ export class PacificBeachLife {
       rig.root.clear();
       rig.skeleton = null;
       rig.ponytailMount = null;
+      rig.spectatorFingers = null;
+      rig.hopOffset = 0;
     }
 
     for (const mat of this.rigMaterials) {
@@ -706,6 +769,7 @@ export class PacificBeachLife {
     this.strollers.length = 0;
     this.surfers.length = 0;
     this.soccerPlayers.length = 0;
+    this.spectators.length = 0;
   }
 
   private disposeObjectHierarchy(root: THREE.Object3D): void {
@@ -883,11 +947,14 @@ export class PacificBeachLife {
       appearance,
       heightScale: appearance.targetHeightM / BASE_MODEL_HEIGHT_M,
       hasSurfboard: Boolean(appearance.surfboard),
+      isSpectator: false,
       skeleton: null,
       ponytailMount: null,
+      spectatorFingers: null,
       worldX: 0,
       worldZ: 0,
       yaw: 0,
+      hopOffset: 0,
       separationX: 0,
       separationZ: 0,
       seed,
@@ -1066,6 +1133,36 @@ export class PacificBeachLife {
             }
           });
         }
+      }
+
+      if (rig.isSpectator) {
+        const fingers: SpectatorFingerBone[] = [];
+        const collectHandFingers = (handBone: THREE.Bone | undefined) => {
+          if (!handBone) return;
+          handBone.traverse((child) => {
+            if (child === handBone || !(child as THREE.Bone).isBone) return;
+            const name = child.name;
+            const isThumb = name.startsWith('thumb_');
+            const isPinky = name.startsWith('pinky_');
+            if (
+              isThumb ||
+              isPinky ||
+              name.startsWith('index_') ||
+              name.startsWith('middle_') ||
+              name.startsWith('ring_')
+            ) {
+              fingers.push({
+                bone: child as THREE.Bone,
+                restQuat: child.quaternion.clone(),
+                isShakaExt: isThumb || isPinky,
+                isThumb,
+              });
+            }
+          });
+        };
+        collectHandFingers(bonesByName['hand_l']);
+        collectHandFingers(bonesByName['hand_r']);
+        rig.spectatorFingers = fingers;
       }
     }
   }
@@ -1880,6 +1977,152 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.beginNextSoccerPass();
   }
 
+  private buildVignetteSpectators(): void {
+    const spectatorSpecs: Array<{
+      x: number;
+      z: number;
+      lookX: number;
+      lookZ: number;
+      idleStyle: SpectatorIdleStyle;
+      cheerStyle: SpectatorCheerStyle;
+      staggerDelay: number;
+      appearance: FigureAppearance;
+    }> = [
+      {
+        // Spectator 1: Watching NW Clover Cradle & Deep End
+        x: -12.5,
+        z: -23.8,
+        lookX: -10.0,
+        lookZ: 2.0,
+        idleStyle: 'one_hand_hip',
+        cheerStyle: 'high_v_shaka',
+        staggerDelay: 0.0,
+        appearance: {
+          targetHeightM: 1.81,
+          skinTintHex: 0xf1d1b5,
+          topHex: 0xef6c48,
+          bottomHex: 0x22384f,
+          hairHex: 0x2e2018,
+          shoeHex: 0x1e222a,
+          soleHex: 0xf2efe8,
+          accentHex: 0x1993a0,
+          sleeveCutoffZ: 0.24,
+          shortsCutoffY: 0.74,
+          neckOpen: true,
+          outfitStyle: 'casual',
+          headgear: 'cap',
+          sunglasses: true,
+        },
+      },
+      {
+        // Spectator 2: Watching Mid-South & Deep End
+        x: -4.2,
+        z: -23.9,
+        lookX: -6.0,
+        lookZ: 4.0,
+        idleStyle: 'hands_on_hips',
+        cheerStyle: 'high_wave_pump',
+        staggerDelay: 0.08,
+        appearance: {
+          targetHeightM: 1.68,
+          skinTintHex: 0xffe4cc,
+          topHex: 0x1aa0ad,
+          bottomHex: 0xe6d4b5,
+          hairHex: 0x6b4122,
+          shoeHex: 0xf4f0e6,
+          soleHex: 0xd99b66,
+          accentHex: 0xf06543,
+          sleeveCutoffZ: 0.205,
+          shortsCutoffY: 0.79,
+          neckOpen: true,
+          outfitStyle: 'casual',
+          headgear: 'sunhat',
+          sunglasses: true,
+        },
+      },
+      {
+        // Spectator 3 (Desktop): Watching Entry Roll-In & Snake Bend
+        x: 3.2,
+        z: -23.8,
+        lookX: 5.0,
+        lookZ: 2.0,
+        idleStyle: 'relaxed',
+        cheerStyle: 'high_v_shaka',
+        staggerDelay: 0.15,
+        appearance: {
+          targetHeightM: 1.73,
+          skinTintHex: 0xb67954,
+          topHex: 0xf4c443,
+          bottomHex: 0x1e2a38,
+          hairHex: 0x1c1614,
+          shoeHex: 0x267988,
+          soleHex: 0xf3f0e8,
+          accentHex: 0xe85a3c,
+          sleeveCutoffZ: 0.21,
+          shortsCutoffY: 0.77,
+          neckOpen: true,
+          outfitStyle: 'casual',
+          headgear: 'ponytail',
+          sunglasses: true,
+        },
+      },
+      {
+        // Spectator 4 (Desktop): Watching Entry Roll-In & East Big Wave
+        x: 18.5,
+        z: -23.9,
+        lookX: 22.0,
+        lookZ: 2.0,
+        idleStyle: 'hands_on_hips',
+        cheerStyle: 'double_fist_pump',
+        staggerDelay: 0.05,
+        appearance: {
+          targetHeightM: 1.83,
+          skinTintHex: 0xdfb28e,
+          topHex: 0x52c4a8,
+          bottomHex: 0x8c3b32,
+          hairHex: 0x3f2c1d,
+          shoeHex: 0xebdec9,
+          soleHex: 0x232a32,
+          accentHex: 0xf2b840,
+          sleeveCutoffZ: 0.30,
+          shortsCutoffY: 0.73,
+          neckOpen: true,
+          outfitStyle: 'casual',
+          headgear: 'cap',
+          sunglasses: true,
+        },
+      },
+    ];
+
+    const count = this.isMobile ? 2 : spectatorSpecs.length;
+    for (let i = 0; i < count; i++) {
+      const spec = spectatorSpecs[i];
+      const rig = this.createPersonSlot(spec.appearance, 20.5 + i * 2.3);
+      rig.isSpectator = true;
+
+      const baseYaw = Math.atan2(spec.lookX - spec.x, spec.lookZ - spec.z);
+      rig.worldX = spec.x;
+      rig.worldZ = spec.z;
+      rig.yaw = baseYaw;
+
+      this.spectators.push({
+        rig,
+        x: spec.x,
+        z: spec.z,
+        baseYaw,
+        idleStyle: spec.idleStyle,
+        cheerStyle: spec.cheerStyle,
+        idlePhase: i * 1.45,
+        staggerDelay: spec.staggerDelay,
+        cheerPendingDelay: 0,
+        cheerRemaining: 0,
+        cheerFadeOutSec: 0.45,
+        cheerAnimTime: 0,
+        cheerBlend: 0,
+      });
+    }
+  }
+
   private beginNextSoccerPass(): void {
     const pFrom = this.soccerPlayers[this.passFromIdx];
     const pTo = this.soccerPlayers[this.passToIdx];
@@ -1917,6 +2160,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.updateStrollers(dt);
     this.updateSurfers(dt);
     this.updateSoccer(dt);
+    this.updateSpectators(dt);
     this.applyFigureSeparationAndGround(dt);
   }
 
@@ -2111,6 +2355,38 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       p.rig.yaw = Math.atan2(this.ballPos.x - p.posX, this.ballPos.z - p.posZ);
 
       this.applySoccerPose(p.rig, p.idlePhase, windUp, p.kickTimer);
+    }
+  }
+
+  private updateSpectators(dt: number): void {
+    for (let i = 0; i < this.spectators.length; i++) {
+      const sp = this.spectators[i];
+      sp.idlePhase += dt * (1.05 + (sp.rig.seed % 0.35));
+
+      if (sp.cheerPendingDelay > 0) {
+        sp.cheerPendingDelay = Math.max(0, sp.cheerPendingDelay - dt);
+      } else if (sp.cheerRemaining > 0) {
+        sp.cheerRemaining = Math.max(0, sp.cheerRemaining - dt);
+        sp.cheerAnimTime += dt;
+      }
+
+      let targetCheer = 0;
+      if (sp.cheerPendingDelay <= 0 && sp.cheerRemaining > 0) {
+        const inRamp = smoothstep5(sp.cheerAnimTime / 0.16);
+        const outRamp =
+          sp.cheerFadeOutSec > 1e-4 ? smoothstep5(sp.cheerRemaining / sp.cheerFadeOutSec) : 1;
+        targetCheer = inRamp * outRamp;
+      }
+
+      const blendRate = targetCheer > sp.cheerBlend ? 12.0 : 5.5;
+      sp.cheerBlend = THREE.MathUtils.lerp(sp.cheerBlend, targetCheer, Math.min(1, dt * blendRate));
+      if (targetCheer === 0 && sp.cheerBlend < 1e-4) {
+        sp.cheerBlend = 0;
+      }
+
+      sp.rig.worldX = sp.x;
+      sp.rig.worldZ = sp.z;
+      this.applySpectatorPose(sp);
     }
   }
 
@@ -2344,6 +2620,195 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.applyBoneAngles(sk.lowerarmR, ARM_REST_LOWER_RX - 0.44, -ARM_REST_LOWER_RY, -ARM_REST_LOWER_RZ);
   }
 
+  private applySpectatorPose(sp: SpectatorAgent): void {
+    const rig = sp.rig;
+    const sk = rig.skeleton;
+    if (!sk) return;
+
+    const cheer = sp.cheerBlend;
+    const idle = 1 - cheer;
+
+    // 1. Relaxed Venice Boardwalk idle weight shift & bowl tracking
+    const tIdle = sp.idlePhase;
+    const sway = Math.sin(tIdle * 0.72);
+    const breath = Math.sin(tIdle * 1.65);
+
+    const idleHipL = -0.04 + 0.025 * sway;
+    const idleKneeL = 0.08 + 0.04 * (0.5 + 0.5 * sway);
+    const idleHipR = -0.04 - 0.025 * sway;
+    const idleKneeR = 0.08 + 0.04 * (0.5 - 0.5 * sway);
+
+    const idleHeadYaw =
+      0.22 * Math.sin(tIdle * 0.48 + rig.seed) + 0.05 * Math.sin(tIdle * 1.13);
+    const idleHeadPitch = 0.045 + 0.028 * Math.max(0, Math.sin(tIdle * 0.95 + 0.4));
+
+    // 2. Excited cheer bounce / hop on toes & rhythmic arm pumps
+    const cheerFreq = 8.4 + (rig.seed % 1.4);
+    const pumpPhase = sp.cheerAnimTime * cheerFreq;
+    const bouncePhase = sp.cheerAnimTime * (cheerFreq * 1.08);
+    const pumpWave = Math.cos(pumpPhase);
+    const bounceSin = Math.sin(bouncePhase);
+    const crouch = Math.max(0, -bounceSin);
+    const air = Math.max(0, bounceSin);
+
+    const cheerHip = -0.18 * crouch - 0.05 * air;
+    const cheerKnee = 0.36 * crouch + 0.14 * air;
+    const cheerFoot = -0.18 * crouch + 0.16 * air;
+    const hopHeight = 0.075 * Math.pow(air, 0.85) * cheer;
+    rig.hopOffset = hopHeight;
+
+    const leftHipDelta = THREE.MathUtils.lerp(idleHipL, cheerHip, cheer);
+    const rightHipDelta = THREE.MathUtils.lerp(idleHipR, cheerHip, cheer);
+    const leftKneeDelta = THREE.MathUtils.lerp(idleKneeL, cheerKnee, cheer);
+    const rightKneeDelta = THREE.MathUtils.lerp(idleKneeR, cheerKnee, cheer);
+    const leftFootDelta = THREE.MathUtils.lerp(-idleHipL * 0.5, cheerFoot, cheer);
+    const rightFootDelta = THREE.MathUtils.lerp(-idleHipR * 0.5, cheerFoot, cheer);
+
+    this.applyBoneAngles(
+      sk.thighL,
+      LEG_REST_THIGH_RX + leftHipDelta,
+      0,
+      -LEG_REST_THIGH_RZ - 0.02 - 0.03 * cheer
+    );
+    this.applyBoneAngles(sk.calfL, LEG_REST_CALF_RX + leftKneeDelta, 0, -LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footL, LEG_REST_FOOT_RX + leftFootDelta, 0, LEG_REST_FOOT_RZ);
+
+    this.applyBoneAngles(
+      sk.thighR,
+      LEG_REST_THIGH_RX + rightHipDelta,
+      0,
+      LEG_REST_THIGH_RZ + 0.02 + 0.03 * cheer
+    );
+    this.applyBoneAngles(sk.calfR, LEG_REST_CALF_RX + rightKneeDelta, 0, LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footR, LEG_REST_FOOT_RX + rightFootDelta, 0, -LEG_REST_FOOT_RZ);
+
+    const leftRelY = computeFootMinRelY(leftHipDelta, leftKneeDelta, leftFootDelta * 0.55);
+    const rightRelY = computeFootMinRelY(rightHipDelta, rightKneeDelta, rightFootDelta * 0.55);
+    const pelvisBob = -MH_NEUTRAL_LEG_SPAN - Math.min(leftRelY, rightRelY) + hopHeight;
+
+    const pelvisRy = 0.03 * sway * idle + 0.05 * Math.sin(pumpPhase * 0.5) * cheer;
+    const pelvisRz = 0.028 * sway * idle + 0.035 * Math.cos(pumpPhase * 0.5) * cheer;
+    this.applyPelvisOffset(sk, pelvisBob, 0, pelvisRy, pelvisRz);
+
+    // 3. Torso, neck, head & ponytail excitement
+    const torsoRx = THREE.MathUtils.lerp(
+      0.015 + 0.012 * breath,
+      -0.075 * (0.5 + 0.5 * pumpWave) + 0.04 * crouch,
+      cheer
+    );
+    const torsoRy = THREE.MathUtils.lerp(-0.02 * sway, 0.055 * Math.sin(pumpPhase * 0.5), cheer);
+    const torsoRz = THREE.MathUtils.lerp(-0.02 * sway, 0.042 * Math.cos(pumpPhase * 0.5), cheer);
+    this.applyBoneAngles(sk.spine1, torsoRx, torsoRy * 0.55, torsoRz * 0.6);
+    this.applyBoneAngles(sk.spine2, torsoRx * 0.7, torsoRy * 0.55, torsoRz * 0.5);
+
+    const headYaw = THREE.MathUtils.lerp(idleHeadYaw, 0.10 * Math.sin(pumpPhase * 0.45), cheer);
+    const headPitch = THREE.MathUtils.lerp(
+      idleHeadPitch,
+      -0.08 * (0.5 + 0.5 * pumpWave) + 0.04 * bounceSin,
+      cheer
+    );
+    this.applyBoneAngles(sk.neck, headPitch * 0.4, headYaw * 0.4, 0);
+    this.applyBoneAngles(sk.head, headPitch * 0.6, headYaw * 0.6, 0);
+
+    rig.yaw =
+      sp.baseYaw +
+      0.035 * Math.sin(tIdle * 0.42) * idle +
+      0.065 * Math.sin(pumpPhase * 0.5) * cheer;
+
+    if (rig.ponytailMount) {
+      rig.ponytailMount.rotation.x = 0.26 + 0.04 * Math.abs(sway) * idle + 0.30 * air * cheer;
+      rig.ponytailMount.rotation.z =
+        0.03 * sway * idle + 0.14 * Math.sin(bouncePhase * 0.5) * cheer;
+    }
+
+    // 4. Arms: relaxed idle styles blended cleanly into high skyward pumps
+    let idleUpperLRx = ARM_REST_UPPER_RX + 0.02 * breath;
+    let idleUpperLRy = 0;
+    let idleUpperLRz = -ARM_REST_UPPER_RZ - 0.03;
+    let idleLowerLRx = ARM_REST_LOWER_RX - 0.14 + 0.03 * sway;
+    let idleLowerLRy = ARM_REST_LOWER_RY;
+    let idleLowerLRz = ARM_REST_LOWER_RZ;
+
+    let idleUpperRRx = ARM_REST_UPPER_RX - 0.02 * breath;
+    let idleUpperRRy = 0;
+    let idleUpperRRz = ARM_REST_UPPER_RZ + 0.03;
+    let idleLowerRRx = ARM_REST_LOWER_RX - 0.14 - 0.03 * sway;
+    let idleLowerRRy = -ARM_REST_LOWER_RY;
+    let idleLowerRRz = -ARM_REST_LOWER_RZ;
+
+    if (sp.idleStyle === 'hands_on_hips' || sp.idleStyle === 'one_hand_hip') {
+      idleUpperLRx = 0.45;
+      idleUpperLRy = -0.30;
+      idleUpperLRz = -0.15 - 0.015 * breath;
+      idleLowerLRx = -0.20;
+      idleLowerLRy = -0.40;
+      idleLowerLRz = -0.80;
+
+      if (sp.idleStyle === 'hands_on_hips') {
+        idleUpperRRx = 0.45;
+        idleUpperRRy = 0.30;
+        idleUpperRRz = 0.15 + 0.015 * breath;
+        idleLowerRRx = -0.20;
+        idleLowerRRy = 0.40;
+        idleLowerRRz = 0.80;
+      }
+    }
+
+    const phaseShiftR = sp.cheerStyle === 'high_wave_pump' ? 0.55 : 0.22;
+    const waveL = 0.5 + 0.5 * pumpWave;
+    const waveR = 0.5 + 0.5 * Math.cos(pumpPhase + phaseShiftR);
+    const minRz = sp.cheerStyle === 'high_v_shaka' ? 1.45 : 0.95;
+    const maxRz = 2.08;
+    const minLoRx = sp.cheerStyle === 'high_v_shaka' ? -0.35 : -0.82;
+    const maxLoRx = 0.28;
+
+    this.applyBoneAngles(
+      sk.upperarmL,
+      THREE.MathUtils.lerp(idleUpperLRx, 0.04 * Math.sin(pumpPhase), cheer),
+      THREE.MathUtils.lerp(idleUpperLRy, -0.34 + 0.12 * waveL, cheer),
+      THREE.MathUtils.lerp(idleUpperLRz, THREE.MathUtils.lerp(minRz, maxRz, waveL), cheer)
+    );
+    this.applyBoneAngles(
+      sk.lowerarmL,
+      THREE.MathUtils.lerp(idleLowerLRx, THREE.MathUtils.lerp(minLoRx, maxLoRx, waveL), cheer),
+      THREE.MathUtils.lerp(idleLowerLRy, ARM_REST_LOWER_RY, cheer),
+      THREE.MathUtils.lerp(idleLowerLRz, ARM_REST_LOWER_RZ, cheer)
+    );
+
+    this.applyBoneAngles(
+      sk.upperarmR,
+      THREE.MathUtils.lerp(idleUpperRRx, -0.04 * Math.sin(pumpPhase + phaseShiftR), cheer),
+      THREE.MathUtils.lerp(idleUpperRRy, 0.34 - 0.12 * waveR, cheer),
+      THREE.MathUtils.lerp(idleUpperRRz, -THREE.MathUtils.lerp(minRz, maxRz, waveR), cheer)
+    );
+    this.applyBoneAngles(
+      sk.lowerarmR,
+      THREE.MathUtils.lerp(idleLowerRRx, THREE.MathUtils.lerp(minLoRx, maxLoRx, waveR), cheer),
+      THREE.MathUtils.lerp(idleLowerRRy, -ARM_REST_LOWER_RY, cheer),
+      THREE.MathUtils.lerp(idleLowerRRz, -ARM_REST_LOWER_RZ, cheer)
+    );
+
+    // 5. Shaka / Fist finger curl during cheer
+    if (rig.spectatorFingers) {
+      const useShaka = sp.cheerStyle === 'high_v_shaka';
+      for (let f = 0; f < rig.spectatorFingers.length; f++) {
+        const fb = rig.spectatorFingers[f];
+        const idleCurl = fb.isThumb ? 0.12 : 0.20;
+        const cheerCurl = useShaka
+          ? fb.isShakaExt
+            ? -0.14
+            : 0.85
+          : fb.isThumb
+            ? 0.48
+            : 0.85;
+        const angle = THREE.MathUtils.lerp(idleCurl, cheerCurl, cheer);
+        fb.bone.quaternion.copy(fb.restQuat);
+        this.tmpQuatC.setFromAxisAngle(this.tmpLocalX, angle);
+        fb.bone.quaternion.multiply(this.tmpQuatC);
+      }
+    }
+  }
+
   private applyFigureSeparationAndGround(dt: number): void {
     const minSep = 1.15;
     const minSepSq = minSep * minSep;
@@ -2397,11 +2862,16 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       rig.root.position.set(fx, fy, fz);
       rig.root.rotation.y = rig.yaw;
 
+      const hop = rig.hopOffset ?? 0;
       const widthMul = rig.hasSurfboard ? 1.25 : 1.0;
-      const contactDiameter = 0.96;
-      rig.contactShadow.scale.set(contactDiameter * (rig.hasSurfboard ? 1.15 : 1.0), 1, contactDiameter);
+      const contactDiameter = 0.96 * Math.max(0.72, 1 - hop * 1.8);
+      rig.contactShadow.scale.set(
+        contactDiameter * (rig.hasSurfboard ? 1.15 : 1.0),
+        1,
+        contactDiameter
+      );
 
-      const bodyOffset = 1.05 * rig.heightScale;
+      const bodyOffset = (1.05 + hop * 0.55) * rig.heightScale;
       const bodyLen = 2.65 * rig.heightScale;
       const bodyWidth = 0.88 * widthMul;
       const bx = fx + SUN_SHADOW_DIR_X * bodyOffset;

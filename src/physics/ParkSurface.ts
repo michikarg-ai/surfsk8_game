@@ -42,6 +42,19 @@ export class ParkSurface {
     ['Entry Roll-In Pool', 14.0, -7.2],
   ];
 
+  private static readonly PACIFICA_POOLS: ReadonlyArray<{
+    id: string;
+    x: number;
+    z: number;
+    r: number;
+  }> = [
+    { id: 'pool_1', x: 14.0, z: -7.2, r: 6.6 },
+    { id: 'pool_2', x: 7.4, z: 4.6, r: 7.1 },
+    { id: 'pool_3', x: -4.6, z: 9.8, r: 7.7 },
+    { id: 'pool_4', x: -7.8, z: -6.8, r: 6.9 },
+    { id: 'pool_5', x: -18.6, z: 4.4, r: 8.9 },
+  ];
+
   public readonly copingSegments: CopingSegment[] = [];
   private lidarData: LidarGridPayload | null = null;
   private parkId: string = 'im_gefilde';
@@ -242,6 +255,24 @@ export class ParkSurface {
     };
   }
 
+  public getPacificaPoolId(x: number, z: number): string | null {
+    if (this.parkId !== 'pacifica_bowl') return null;
+    if (this.sample(x, z).height > -0.25) return null;
+
+    let bestId: string | null = null;
+    let bestDistSq = Infinity;
+    for (const pool of ParkSurface.PACIFICA_POOLS) {
+      const dx = x - pool.x;
+      const dz = z - pool.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq <= pool.r * pool.r && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestId = pool.id;
+      }
+    }
+    return bestId;
+  }
+
   private getZoneName(x: number, z: number, h: number): string {
     if (this.parkId === 'airport_skatepark') {
       if (z < -8.0) return 'Graffiti Wall & Bowl';
@@ -252,6 +283,9 @@ export class ParkSurface {
     if (this.parkId === 'pacifica_bowl') {
       if (h > 0.08 && x > 19.5 && z > -9.0 && z < 18.0) {
         return 'East Big Wave Wall';
+      }
+      if (x < -21.5 && z < -4.5 && z > -16.5) {
+        return 'NW Surf-Wave Bank';
       }
       if (h < -0.12) {
         let bestName = 'Pacifica Boardwalk Plaza';
