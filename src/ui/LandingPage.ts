@@ -134,7 +134,7 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     id: 'pacifica_bowl',
     name: 'PACIFICA BEACH BOWL',
     subtitle: 'PACIFICA BEACH BOWL',
-    thumbUrl: 'textures/pacifica_bowl_thumb.png',
+    thumbUrl: 'textures/pacifica_bowl_thumb.png?v=2',
     modelUrl: 'models/pacifica_bowl_game.glb',
     lidarUrl: 'models/pacifica_bowl_lidar.json',
   },
