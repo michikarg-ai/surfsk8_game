@@ -15,6 +15,13 @@ import { formatNum, onLangChange, t, TranslationKey } from '../i18n/i18n';
 import type { CrewNpcId } from '../world/ParkCrewEncounters';
 
 export type DriveControlMode = 'arrows' | 'wasd';
+export type TrickBannerCategory = 'trick' | 'hype' | 'pump';
+
+interface QueuedTrickBanner {
+  text: string;
+  perfect: boolean;
+  category: TrickBannerCategory;
+}
 
 export interface HUDCallbacks {
   onToggleAspect: () => void;
@@ -194,11 +201,28 @@ export class SurfHUD {
   private btnFullscreenEl: HTMLButtonElement | null = null;
   private btnHudFullscreenEl: HTMLButtonElement | null = null;
 
-  // SNAP trick overlays
+  // SNAP / trick banner & FIFO callout queue
+  private static readonly TRICK_BANNER_DURATION_MS = 2850;
+  private static readonly BAIL_BANNER_DURATION_MS = 2400;
+  private static readonly TRICK_BANNER_MIN_DWELL_MS = 1850;
+  private static readonly TRICK_BANNER_MAX_QUEUE = 3;
+  private static readonly PUMP_BADGE_HOLD_SEC = 2.5;
+  private static readonly SCORE_FLASH_SCALE_MS = 320;
+  private static readonly SCORE_FLASH_COLOR_MS = 2450;
+
   private snapBannerEl: HTMLDivElement;
   private snapHintEl: HTMLDivElement;
   private coachHintEl: HTMLDivElement;
   private snapBannerAnimation: Animation | null = null;
+  private trickBannerQueue: QueuedTrickBanner[] = [];
+  private activeBannerStartMs = 0;
+  private activeBannerCategory: 'none' | TrickBannerCategory | 'bail' = 'none';
+  private activeBannerText = '';
+  private bannerQueueTimer: number | null = null;
+  private pumpBadgeHoldTimer = 0;
+  private scoreScaleTimeout: number | null = null;
+  private scoreColorTimeout: number | null = null;
+  private comboSpecialFlashTimeout: number | null = null;
   private flowLineHint: string | null = null;
 
   // Cached state for live language switching
@@ -512,7 +536,13 @@ export class SurfHUD {
     this.setComboBoxActive(true);
     if (ev.isSpecial || ev.isSnap) {
       this.comboContainerEl.classList.add('special-flash');
-      setTimeout(() => this.comboContainerEl.classList.remove('special-flash'), 800);
+      if (this.comboSpecialFlashTimeout !== null) {
+        window.clearTimeout(this.comboSpecialFlashTimeout);
+      }
+      this.comboSpecialFlashTimeout = window.setTimeout(() => {
+        this.comboContainerEl.classList.remove('special-flash');
+        this.comboSpecialFlashTimeout = null;
+      }, 1000);
     }
     this.renderCombo();
   }
@@ -694,8 +724,16 @@ export class SurfHUD {
       }
     }
 
-    // Pump rhythm feedback ribbon (right edge): only show on PERFECT PUMP, otherwise hidden
-    if (ctrl.pumpSyncQuality === 'PERFECT PUMP!') {
+    // Pump rhythm feedback ribbon (right edge): hold visible for ~2.5s after PERFECT PUMP
+    if (ctrl.isBailing || this.sessionEnded) {
+      this.pumpBadgeHoldTimer = 0;
+    } else if (ctrl.pumpSyncQuality === 'PERFECT PUMP!') {
+      this.pumpBadgeHoldTimer = SurfHUD.PUMP_BADGE_HOLD_SEC;
+    } else if (this.pumpBadgeHoldTimer > 0) {
+      this.pumpBadgeHoldTimer = Math.max(0, this.pumpBadgeHoldTimer - dt);
+    }
+
+    if (this.pumpBadgeHoldTimer > 0) {
       const pumpText = t('hud.perfectPump');
       if (pumpText !== this.lastPumpBadgeText) {
         this.lastPumpBadgeText = pumpText;
@@ -1087,8 +1125,57 @@ export class SurfHUD {
     }
   }
 
-  /** Big animated trick name (SNAP!, LAYBACK!, BERTSLIDE!, FS REVERSE 360!). */
-  public showTrickBanner(text: string, perfect: boolean): void {
+  /** Classify banner priority when callers don't pass an explicit category. */
+  private classifyTrickBannerCategory(text: string): TrickBannerCategory {
+    const upper = text.toUpperCase();
+    if (upper.includes('PERFECT PUMP') || upper.includes('WALL PUMP')) {
+      return 'pump';
+    }
+    if (
+      upper.includes('BOARDWALK YEW') ||
+      upper.includes('BOARDWALK-JUBEL') ||
+      upper.includes('CROWD HYPE') ||
+      upper.includes('SCOOTER KID') ||
+      upper.includes('AUTO QUALITY') ||
+      upper.includes('AUTO-QUALIT')
+    ) {
+      return 'hype';
+    }
+    return 'trick';
+  }
+
+  private clearBannerQueueTimer(): void {
+    if (this.bannerQueueTimer !== null) {
+      window.clearTimeout(this.bannerQueueTimer);
+      this.bannerQueueTimer = null;
+    }
+  }
+
+  private scheduleNextQueuedBanner(): void {
+    if (this.bannerQueueTimer !== null || this.trickBannerQueue.length === 0) return;
+    const elapsed =
+      this.activeBannerStartMs > 0
+        ? performance.now() - this.activeBannerStartMs
+        : SurfHUD.TRICK_BANNER_MIN_DWELL_MS;
+    const delay = Math.max(40, SurfHUD.TRICK_BANNER_MIN_DWELL_MS - elapsed);
+    this.bannerQueueTimer = window.setTimeout(() => {
+      this.bannerQueueTimer = null;
+      const next = this.trickBannerQueue.shift();
+      if (!next) return;
+      this.playTrickBannerNow(next.text, next.perfect, next.category);
+    }, delay);
+  }
+
+  private playTrickBannerNow(
+    text: string,
+    perfect: boolean,
+    category: TrickBannerCategory
+  ): void {
+    const startMs = performance.now();
+    this.activeBannerStartMs = startMs;
+    this.activeBannerCategory = category;
+    this.activeBannerText = text;
+
     this.snapBannerEl.textContent = text;
     const long = text.length > 10 ? ' long' : '';
     this.snapBannerEl.className = (perfect ? 'perfect' : '') + long;
@@ -1097,25 +1184,110 @@ export class SurfHUD {
     if (this.snapBannerAnimation) {
       this.snapBannerAnimation.cancel();
     }
-    this.snapBannerAnimation = this.snapBannerEl.animate(
+    const anim = this.snapBannerEl.animate(
       [
         { opacity: 0, transform: 'translate3d(-50%, -50%, 0) scale(0.3) skewX(-20deg)', offset: 0 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.12) skewX(-12deg)', offset: 0.14 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(0.98) skewX(-12deg)', offset: 0.26 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.0) skewX(-12deg)', offset: 0.70 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.12) skewX(-12deg)', offset: 0.08 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(0.98) skewX(-12deg)', offset: 0.14 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.0) skewX(-12deg)', offset: 0.87 },
         { opacity: 0, transform: 'translate3d(-50%, -62%, 0) scale(1.18) skewX(-12deg)', offset: 1.0 },
       ],
       {
-        duration: 1450,
+        duration: SurfHUD.TRICK_BANNER_DURATION_MS,
         easing: 'cubic-bezier(0.2, 1.4, 0.4, 1)',
         fill: 'forwards',
       }
     );
+    this.snapBannerAnimation = anim;
+    anim.onfinish = () => {
+      if (this.activeBannerStartMs === startMs && this.trickBannerQueue.length === 0) {
+        this.activeBannerCategory = 'none';
+        this.activeBannerStartMs = 0;
+        this.activeBannerText = '';
+      }
+    };
+
+    if (this.trickBannerQueue.length > 0) {
+      this.scheduleNextQueuedBanner();
+    }
+  }
+
+  /**
+   * Big animated trick / bonus name (SNAP!, LAYBACK!, INDY GRAB!, BOARDWALK YEW!).
+   * Enforces a ~1.85s minimum readable dwell with a bounded FIFO queue so secondary
+   * callouts (e.g. Crowd Hype) never overwrite a freshly landed trick on the same frame.
+   */
+  public showTrickBanner(
+    text: string,
+    perfect: boolean,
+    category?: TrickBannerCategory
+  ): void {
+    const resolvedCategory = category ?? this.classifyTrickBannerCategory(text);
+    const now = performance.now();
+    const elapsed = this.activeBannerStartMs > 0 ? now - this.activeBannerStartMs : Infinity;
+    const isHolding =
+      this.activeBannerCategory !== 'none' && elapsed < SurfHUD.TRICK_BANNER_MIN_DWELL_MS;
+
+    // Never interrupt a fresh bail banner with pump/hype chatter
+    if (this.activeBannerCategory === 'bail' && isHolding && resolvedCategory !== 'trick') {
+      return;
+    }
+
+    // Actual tricks/stunts immediately replace minor pump banners for snappy feedback
+    if (this.activeBannerCategory === 'pump' && resolvedCategory === 'trick') {
+      this.clearBannerQueueTimer();
+      this.trickBannerQueue = this.trickBannerQueue.filter((item) => item.category !== 'pump');
+      this.playTrickBannerNow(text, perfect, resolvedCategory);
+      return;
+    }
+
+    if (isHolding) {
+      // Routine pump banners should never queue behind real tricks or crowd hype
+      if (resolvedCategory === 'pump') {
+        return;
+      }
+      // Deduplicate identical callouts currently on screen or already queued
+      if (
+        text === this.activeBannerText ||
+        this.trickBannerQueue.some((item) => item.text === text)
+      ) {
+        return;
+      }
+      if (this.trickBannerQueue.length >= SurfHUD.TRICK_BANNER_MAX_QUEUE) {
+        const lowerIdx = this.trickBannerQueue.findIndex((item) => item.category !== 'trick');
+        if (resolvedCategory === 'trick' && lowerIdx !== -1) {
+          this.trickBannerQueue.splice(lowerIdx, 1);
+        } else if (resolvedCategory === 'hype') {
+          return;
+        } else {
+          this.trickBannerQueue.shift();
+        }
+      }
+      this.trickBannerQueue.push({ text, perfect, category: resolvedCategory });
+      this.scheduleNextQueuedBanner();
+      return;
+    }
+
+    this.clearBannerQueueTimer();
+    this.playTrickBannerNow(text, perfect, resolvedCategory);
   }
 
   /** Big red banner when the player wipes out / bails. */
   public showBailBanner(reason = 'WIPEOUT!'): void {
     this.breakCombo();
+    this.trickBannerQueue = [];
+    this.clearBannerQueueTimer();
+    this.pumpBadgeHoldTimer = 0;
+    if (this.lastPumpBadgeClass !== 'pump-badge neutral') {
+      this.lastPumpBadgeClass = 'pump-badge neutral';
+      this.pumpBadgeEl.className = 'pump-badge neutral';
+    }
+
+    const startMs = performance.now();
+    this.activeBannerStartMs = startMs;
+    this.activeBannerCategory = 'bail';
+    this.activeBannerText = reason;
+
     this.snapBannerEl.textContent = reason;
     const long = reason.length > 10 ? ' long' : '';
     this.snapBannerEl.className = 'bail' + long;
@@ -1123,20 +1295,28 @@ export class SurfHUD {
     if (this.snapBannerAnimation) {
       this.snapBannerAnimation.cancel();
     }
-    this.snapBannerAnimation = this.snapBannerEl.animate(
+    const anim = this.snapBannerEl.animate(
       [
         { opacity: 0, transform: 'translate3d(-50%, -50%, 0) scale(0.3) skewX(-20deg)', offset: 0 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.12) skewX(-12deg)', offset: 0.14 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(0.98) skewX(-12deg)', offset: 0.26 },
-        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.0) skewX(-12deg)', offset: 0.70 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.12) skewX(-12deg)', offset: 0.10 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(0.98) skewX(-12deg)', offset: 0.18 },
+        { opacity: 1, transform: 'translate3d(-50%, -50%, 0) scale(1.0) skewX(-12deg)', offset: 0.83 },
         { opacity: 0, transform: 'translate3d(-50%, -62%, 0) scale(1.18) skewX(-12deg)', offset: 1.0 },
       ],
       {
-        duration: 1450,
+        duration: SurfHUD.BAIL_BANNER_DURATION_MS,
         easing: 'cubic-bezier(0.2, 1.4, 0.4, 1)',
         fill: 'forwards',
       }
     );
+    this.snapBannerAnimation = anim;
+    anim.onfinish = () => {
+      if (this.activeBannerStartMs === startMs && this.trickBannerQueue.length === 0) {
+        this.activeBannerCategory = 'none';
+        this.activeBannerStartMs = 0;
+        this.activeBannerText = '';
+      }
+    };
   }
 
   private setComboBoxActive(active: boolean): void {
@@ -1334,6 +1514,26 @@ export class SurfHUD {
     }, 520);
   }
 
+  private flashScoreGold(): void {
+    this.scoreEl.style.transform = 'scale3d(1.22, 1.22, 1)';
+    this.scoreEl.style.color = '#fbbf24';
+    if (this.scoreScaleTimeout !== null) {
+      window.clearTimeout(this.scoreScaleTimeout);
+    }
+    this.scoreScaleTimeout = window.setTimeout(() => {
+      this.scoreEl.style.transform = '';
+      this.scoreScaleTimeout = null;
+    }, SurfHUD.SCORE_FLASH_SCALE_MS);
+
+    if (this.scoreColorTimeout !== null) {
+      window.clearTimeout(this.scoreColorTimeout);
+    }
+    this.scoreColorTimeout = window.setTimeout(() => {
+      this.scoreEl.style.color = '';
+      this.scoreColorTimeout = null;
+    }, SurfHUD.SCORE_FLASH_COLOR_MS);
+  }
+
   public addBonusScore(points: number): void {
     this.totalScore += points;
     if (this.totalScore > this.bestCombo) {
@@ -1341,17 +1541,16 @@ export class SurfHUD {
       this.bestComboEl.textContent = formatNum(this.bestCombo);
     }
     this.scoreEl.textContent = formatNum(this.totalScore);
-    this.scoreEl.style.transform = 'scale3d(1.22, 1.22, 1)';
-    this.scoreEl.style.color = '#fbbf24';
-    setTimeout(() => {
-      this.scoreEl.style.transform = '';
-      this.scoreEl.style.color = '';
-    }, 320);
+    this.flashScoreGold();
   }
 
-  public awardBonusPoints(points: number, label: string): void {
+  public awardBonusPoints(
+    points: number,
+    label: string,
+    category?: TrickBannerCategory
+  ): void {
     this.addBonusScore(points);
-    this.showTrickBanner(label, true);
+    this.showTrickBanner(label, true, category);
   }
 
   public setFlowLineHint(hint: string | null): void {
@@ -1419,6 +1618,35 @@ export class SurfHUD {
     this.flowLineHint = null;
     this.scoreEl.textContent = '0';
     this.bestComboEl.textContent = '0';
+    if (this.scoreScaleTimeout !== null) {
+      window.clearTimeout(this.scoreScaleTimeout);
+      this.scoreScaleTimeout = null;
+    }
+    if (this.scoreColorTimeout !== null) {
+      window.clearTimeout(this.scoreColorTimeout);
+      this.scoreColorTimeout = null;
+    }
+    if (this.comboSpecialFlashTimeout !== null) {
+      window.clearTimeout(this.comboSpecialFlashTimeout);
+      this.comboSpecialFlashTimeout = null;
+    }
+    this.scoreEl.style.transform = '';
+    this.scoreEl.style.color = '';
+    this.comboContainerEl.classList.remove('special-flash');
+    this.trickBannerQueue = [];
+    this.clearBannerQueueTimer();
+    this.activeBannerStartMs = 0;
+    this.activeBannerCategory = 'none';
+    this.activeBannerText = '';
+    if (this.snapBannerAnimation) {
+      this.snapBannerAnimation.cancel();
+      this.snapBannerAnimation = null;
+    }
+    this.snapBannerEl.textContent = '';
+    this.snapBannerEl.className = '';
+    this.pumpBadgeHoldTimer = 0;
+    this.lastPumpBadgeClass = 'pump-badge neutral';
+    this.pumpBadgeEl.className = 'pump-badge neutral';
     this.timerEl.classList.remove('urgent', 'overtime');
     this.sessionBlockEl?.classList.remove('overtime');
     this.lastTimerUrgent = false;
@@ -2153,6 +2381,9 @@ export class SurfHUD {
     }
     this.scoreEl.textContent = formatNum(this.totalScore);
     this.bestComboEl.textContent = formatNum(this.bestCombo);
+    if (landed > 0) {
+      this.flashScoreGold();
+    }
 
     this.activeComboBase = 0;
     this.comboMultiplier = 0;

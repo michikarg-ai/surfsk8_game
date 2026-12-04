@@ -1546,7 +1546,7 @@ class SurfskateMunichGame {
     this.beachLife.triggerSpectatorCheer(2.6);
     const label = `${t('pacifica.crowdHype')} +${formatNum(500)}`;
     if (showBanner) {
-      this.hud.awardBonusPoints(500, label);
+      this.hud.awardBonusPoints(500, label, 'hype');
     } else {
       this.hud.addBonusScore(500);
       this.hud.showMissionToast(label);
@@ -2004,13 +2004,13 @@ class SurfskateMunichGame {
           this.effectiveQuality = 'medium';
           this.applyEffectiveQuality();
           this.timeSinceLastQualityChange = 0;
-          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'MEDIUM' }), false);
+          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'MEDIUM' }), false, 'hype');
           this.syncHUDButtons();
         } else if (this.currentFps < 40 && this.effectiveQuality === 'medium') {
           this.effectiveQuality = 'low';
           this.applyEffectiveQuality();
           this.timeSinceLastQualityChange = 0;
-          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'PERFORMANCE' }), false);
+          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'PERFORMANCE' }), false, 'hype');
           this.syncHUDButtons();
         }
       }
