@@ -43,7 +43,7 @@ const EN_TRANSLATIONS = {
 
   // Landing Setup & Mode
   'landing.setup': 'SETUP',
-  'landing.skater': 'SKATER',
+  'landing.skater': 'RIDER',
   'landing.skatepark': 'SKATEPARK',
   'landing.board': 'BOARD',
   'landing.moreToCome': 'MORE TO COME!',
@@ -54,7 +54,7 @@ const EN_TRANSLATIONS = {
   'landing.showPhoto': 'Show photo',
   'landing.showBoard': 'Show board icon',
   'landing.riderLabel': '🏷️ RIDER',
-  'landing.riderPlaceholder': 'Rider Name (Leaderboard)',
+  'landing.riderPlaceholder': 'Rider Name',
   'rider.santa': '🎅 SANTA CLAUS',
   'rider.santaTagline': 'North Pole Soul Surfer',
   'landing.gameMode': 'GAME MODE',
@@ -62,7 +62,7 @@ const EN_TRANSLATIONS = {
   'landing.modeFlowCup': 'FLOW CUP',
   'landing.modeZen': 'FREE SURF',
   'landing.dropIn': 'DROP IN',
-  'landing.pressEnter': 'PRESS ENTER',
+  'landing.pressEnter': 'ENTER',
   'landing.challenges': 'CHALLENGES',
   'landing.missionsCount': '{done}/{total} DONE',
 
@@ -574,7 +574,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 
   // Landing Setup & Mode
   'landing.setup': 'SETUP',
-  'landing.skater': 'SKATER',
+  'landing.skater': 'RIDER',
   'landing.skatepark': 'SKATEPARK',
   'landing.board': 'BOARD',
   'landing.moreToCome': 'BALD MEHR!',
@@ -585,7 +585,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'landing.showPhoto': 'Foto anzeigen',
   'landing.showBoard': 'Board-Icon anzeigen',
   'landing.riderLabel': '🏷️ RIDER',
-  'landing.riderPlaceholder': 'Rider-Name (Rangliste)',
+  'landing.riderPlaceholder': 'Rider-Name',
   'rider.santa': '🎅 WEIHNACHTSMANN',
   'rider.santaTagline': 'Nordpol Soul-Surfer',
   'landing.gameMode': 'SPIELMODUS',
@@ -593,7 +593,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'landing.modeFlowCup': 'FLOW CUP',
   'landing.modeZen': 'FREE SURF',
   'landing.dropIn': 'DROP IN',
-  'landing.pressEnter': 'ENTER DRÜCKEN',
+  'landing.pressEnter': 'ENTER',
   'landing.challenges': 'CHALLENGES',
   'landing.missionsCount': '{done}/{total} FERTIG',
 

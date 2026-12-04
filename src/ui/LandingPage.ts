@@ -34,9 +34,9 @@ import {
   TranslationKey,
 } from '../i18n/i18n';
 
-export type SelectorCategory = 'skater' | 'skatepark' | 'board';
-export type LandingFocusRow = 'skater' | 'park' | 'board' | 'mode' | 'start';
-export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board', 'mode', 'start'];
+export type SelectorCategory = 'skatepark' | 'skater' | 'board';
+export type LandingFocusRow = 'park' | 'skater' | 'board' | 'mode' | 'start';
+export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['park', 'skater', 'board', 'mode', 'start'];
 
 export type { SkaterStats };
 
@@ -140,7 +140,7 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
   },
 ];
 
-export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
+export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skatepark', 'skater', 'board'];
 
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
 const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
@@ -205,9 +205,14 @@ export class LandingPage {
 
   // In-slot notice views for skatepark & board selection
   private parkSubtitleEl: HTMLElement | null = null;
+  private parkRegionEl: HTMLElement | null = null;
+  private parkIndexEl: HTMLElement | null = null;
   private parkThumbImgEl: HTMLImageElement | null = null;
   private parkThumbView: HTMLElement | null = null;
   private parkNoticeView: HTMLElement | null = null;
+  private skaterIndexEl: HTMLElement | null = null;
+  private boardSectionEl: HTMLElement | null = null;
+  private boardIndexEl: HTMLElement | null = null;
   private boardIconView: HTMLElement | null = null;
   private boardIconWrapEl: HTMLElement | null = null;
   private boardNoticeView: HTMLElement | null = null;
@@ -307,6 +312,9 @@ export class LandingPage {
     this.skaterStatsEl =
       document.getElementById('landing-skater-stats') ||
       this.overlayEl.querySelector('#sel-section-skater .sel-stats');
+    this.skaterIndexEl = document.getElementById('landing-skater-index');
+    this.boardSectionEl = document.getElementById('sel-section-board');
+    this.boardIndexEl = document.getElementById('landing-board-index');
     this.boardNameEl = document.getElementById('landing-board-name');
     this.boardTaglineEl = document.getElementById('landing-board-tagline');
     this.boardStatsEl = document.getElementById('landing-board-stats');
@@ -317,6 +325,8 @@ export class LandingPage {
     this.updateSkaterDisplay();
     this.riderNameInputEl = document.getElementById('landing-player-name') as HTMLInputElement | null;
     this.parkSubtitleEl = document.getElementById('landing-park-subtitle') || this.overlayEl.querySelector('#sel-section-skatepark .sel-subtitle');
+    this.parkRegionEl = document.getElementById('landing-park-region');
+    this.parkIndexEl = document.getElementById('landing-park-index');
     this.parkThumbImgEl = document.getElementById('landing-park-thumb') as HTMLImageElement || this.overlayEl.querySelector('.park-thumb');
     this.soundBtnEl = document.getElementById('landing-sound-btn');
     this.modeDescEl = document.getElementById('landing-mode-desc');
@@ -444,12 +454,61 @@ export class LandingPage {
     await this.skaterVisuals.load(currentSkater.modelUrl, currentSkater.characterId);
   }
 
+  private renderStatMicroBars(
+    container: HTMLElement,
+    items: Array<{ label: string; value: number }>
+  ): void {
+    const existing = container.querySelectorAll<HTMLElement>('.stat-micro');
+    if (existing.length === items.length) {
+      items.forEach((item, idx) => {
+        const el = existing[idx];
+        const lbl = el.querySelector('.stat-micro-label');
+        const val = el.querySelector('.stat-micro-val');
+        const fill = el.querySelector<HTMLElement>('.stat-micro-fill');
+        if (lbl) lbl.textContent = item.label;
+        if (val) val.textContent = String(item.value);
+        if (fill) fill.style.width = `${Math.max(0, Math.min(100, item.value))}%`;
+      });
+      return;
+    }
+    container.innerHTML = items
+      .map(
+        (item) => `
+        <div class="stat-micro">
+          <div class="stat-micro-head">
+            <span class="stat-micro-label">${item.label}</span>
+            <span class="stat-micro-val">${item.value}</span>
+          </div>
+          <div class="stat-micro-track">
+            <div class="stat-micro-fill" style="width:${Math.max(0, Math.min(100, item.value))}%"></div>
+          </div>
+        </div>
+      `.trim()
+      )
+      .join('');
+  }
+
+  private getParkRegionTag(parkId: string): string {
+    switch (parkId) {
+      case 'pacifica_bowl':
+        return 'SO-CAL';
+      case 'im_gefilde':
+        return 'MUC • EAST';
+      case 'airport_skatepark':
+      default:
+        return 'MUC';
+    }
+  }
+
   public updateSkaterDisplay(): void {
     const skater = this.getSelectedSkater();
     const isSanta = skater.id === 'santa';
     const displayName = skater.nameKey ? t(skater.nameKey) : skater.name;
     if (this.skaterSectionEl) {
       this.skaterSectionEl.classList.toggle('is-santa', isSanta);
+    }
+    if (this.skaterIndexEl) {
+      this.skaterIndexEl.textContent = `${this.currentSkaterIndex + 1} / ${SKATER_CHARACTERS.length}`;
     }
     if (this.playerNameEl) {
       this.playerNameEl.textContent = displayName;
@@ -462,19 +521,11 @@ export class LandingPage {
       this.skaterTaglineEl.classList.toggle('is-santa', isSanta);
     }
     if (this.skaterStatsEl) {
-      const labels = [
-        `FLOW ${skater.stats.flow}`,
-        `PUMP ${skater.stats.pump}`,
-        `AGILITY ${skater.stats.agility}`,
-      ];
-      const spans = this.skaterStatsEl.querySelectorAll('span');
-      if (spans.length === labels.length) {
-        spans.forEach((span, idx) => {
-          span.textContent = labels[idx];
-        });
-      } else {
-        this.skaterStatsEl.innerHTML = labels.map((label) => `<span>${label}</span>`).join('');
-      }
+      this.renderStatMicroBars(this.skaterStatsEl, [
+        { label: 'FLOW', value: skater.stats.flow },
+        { label: 'PUMP', value: skater.stats.pump },
+        { label: 'AGILITY', value: skater.stats.agility },
+      ]);
     }
   }
 
@@ -483,6 +534,12 @@ export class LandingPage {
     if (this.parkSubtitleEl) {
       this.parkSubtitleEl.textContent = park.subtitle;
     }
+    if (this.parkRegionEl) {
+      this.parkRegionEl.textContent = this.getParkRegionTag(park.id);
+    }
+    if (this.parkIndexEl) {
+      this.parkIndexEl.textContent = `${this.currentParkIndex + 1} / ${SKATEPARK_LOCATIONS.length}`;
+    }
     if (this.parkThumbImgEl) {
       this.parkThumbImgEl.src = resolveAssetUrl(park.thumbUrl);
       this.parkThumbImgEl.alt = park.name;
@@ -490,6 +547,8 @@ export class LandingPage {
     if (this.modeDescEl) {
       this.modeDescEl.textContent = this.getModeDesc(this.selectedGameMode);
     }
+    this.overlayEl.classList.toggle('is-pacifica', park.id === 'pacifica_bowl');
+    this.overlayEl.dataset.park = park.id;
     this.updateLandingBackground(park.id);
   }
 
@@ -581,6 +640,13 @@ export class LandingPage {
     this.lastBoardDisplaySig = sig;
     this.boardDisplayDirty = false;
 
+    if (this.boardIndexEl) {
+      this.boardIndexEl.textContent = `${this.currentBoardIndex + 1} / ${SURF_BOARDS.length}`;
+    }
+    if (this.boardSectionEl) {
+      this.boardSectionEl.style.setProperty('--board-accent', board.svgColors.accent);
+      this.boardSectionEl.classList.toggle('is-gold', isGold);
+    }
     if (this.boardNameEl) {
       this.boardNameEl.textContent = board.name;
       this.boardNameEl.classList.toggle('is-gold', isGold);
@@ -590,19 +656,14 @@ export class LandingPage {
       this.boardTaglineEl.classList.toggle('is-gold', isGold);
     }
     if (this.boardStatsEl) {
-      const labels = [
-        `${statCarve} ${board.stats.carve}`,
-        `${statSpeed} ${board.stats.speed}`,
-        `${statPop} ${board.stats.pop}`,
-      ];
-      const spans = this.boardStatsEl.querySelectorAll('span');
-      if (spans.length === labels.length) {
-        spans.forEach((span, idx) => {
-          span.textContent = labels[idx];
-        });
-      } else {
-        this.boardStatsEl.innerHTML = labels.map((label) => `<span>${label}</span>`).join('');
-      }
+      this.renderStatMicroBars(this.boardStatsEl, [
+        { label: statCarve, value: board.stats.carve },
+        { label: statSpeed, value: board.stats.speed },
+        { label: statPop, value: board.stats.pop },
+      ]);
+    }
+    if (this.boardSlotWrapEl) {
+      this.boardSlotWrapEl.style.setProperty('--board-accent', board.svgColors.accent);
     }
 
     // Render bottom-up surfskate deck showcase SVG with board-specific shape, artwork & wheels
@@ -858,13 +919,13 @@ export class LandingPage {
     if (this.missionsListEl) {
       this.missionsListEl.innerHTML = missions
         .map((m) => {
-          const check = m.completed ? '☑️' : '⬜';
+          const checkBadge = `<span class="m-check ${m.completed ? 'is-done' : ''}" aria-hidden="true">${m.completed ? '✓' : ''}</span>`;
           const progStr = m.completed
             ? doneText
             : `${formatNum(m.progress)}/${formatNum(m.target)}${m.unit ? ' ' + m.unit : ''}`;
           return `
             <div class="landing-mission-row ${m.completed ? 'done' : ''}">
-              <span class="m-title">${check} ${m.shortTitle}</span>
+              <span class="m-title">${checkBadge}<span class="m-title-text">${m.shortTitle}</span></span>
               <span class="m-prog">${progStr}</span>
             </div>
           `.trim();
@@ -1063,6 +1124,7 @@ export class LandingPage {
 
     // Terms & Privacy Modal
     const termsBtn = document.getElementById('landing-terms-btn');
+    const legalLinkBtn = document.getElementById('landing-legal-link');
     const termsModal = document.getElementById('terms-modal');
     const termsCloseBtn = document.getElementById('terms-modal-close');
     const termsOkBtn = document.getElementById('terms-modal-ok-btn');
@@ -1079,6 +1141,7 @@ export class LandingPage {
     };
 
     termsBtn?.addEventListener('click', openTerms);
+    legalLinkBtn?.addEventListener('click', openTerms);
     termsCloseBtn?.addEventListener('click', closeTerms);
     termsOkBtn?.addEventListener('click', closeTerms);
     termsBackdrop?.addEventListener('click', closeTerms);
@@ -1509,7 +1572,7 @@ export class LandingPage {
     const currentRow = LANDING_FOCUS_ROWS[this.activeFocusIndex];
 
     SELECTOR_CATEGORIES.forEach((cat, idx) => {
-      const rowName: LandingFocusRow = idx === 0 ? 'skater' : idx === 1 ? 'park' : 'board';
+      const rowName: LandingFocusRow = cat === 'skatepark' ? 'park' : cat;
       const el = document.getElementById(`sel-section-${cat}`);
       const tabEl = this.overlayEl.querySelector<HTMLButtonElement>(`.landing-tab-btn[data-tab="${cat}"]`);
       const isActive = rowName === currentRow;
@@ -1747,24 +1810,24 @@ export class LandingPage {
 
     const isPortrait = w < h;
     if (isPortrait) {
-      // In portrait mode, pull back & frame full skater + surfskate board cleanly in the upper half above the Setup panel.
-      this.camera.fov = 46;
-      this.camera.position.set(0.14, 0.90, 5.95);
-      this.camera.lookAt(0.14, -0.30, 0.0);
+      // In portrait mode, pull back & frame full skater + surfskate board cleanly below top bar/challenges and above the bottom Setup panel.
+      this.camera.fov = 48;
+      this.camera.position.set(0.14, 1.00, 6.45);
+      this.camera.lookAt(0.14, -0.02, 0.0);
     } else if (h < 540) {
-      // Mobile landscape (e.g. 852x393):
-      // Menu panel is on the LEFT side (~320px).
-      // Offset camera lookAt so skater at X=0.14 is framed in the center-right!
+      // Mobile landscape (e.g. 844x390):
+      // Menu panel is on the LEFT side (~372px).
+      // Offset camera lookAt so skater at X=0.14 is framed clearly in the right-center stage!
       this.camera.fov = 32;
-      this.camera.position.set(-0.20, 1.08, 3.8);
-      this.camera.lookAt(-0.10, 0.90, 0.0);
+      this.camera.position.set(-0.28, 1.08, 3.85);
+      this.camera.lookAt(-0.18, 0.90, 0.0);
     } else {
       // Standard desktop landscape
-      // Menu panel is on the LEFT side (~350px).
-      // Camera looks slightly to the left of the skater so skater is prominently in the right-center.
+      // Menu panel is on the LEFT side (~376px).
+      // Camera looks slightly to the left of the skater so skater is prominently in the open center-right stage.
       this.camera.fov = 34;
-      this.camera.position.set(-0.16, 1.15, 4.15);
-      this.camera.lookAt(-0.06, 0.94, 0.0);
+      this.camera.position.set(-0.20, 1.15, 4.15);
+      this.camera.lookAt(-0.08, 0.94, 0.0);
     }
     this.camera.updateProjectionMatrix();
   }
