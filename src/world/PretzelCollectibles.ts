@@ -92,9 +92,9 @@ export class PretzelCollectibles {
   }> = [
     { id: 1, name: 'East Big Wave Wall', x: 28.3, z: 2.2, yOffset: 0.72 },
     { id: 2, name: 'Entry Roll-In Pool', x: 14.0, z: -7.2, yOffset: 0.72 },
-    { id: 3, name: 'Mid-South Snake Bowl', x: -4.6, z: 9.8, yOffset: 0.72 },
-    { id: 4, name: 'NW Clover Cradle', x: -7.8, z: -6.8, yOffset: 0.72 },
-    { id: 5, name: 'Deep End West Lip', x: -24.0, z: 5.8, yOffset: 0.72 },
+    { id: 3, name: 'Deep End (-3.1m)', x: -18.6, z: 4.4, yOffset: 0.72 },
+    { id: 4, name: 'Pumptrack East Berm', x: 23.5, z: -33.75, yOffset: 0.72 },
+    { id: 5, name: 'Long Mini-Ramp', x: 0.0, z: -54.5, yOffset: 0.72 },
   ];
 
   constructor(

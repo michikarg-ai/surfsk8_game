@@ -22,6 +22,7 @@ import json
 import math
 import os
 import struct
+import sys
 import time
 
 import bmesh
@@ -39,22 +40,22 @@ OUTPUT_THUMB = os.path.join(ROOT_DIR, "public", "textures", "pacifica_bowl_thumb
 # ---------------------------------------------------------------------------
 PLAYABLE_MIN_X = -32.0
 PLAYABLE_MAX_X = 32.0
-PLAYABLE_MIN_Z = -22.0
+PLAYABLE_MIN_Z = -64.0
 PLAYABLE_MAX_Z = 22.0
 
 # LiDAR heightfield covers playable concrete deck + 2.0m perimeter sand buffer
 LIDAR_MIN_X = -34.0
 LIDAR_MAX_X = 34.0
-LIDAR_MIN_Z = -24.0
+LIDAR_MIN_Z = -66.0
 LIDAR_MAX_Z = 24.0
 LIDAR_STEP = 0.25
 LIDAR_NX = int(round((LIDAR_MAX_X - LIDAR_MIN_X) / LIDAR_STEP)) + 1  # 273
-LIDAR_NZ = int(round((LIDAR_MAX_Z - LIDAR_MIN_Z) / LIDAR_STEP)) + 1  # 193
+LIDAR_NZ = int(round((LIDAR_MAX_Z - LIDAR_MIN_Z) / LIDAR_STEP)) + 1  # 361
 
 # UV texture domain covering the concrete deck + coastal beach surroundings
 TEX_MIN_X = -52.0
 TEX_MAX_X = 52.0
-TEX_MIN_Z = -41.0
+TEX_MIN_Z = -84.0
 TEX_MAX_Z = 41.0
 
 # Outer visual sand skirt extending seamlessly toward skyDome radius
@@ -62,6 +63,19 @@ FAR_SAND_MIN_X = -650.0
 FAR_SAND_MAX_X = 650.0
 FAR_SAND_MIN_Z = -420.0
 FAR_SAND_MAX_Z = 41.0
+
+# Zone 1: Closed-loop Oval Surfskate Pumptrack (z in [-44.5, -23.5], x in [-28.5, +28.5])
+PUMPTRACK_CENTER_Z = -33.75
+PUMPTRACK_HALF_STRAIGHT = 17.0
+PUMPTRACK_RADIUS = 5.75
+
+# Zone 2: 44m Long East-West Recessed Classic Mini-Ramp (z in [-61.5, -47.5], x in [-26.5, +26.5])
+MINIRAMP_CENTER_Z = -54.5
+MINIRAMP_HALF_Z = 5.00         # Coping lips at z = -49.5 and z = -59.5 (10.0m lip-to-lip)
+MINIRAMP_FLAT_HALF_Z = 2.10    # 4.2m wide flat concrete bottom (z in [-56.6, -52.4])
+MINIRAMP_DEPTH = 1.35          # Recessed -1.35m flat bottom elevation
+MINIRAMP_COPING_HALF_X = 21.0  # 42m straight steel/precast coping lips (x in [-21, +21])
+MINIRAMP_END_SPAN_X = 5.5      # Smooth C2 roll-in/roll-out end-hip ramps (|x| in [21.0, 26.5])
 
 # Grand 5-Pool Interconnected Snake-Run Geometry Constants (Three.js X, Z)
 # (cx, cz, radius, depth, wall_width, blend_scale)
@@ -257,20 +271,65 @@ def evaluate_surface_details(x, z):
     r_mound = np.hypot(u_m / 3.15, v_m / 2.55)
     nw_mound_y = 0.55 * smoothstep5(1.0 - r_mound) * bowl_guard_nw * north_guard_nw
 
-    concrete_y = bowl_y + wave_y + nw_wave_y + nw_mound_y
+    # 2c. Zone 1: Closed-Loop Oval Surfskate Pumptrack (z in [-44.5, -23.5], x in [-28.5, +28.5])
+    # Strictly zero for z >= -23.5 so the existing Bowl, Roll-In, and Spawn (15.5, -18.8) stay 100% untouched.
+    d_pt = sd_capsule(
+        x, z,
+        -PUMPTRACK_HALF_STRAIGHT, PUMPTRACK_CENTER_Z,
+        PUMPTRACK_HALF_STRAIGHT, PUMPTRACK_CENTER_Z,
+        PUMPTRACK_RADIUS,
+    )
+    w_pt_straight_lat = smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 0.65) / 1.65)
+    straight_env = 1.0 - smoothstep5((np.abs(x) - 13.8) / 3.2)
+    turn_env = smoothstep5((np.abs(x) - 14.0) / 3.2)
 
-    # 3. Concrete Deck (64m x 44m) vs Beach Sand Perimeter Transition
-    d_deck = rounded_box_sdf(x, z, 32.0, 22.0, 3.2)
+    south_side = smoothstep5((z - PUMPTRACK_CENTER_Z + 0.8) / 1.6)
+    north_side = 1.0 - south_side
+    roller_s = 0.10 - 0.34 * np.cos(math.tau * x / 7.0)
+    roller_n = 0.11 - 0.35 * np.cos(math.tau * (x - 1.75) / 7.0)
+    pt_straight_y = (roller_s * south_side + roller_n * north_side) * w_pt_straight_lat * straight_env
+
+    # 180-deg East & West Banked Berms (+1.35m Steilkurven, max slope <= 48.5 deg)
+    berm_rise = smoothstep5((d_pt + 0.80) / 2.25)
+    berm_fall = 1.0 - smoothstep5((d_pt - 1.65) / 2.70)
+    pt_berm_y = 1.35 * berm_rise * berm_fall * turn_env
+
+    # Infield Tabletop Transfer Hip (+0.62m) centered at (0.0, -33.75)
+    hip_dx = np.maximum(0.0, np.abs(x) - 2.40) / 3.20
+    hip_dz = np.maximum(0.0, np.abs(z - PUMPTRACK_CENTER_Z) - 0.85) / 2.65
+    pt_hip_y = 0.62 * smoothstep5(1.0 - np.hypot(hip_dx, hip_dz))
+
+    pumptrack_y = pt_straight_y + pt_berm_y + pt_hip_y
+    pt_track_band = np.clip(
+        np.maximum(
+            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 1.15) / 1.15) * straight_env,
+            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt - 0.55) - 1.55) / 1.25) * turn_env,
+        ),
+        0.0,
+        1.0,
+    )
+
+    # 2d. Zone 2: 44m Long East-West Recessed Classic Mini-Ramp (z in [-59.5, -49.5], x in [-26.5, +26.5])
+    dz_mr = np.abs(z - MINIRAMP_CENTER_Z)
+    w_mr_z = np.clip((dz_mr - MINIRAMP_FLAT_HALF_Z) / (MINIRAMP_HALF_Z - MINIRAMP_FLAT_HALF_Z), 0.0, 1.0)
+    wall_prof_z = 1.0 - smoothstep5(w_mr_z ** 1.60)
+    end_fade_x = 1.0 - smoothstep5((np.abs(x) - MINIRAMP_COPING_HALF_X) / MINIRAMP_END_SPAN_X)
+    miniramp_y = -MINIRAMP_DEPTH * wall_prof_z * end_fade_x
+
+    concrete_y = bowl_y + wave_y + nw_wave_y + nw_mound_y + pumptrack_y + miniramp_y
+
+    # 3. Concrete Deck (64m x 86m: x in [-32, 32], z in [-64, +22]) vs Beach Sand Perimeter Transition
+    d_deck = rounded_box_sdf(x, z + 21.0, 32.0, 43.0, 3.2)
     concrete_mask = 1.0 - smoothstep5(d_deck / 0.55)
 
     sand_dunes = (
         0.22 * np.sin(x * 0.13 + 0.5) * np.cos(z * 0.15 - 0.3)
         + 0.14 * np.cos((x + z) * 0.19)
-        + 0.32 * smoothstep5((np.maximum(np.abs(x) - 35.0, -z - 25.0)) / 8.0)
+        + 0.32 * smoothstep5((np.maximum(np.abs(x) - 35.0, -z - 67.0)) / 8.0)
     )
     dune_weight = smoothstep5((d_deck - 2.2) / 5.0) * (1.0 - smoothstep5((z - 20.0) / 6.0))
     # Fade dunes out far offshore / far back for clean horizon blend
-    far_fade = 1.0 - smoothstep5((np.hypot(x, z) - 62.0) / 30.0)
+    far_fade = 1.0 - smoothstep5((np.hypot(x, z + 21.0) - 78.0) / 30.0)
 
     ocean_slope = -0.92 * smoothstep5((z - 22.5) / 14.5)
     sand_base = -0.09 * smoothstep5(d_deck / 0.90) + ocean_slope + dune_weight * far_fade * sand_dunes
@@ -286,6 +345,15 @@ def evaluate_surface_details(x, z):
         "wave_y": wave_y,
         "nw_wave_y": nw_wave_y,
         "nw_mound_y": nw_mound_y,
+        "d_pt": d_pt,
+        "pt_track_band": pt_track_band,
+        "pt_straight_y": pt_straight_y,
+        "pt_berm_y": pt_berm_y,
+        "pt_hip_y": pt_hip_y,
+        "pumptrack_y": pumptrack_y,
+        "miniramp_y": miniramp_y,
+        "w_mr_z": w_mr_z,
+        "end_fade_x": end_fade_x,
     }
 
 
@@ -524,8 +592,8 @@ def generate_concrete_textures():
     slab_normal = numpy_to_blender_image("Pacifica_ConcreteSlab_Normal", height_to_normal(slab_h, strength=3.3), non_color=True)
     conc_actual_lin = srgb_to_linear(base_rgb).mean(axis=(0, 1))
 
-    # --- Park-wide Macro Roughness & AO/Wear Maps (1536 x 1152 over [-34..34] x [-24..24], ~4.4cm/px) ---
-    mw, mh = 1536, 1152
+    # --- Park-wide Macro Roughness & AO/Wear Maps (1536 x 2048 over [-34..34] x [-66..24], ~4.4cm/px) ---
+    mw, mh = 1536, 2048
     myy, mxx = np.mgrid[0:mh, 0:mw].astype(np.float32)
     mu = (mxx + 0.5) / mw
     mv = (myy + 0.5) / mh
@@ -540,8 +608,13 @@ def generate_concrete_textures():
     wave_y = info["wave_y"]
     nw_wave_y = info["nw_wave_y"]
     nw_mound_y = info["nw_mound_y"]
-    nw_wave_y = info["nw_wave_y"]
-    nw_mound_y = info["nw_mound_y"]
+    d_pt = info["d_pt"]
+    pt_track_band = info["pt_track_band"]
+    pt_berm_y = info["pt_berm_y"]
+    pt_hip_y = info["pt_hip_y"]
+    miniramp_y = info["miniramp_y"]
+    w_mr_z = info["w_mr_z"]
+    end_fade_x = info["end_fade_x"]
 
     mn_macro = periodic_fbm(mh, mw, base_freq=8, octaves=4, seed=201)
     mn_fine = periodic_fbm(mh, mw, base_freq=64, octaves=3, seed=202)
@@ -550,7 +623,7 @@ def generate_concrete_textures():
     sand_drift = 0.48 * mn_macro + 0.14 * mn_fine
     sand_over_conc = smoothstep5((d_deck + sand_drift + 1.15) / 1.55)
 
-    # Skated/polished flow paths (5-pool snake-run walls, roll-in, East & NW wave banks, Flow Spine) vs matte deck
+    # Skated/polished flow paths (bowl, waves, roll-in, pumptrack loop & hip, mini-ramp) vs matte deck
     skated_bowl = smoothstep5((u_wall - 0.12) / 0.28) * (1.0 - 0.45 * smoothstep5((u_wall - 0.88) / 0.12)) * (d_bowl < 0.0)
     skated_wave = np.clip(
         np.maximum(wave_y / 0.45, np.maximum(nw_wave_y / 0.40, nw_mound_y / 0.28)),
@@ -558,9 +631,15 @@ def generate_concrete_textures():
         1.0,
     )
     skated_roll = w_rollin * 0.85
-    skated_mask = np.clip(np.maximum(skated_bowl, np.maximum(skated_wave, skated_roll)), 0.0, 1.0)
+    skated_pt = np.clip(np.maximum(pt_track_band * 0.90, pt_hip_y / 0.25), 0.0, 1.0)
+    skated_mr = smoothstep5(-miniramp_y / 0.15) * 0.92
+    skated_mask = np.clip(
+        np.maximum(np.maximum(skated_bowl, np.maximum(skated_wave, skated_roll)), np.maximum(skated_pt, skated_mr)),
+        0.0,
+        1.0,
+    )
 
-    # Roughness: 0.82-0.88 matte deck -> 0.56-0.68 smooth troweled/skated bowl & waves -> 0.91 windblown sand edge
+    # Roughness: 0.82-0.88 matte deck -> 0.56-0.68 smooth troweled/skated features -> 0.91 windblown sand edge
     rough = 0.83 + 0.06 * mn_fine + 0.03 * mn_macro
     rough = rough * (1.0 - skated_mask) + (0.61 + 0.05 * mn_fine) * skated_mask
     rough = rough * (1.0 - sand_over_conc) + (0.91 + 0.02 * mn_fine) * sand_over_conc
@@ -569,13 +648,20 @@ def generate_concrete_textures():
     # Analytical Grounded Ambient Occlusion + Crisp Urethane Wheel Carve Arcs
     ao = np.ones((mh, mw), dtype=np.float32)
     # Bowl floor & deep pocket occlusion (calibrated to -3.10m Deep End)
-    bowl_depth_ao = np.clip(-ty / 3.10, 0.0, 1.0)
+    bowl_depth_ao = np.clip(-ty / 3.10, 0.0, 1.0) * (d_bowl < 0.0)
     bowl_curve_ao = np.exp(-((u_wall - 0.72) / 0.26) ** 2) * (d_bowl < 0.0)
     ao *= 1.0 - 0.24 * bowl_depth_ao - 0.10 * bowl_curve_ao
     # East & NW Surf-Wave Bank concave base crease occlusion
     any_wave = np.maximum(wave_y, nw_wave_y)
     ao *= 1.0 - 0.14 * np.exp(-((any_wave - 0.16) / 0.22) ** 2) * np.clip(any_wave / 0.05, 0.0, 1.0)
     ao *= 1.0 - 0.06 * np.exp(-((nw_mound_y - 0.06) / 0.08) ** 2) * np.clip(nw_mound_y / 0.02, 0.0, 1.0)
+    # Pumptrack trough, berm base & hip AO + Long Mini-Ramp floor & transition AO
+    pt_trough_ao = np.clip(-info["pt_straight_y"] / 0.24, 0.0, 1.0) * 0.07
+    pt_berm_ao = 0.11 * np.exp(-((pt_berm_y - 0.16) / 0.20) ** 2) * np.clip(pt_berm_y / 0.05, 0.0, 1.0)
+    pt_hip_ao = 0.07 * np.exp(-((pt_hip_y - 0.08) / 0.10) ** 2) * np.clip(pt_hip_y / 0.03, 0.0, 1.0)
+    mr_depth_ao = 0.20 * np.clip(-miniramp_y / MINIRAMP_DEPTH, 0.0, 1.0)
+    mr_curve_ao = 0.08 * np.exp(-((w_mr_z - 0.28) / 0.20) ** 2) * end_fade_x
+    ao *= 1.0 - pt_trough_ao - pt_berm_ao - pt_hip_ao - mr_depth_ao - mr_curve_ao
 
     # Sweeping urethane wheel carve marks along all 5 round pools and East & NW Wave faces
     carve_mask = np.zeros((mh, mw), dtype=np.float32)
@@ -605,6 +691,17 @@ def generate_concrete_textures():
         target_y = 0.32 + tr_idx * 0.22 + 0.10 * np.sin(phi_nw * 5.0 + tr_idx * 1.4)
         band = np.exp(-((nw_wave_y - target_y) / 0.085) ** 2) * (nw_wave_y > 0.18)
         carve_mask = np.maximum(carve_mask, band * 0.85)
+
+    # Pumptrack flow lines & Berm high-line wheel arcs
+    for tr_off in (-0.42, 0.0, 0.42):
+        pt_line = np.exp(-((d_pt - tr_off * (1.0 - 0.5 * (pt_berm_y > 0.2)) - 0.45 * (pt_berm_y > 0.2)) / 0.13) ** 2)
+        carve_mask = np.maximum(carve_mask, pt_line * pt_track_band * 0.65)
+
+    # Long Mini-Ramp carving arcs sweeping up & down the North/South quarter-pipe walls
+    for tr_idx in range(4):
+        target_w = 0.38 + 0.16 * tr_idx + 0.12 * np.sin(wx * 0.42 + tr_idx * 1.7)
+        band = np.exp(-((w_mr_z - target_w) / 0.055) ** 2) * (w_mr_z > 0.18) * (w_mr_z < 0.94) * end_fade_x
+        carve_mask = np.maximum(carve_mask, band * 0.82)
 
     ao *= 1.0 - 0.18 * carve_mask * (0.6 + 0.4 * mn_fine)
     ao_rgb = np.repeat(np.clip(ao, 0.45, 1.0)[:, :, None], 3, axis=-1).astype(np.float32)
@@ -676,6 +773,72 @@ def generate_pool_tile_textures():
         numpy_to_blender_image("Pacifica_PoolTiles_Albedo", albedo, non_color=False),
         numpy_to_blender_image("Pacifica_PoolTiles_Normal", normal, non_color=True),
         numpy_to_blender_image("Pacifica_PoolTiles_Roughness", rough_rgb, non_color=True),
+    )
+
+
+def generate_miniramp_tile_textures():
+    """
+    Coastal terracotta & turquoise geometric mosaic tile PBR maps (512x512, 8x4 tiles)
+    for the Long Mini-Ramp coping accent band.
+    """
+    s = 512
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    u = (xx + 0.5) / s
+    v = (yy + 0.5) / s
+
+    cols, rows = 8.0, 4.0
+    tu = u * cols
+    tv = v * rows
+    iu = np.floor(tu)
+    iv = np.floor(tv)
+    fu = tu - iu
+    fv = tv - iv
+
+    du = np.minimum(fu, 1.0 - fu)
+    dv = np.minimum(fv, 1.0 - fv)
+    d_edge = np.minimum(du, dv)
+
+    grout_w = 0.055
+    grout_mask = 1.0 - smoothstep5((d_edge - grout_w * 0.55) / (grout_w * 0.60))
+
+    tile_dome = np.clip(np.sin(fu * math.pi) * np.sin(fv * math.pi), 0.0, 1.0) ** 0.35
+    grout_noise = periodic_fbm(s, s, base_freq=32, octaves=3, seed=321)
+    glaze_ripple = periodic_fbm(s, s, base_freq=14, octaves=3, seed=322)
+    h_tile = (0.85 + 0.15 * tile_dome + 0.05 * glaze_ripple) * (1.0 - grout_mask) + (-0.35 + 0.14 * grout_noise) * grout_mask
+
+    h1 = np.sin(iu * 19.31 + iv * 47.17) * 43758.5453
+    r1 = h1 - np.floor(h1) - 0.5
+    edge_pool = 1.0 - 0.16 * np.exp(-((d_edge - grout_w) / 0.07) ** 2)
+
+    # Alternating warm California terracotta & coastal turquoise mosaic rows
+    is_terracotta = ((iv.astype(np.int32) + iu.astype(np.int32)) % 2) == 0
+    terra_col = np.stack([
+        (0.76 + 0.06 * r1 + 0.02 * glaze_ripple) * edge_pool,
+        (0.35 + 0.04 * r1 + 0.015 * glaze_ripple) * edge_pool,
+        (0.22 + 0.03 * r1 + 0.01 * glaze_ripple) * edge_pool,
+    ], axis=-1)
+    turq_col = np.stack([
+        (0.08 + 0.03 * r1 + 0.015 * glaze_ripple) * edge_pool,
+        (0.55 + 0.06 * r1 + 0.02 * glaze_ripple) * edge_pool,
+        (0.60 + 0.06 * r1 + 0.02 * glaze_ripple) * edge_pool,
+    ], axis=-1)
+    tile_col = np.where(is_terracotta[:, :, None], terra_col, turq_col)
+
+    grout_col = np.stack([
+        0.88 + 0.04 * grout_noise,
+        0.85 + 0.04 * grout_noise,
+        0.78 + 0.04 * grout_noise,
+    ], axis=-1)
+
+    albedo = np.clip(tile_col * (1.0 - grout_mask[:, :, None]) + grout_col * grout_mask[:, :, None], 0.0, 1.0).astype(np.float32)
+    normal = height_to_normal(h_tile, strength=3.6, periodic=True)
+    rough = (0.24 + 0.05 * r1 + 0.02 * glaze_ripple) * (1.0 - grout_mask) + (0.90 + 0.04 * grout_noise) * grout_mask
+    rough_rgb = np.repeat(np.clip(rough, 0.18, 0.96)[:, :, None], 3, axis=-1).astype(np.float32)
+
+    return (
+        numpy_to_blender_image("Pacifica_MiniRampTiles_Albedo", albedo, non_color=False),
+        numpy_to_blender_image("Pacifica_MiniRampTiles_Normal", normal, non_color=True),
+        numpy_to_blender_image("Pacifica_MiniRampTiles_Roughness", rough_rgb, non_color=True),
     )
 
 
@@ -760,8 +923,8 @@ def generate_sand_textures():
     normal = height_to_normal(h_sand, strength=1.55, periodic=True)
     sand_actual_lin = srgb_to_linear(albedo).mean(axis=(0, 1))
 
-    # --- Macro Wet-Sand Roughness Map (512x512 over TEX_MIN..TEX_MAX) ---
-    rw, rh = 512, 512
+    # --- Macro Wet-Sand Roughness Map (512x768 over TEX_MIN..TEX_MAX) ---
+    rw, rh = 512, 768
     ryy, rxx = np.mgrid[0:rh, 0:rw].astype(np.float32)
     ru = (rxx + 0.5) / rw
     rv = (ryy + 0.5) / rh
@@ -1515,6 +1678,13 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     wave_y = info["wave_y"]
     nw_wave_y = info["nw_wave_y"]
     nw_mound_y = info["nw_mound_y"]
+    d_pt = info["d_pt"]
+    pt_track_band = info["pt_track_band"]
+    pt_berm_y = info["pt_berm_y"]
+    pt_hip_y = info["pt_hip_y"]
+    miniramp_y = info["miniramp_y"]
+    w_mr_z = info["w_mr_z"]
+    end_fade_x = info["end_fade_x"]
 
     conc_base_mult = srgb_to_linear(CONC_TARGET_SRGB) / np.maximum(1e-4, conc_actual_lin)
     sand_match_mult = sand_actual_lin / np.maximum(1e-4, conc_actual_lin)
@@ -1536,6 +1706,27 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_g = conc_base_mult[1] * (1.0 + 0.060 * slab_var + 0.032 * n_drift)
     c_b = conc_base_mult[2] * (1.0 + 0.052 * slab_var + 0.026 * n_drift)
 
+    # Warm coastal terracotta/asphalt-tint along the Pumptrack loop + darker skated center line
+    pt_mult = srgb_to_linear(np.array([0.65, 0.55, 0.49])) / np.maximum(1e-4, conc_actual_lin)
+    pt_hip_mult = srgb_to_linear(np.array([0.70, 0.63, 0.57])) / np.maximum(1e-4, conc_actual_lin)
+    pt_w = np.clip(pt_track_band * 0.88, 0.0, 1.0)
+    c_r = c_r * (1.0 - pt_w) + pt_mult[0] * (1.0 + 0.04 * n_drift) * pt_w
+    c_g = c_g * (1.0 - pt_w) + pt_mult[1] * (1.0 + 0.035 * n_drift) * pt_w
+    c_b = c_b * (1.0 - pt_w) + pt_mult[2] * (1.0 + 0.03 * n_drift) * pt_w
+
+    pt_hip_w = smoothstep5(pt_hip_y / 0.14) * 0.72
+    c_r = c_r * (1.0 - pt_hip_w) + pt_hip_mult[0] * pt_hip_w
+    c_g = c_g * (1.0 - pt_hip_w) + pt_hip_mult[1] * pt_hip_w
+    c_b = c_b * (1.0 - pt_hip_w) + pt_hip_mult[2] * pt_hip_w
+
+    # Darker urethane flow-line racing patina along straight center & high berm line
+    flow_center = np.where(pt_berm_y > 0.15, d_pt - 0.50, d_pt)
+    pt_flow_patina = np.exp(-(flow_center / 0.72) ** 2) * pt_track_band * 0.14
+    pt_berm_crest = 0.06 * np.clip(pt_berm_y / 1.35, 0.0, 1.0)
+    c_r = c_r * (1.0 - pt_flow_patina) + pt_berm_crest
+    c_g = c_g * (1.0 - pt_flow_patina) + pt_berm_crest * 0.92
+    c_b = c_b * (1.0 - pt_flow_patina) + pt_berm_crest * 0.85
+
     # Crest highlight & base crease AO on East & NW Surf-Wave Banks + Flow Spine Mound
     any_wave = np.maximum(wave_y, nw_wave_y)
     crest = 0.08 * np.clip(
@@ -1549,23 +1740,32 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     c_g = (c_g + crest * 0.95) * base_ao
     c_b = (c_b + crest * 0.88) * base_ao
 
+    # Long Mini-Ramp cool coastal shotcrete plaster tint + -1.35m floor AO
+    inside_mr = smoothstep5(-miniramp_y / 0.16)
+    mr_depth_ao = 1.0 - 0.22 * np.clip(-miniramp_y / MINIRAMP_DEPTH, 0.0, 1.0)
+    mr_mult = srgb_to_linear(np.array([0.67, 0.74, 0.76])) / np.maximum(1e-4, conc_actual_lin)
+    c_r = c_r * (1.0 - 0.65 * inside_mr) + mr_mult[0] * mr_depth_ao * (0.65 * inside_mr)
+    c_g = c_g * (1.0 - 0.65 * inside_mr) + mr_mult[1] * mr_depth_ao * (0.65 * inside_mr)
+    c_b = c_b * (1.0 - 0.65 * inside_mr) + mr_mult[2] * mr_depth_ao * (0.65 * inside_mr)
+
     # Pool marcite plaster tint + deep bowl AO (calibrated to -3.10m Deep End)
     inside_bowl = smoothstep5((-d_bowl) / 0.55) * (1.0 - w_rollin * 0.85)
-    depth_ao = 1.0 - 0.30 * np.clip(-yy / 3.10, 0.0, 1.0)
+    depth_ao = 1.0 - 0.30 * np.clip(-yy / 3.10, 0.0, 1.0) * (d_bowl < 0.0)
     wall_curve_ao = 1.0 - 0.11 * np.exp(-((u_wall - 0.72) / 0.25) ** 2) * (d_bowl < 0.0)
     plaster_mult = srgb_to_linear(np.array([0.62, 0.73, 0.78])) / np.maximum(1e-4, conc_actual_lin)
     c_r = c_r * (1.0 - 0.70 * inside_bowl) + plaster_mult[0] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
     c_g = c_g * (1.0 - 0.70 * inside_bowl) + plaster_mult[1] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
     c_b = c_b * (1.0 - 0.70 * inside_bowl) + plaster_mult[2] * depth_ao * wall_curve_ao * (0.70 * inside_bowl)
 
-    # Visible sweeping urethane wheel carve tracks along bowl walls and East/NW wave faces
+    # Visible sweeping urethane wheel carve tracks along bowl walls, East/NW wave faces & Mini-Ramp transitions
     wave_carve = np.maximum(
         np.clip(wave_y / 1.15, 0.0, 1.0) * np.exp(-((wave_y - 0.88) / 0.38) ** 2),
         np.clip(nw_wave_y / 0.98, 0.0, 1.0) * np.exp(-((nw_wave_y - 0.74) / 0.32) ** 2),
     )
     bowl_carve = np.exp(-((u_wall - 0.50) / 0.22) ** 2) * (d_bowl < -0.20) * (1.0 - w_rollin)
+    mr_carve = np.exp(-((w_mr_z - 0.58) / 0.20) ** 2) * (w_mr_z > 0.22) * (w_mr_z < 0.95) * end_fade_x
     carve_streaks = 0.55 + 0.45 * np.sin(xx * 0.95 + zz * 1.15)
-    patina = np.clip(wave_carve + 0.9 * bowl_carve, 0.0, 1.0) * carve_streaks
+    patina = np.clip(wave_carve + 0.9 * bowl_carve + 0.75 * mr_carve, 0.0, 1.0) * carve_streaks
     c_r *= 1.0 - 0.13 * patina
     c_g *= 1.0 - 0.14 * patina
     c_b *= 1.0 - 0.15 * patina
@@ -1615,15 +1815,27 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
       2: Pacifica_Beach_Sand    (wind-rippled golden beach sand + glossy wet shoreline)
     """
     xs_far_w = np.array([-650.0, -340.0, -180.0, -100.0, -64.0], dtype=np.float64)
-    xs_mid_w = np.linspace(-50.0, LIDAR_MIN_X, 13)[:-1]
-    xs_core = np.linspace(LIDAR_MIN_X, LIDAR_MAX_X, LIDAR_NX)
-    xs_mid_e = np.linspace(LIDAR_MAX_X, 50.0, 13)[1:]
+    xs_mid_w = np.linspace(-50.0, LIDAR_MIN_X, 11)[:-1]
+    xs_core = np.concatenate([
+        np.linspace(LIDAR_MIN_X, -29.5, 9)[:-1],
+        np.linspace(-29.5, 29.5, 211),  # ~0.28m fine mesh across all skateable features
+        np.linspace(29.5, LIDAR_MAX_X, 9)[1:],
+    ])
+    xs_mid_e = np.linspace(LIDAR_MAX_X, 50.0, 11)[1:]
     xs_far_e = np.array([64.0, 100.0, 180.0, 340.0, 650.0], dtype=np.float64)
     xs = np.concatenate([xs_far_w, xs_mid_w, xs_core, xs_mid_e, xs_far_e])
 
-    zs_far_n = np.array([-420.0, -240.0, -140.0, -82.0, -52.0], dtype=np.float64)
-    zs_mid_n = np.linspace(-41.0, LIDAR_MIN_Z, 12)[:-1]
-    zs_core = np.linspace(LIDAR_MIN_Z, LIDAR_MAX_Z, LIDAR_NZ)
+    zs_far_n = np.array([-420.0, -240.0, -150.0, -100.0], dtype=np.float64)
+    zs_mid_n = np.linspace(-84.0, LIDAR_MIN_Z, 12)[:-1]
+    zs_core = np.concatenate([
+        np.linspace(LIDAR_MIN_Z, -60.0, 11)[:-1],       # North deck edge (-66..-60, 0.60m)
+        np.linspace(-60.0, -49.0, 45)[:-1],             # Long Mini-Ramp quarter-pipes (0.25m exact)
+        np.linspace(-49.0, -44.5, 8)[:-1],              # Plaza between Mini-Ramp & Pumptrack (0.64m)
+        np.linspace(-44.5, -23.0, 73)[:-1],             # Oval Surfskate Pumptrack (0.30m)
+        np.linspace(-23.0, -17.5, 10)[:-1],             # Bowl-to-Pumptrack apron (0.61m)
+        np.linspace(-17.5, 20.5, 153)[:-1],             # 5-Pool Snake-Run Bowl + Waves (0.25m exact)
+        np.linspace(20.5, LIDAR_MAX_Z, 9),              # South deck edge (+20.5..+24.0, 0.44m)
+    ])
     zs_mid_s = np.concatenate([
         np.linspace(LIDAR_MAX_Z, 33.0, 13)[1:],  # 0.75m dense rows along wet-sand surf wash zone!
         np.array([35.5, 38.5, 41.0], dtype=np.float64),
@@ -1675,6 +1887,9 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
     wave_y = info["wave_y"]
     nw_wave_y = info["nw_wave_y"]
     nw_mound_y = info["nw_mound_y"]
+    pt_track_band = info["pt_track_band"]
+    pumptrack_y = info["pumptrack_y"]
+    miniramp_y = info["miniramp_y"]
 
     for iz in range(nz_m - 1):
         r0 = verts[iz]
@@ -1693,6 +1908,9 @@ def build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actua
                     wave_y[iz, ix], wave_y[iz + 1, ix], wave_y[iz + 1, ix + 1], wave_y[iz, ix + 1],
                     nw_wave_y[iz, ix], nw_wave_y[iz + 1, ix], nw_wave_y[iz + 1, ix + 1], nw_wave_y[iz, ix + 1],
                     nw_mound_y[iz, ix], nw_mound_y[iz + 1, ix], nw_mound_y[iz + 1, ix + 1], nw_mound_y[iz, ix + 1],
+                    pt_track_band[iz, ix], pt_track_band[iz + 1, ix], pt_track_band[iz + 1, ix + 1], pt_track_band[iz, ix + 1],
+                    abs(pumptrack_y[iz, ix]), abs(pumptrack_y[iz + 1, ix]), abs(pumptrack_y[iz + 1, ix + 1]), abs(pumptrack_y[iz, ix + 1]),
+                    abs(miniramp_y[iz, ix]), abs(miniramp_y[iz + 1, ix]), abs(miniramp_y[iz + 1, ix + 1]), abs(miniramp_y[iz, ix + 1]),
                 )
                 is_flat_slab = (q_d_deck_max < -0.55) and (q_abs_y < 0.045) and (q_bowl_min > 0.35) and (q_feat < 0.04)
                 mat_idx = 1 if is_flat_slab else 0
@@ -1978,6 +2196,127 @@ def build_pool_coping(coping_mat):
     return obj
 
 
+def build_miniramp_tiles_and_coping(mr_tile_mat, coping_mat):
+    """
+    Builds the two dedicated 42m straight precast/steel coping tubes (`Pacifica_MiniRamp_Coping`)
+    AND coastal terracotta/turquoise ceramic accent tile bands (`Pacifica_MiniRamp_Tiles`)
+    along both the South (z = -49.5) and North (z = -59.5) lips of the Long Mini-Ramp.
+    """
+    n_pts = 85
+    xs = np.linspace(-MINIRAMP_COPING_HALF_X, MINIRAMP_COPING_HALF_X, n_pts)
+    south_lip_z = MINIRAMP_CENTER_Z + MINIRAMP_HALF_Z  # -49.5 (inward = -Z, outward = +Z)
+    north_lip_z = MINIRAMP_CENTER_Z - MINIRAMP_HALF_Z  # -59.5 (inward = +Z, outward = -Z)
+
+    # --- 1. Coastal Mosaic Accent Tile Bands (`Pacifica_MiniRamp_Tiles`) ---
+    s_depths = np.linspace(0.02, 0.70, 6)
+    mesh_t = bpy.data.meshes.new("Pacifica_MiniRamp_Tiles")
+    obj_t = bpy.data.objects.new("Pacifica_MiniRamp_Tiles", mesh_t)
+    bpy.context.collection.objects.link(obj_t)
+    bm_t = bmesh.new()
+    uv_t = bm_t.loops.layers.uv.new("UVMap")
+
+    for lip_z, inward_dz in ((south_lip_z, -1.0), (north_lip_z, 1.0)):
+        grid_verts = []
+        for i, tx in enumerate(xs):
+            end_taper = float(smoothstep5(min(i / 4.0, (n_pts - 1 - i) / 4.0, 1.0)))
+            row = []
+            for s in s_depths:
+                pz = lip_z + inward_dz * s
+                ty_surf = float(evaluate_surface_height(float(tx), float(pz)))
+                bot_taper = 1.0 - float(smoothstep5((s - 0.56) / 0.14))
+                offset = -0.003 + 0.009 * bot_taper * end_taper
+                row.append(bm_t.verts.new((float(tx), -float(pz), ty_surf + offset)))
+            grid_verts.append(row)
+
+        for i in range(n_pts - 1):
+            u0 = (float(xs[i]) + MINIRAMP_COPING_HALF_X) / 1.20
+            u1 = (float(xs[i + 1]) + MINIRAMP_COPING_HALF_X) / 1.20
+            for j in range(len(s_depths) - 1):
+                v0 = 1.0 - j / (len(s_depths) - 1)
+                v1 = 1.0 - (j + 1) / (len(s_depths) - 1)
+                verts_q = (
+                    (grid_verts[i][j], grid_verts[i][j + 1], grid_verts[i + 1][j + 1], grid_verts[i + 1][j])
+                    if inward_dz < 0.0
+                    else (grid_verts[i][j], grid_verts[i + 1][j], grid_verts[i + 1][j + 1], grid_verts[i][j + 1])
+                )
+                f = bm_t.faces.new(verts_q)
+                f.smooth = True
+                if inward_dz < 0.0:
+                    f.loops[0][uv_t].uv = (u0, v0)
+                    f.loops[1][uv_t].uv = (u0, v1)
+                    f.loops[2][uv_t].uv = (u1, v1)
+                    f.loops[3][uv_t].uv = (u1, v0)
+                else:
+                    f.loops[0][uv_t].uv = (u0, v0)
+                    f.loops[1][uv_t].uv = (u1, v0)
+                    f.loops[2][uv_t].uv = (u1, v1)
+                    f.loops[3][uv_t].uv = (u0, v1)
+
+    bm_t.normal_update()
+    for f in bm_t.faces:
+        cz_f = -sum(v.co.y for v in f.verts) / 4.0
+        inward_y_dir = 1.0 if cz_f > MINIRAMP_CENTER_Z else -1.0  # Blender +Y = -Z
+        inward_up = Vector((0.0, inward_y_dir, 0.7)).normalized()
+        if f.normal.dot(inward_up) < 0.0:
+            f.normal_flip()
+    bm_t.normal_update()
+    bm_t.to_mesh(mesh_t)
+    bm_t.free()
+    obj_t.data.materials.append(mr_tile_mat)
+
+    # --- 2. Two 42m Straight Bullnose Coping Tubes (`Pacifica_MiniRamp_Coping`) ---
+    n_ring = 14
+    rad = 0.082
+    mesh_c = bpy.data.meshes.new("Pacifica_MiniRamp_Coping")
+    obj_c = bpy.data.objects.new("Pacifica_MiniRamp_Coping", mesh_c)
+    bpy.context.collection.objects.link(obj_c)
+    bm_c = bmesh.new()
+    uv_c = bm_c.loops.layers.uv.new("UVMap")
+
+    for lip_z, out_dz in ((south_lip_z, 1.0), (north_lip_z, -1.0)):
+        out_vec = Vector((0.0, -out_dz, 0.0)).normalized()
+        up_vec = Vector((0.0, 0.0, 1.0))
+        rings = []
+        for i, tx in enumerate(xs):
+            end_taper = float(smoothstep5(min(i / 4.0, (n_pts - 1 - i) / 4.0, 1.0)))
+            rad_i = rad * (0.35 + 0.65 * end_taper)
+            ty_surf = float(evaluate_surface_height(float(tx), float(lip_z)))
+            center = Vector((float(tx), -float(lip_z), ty_surf + 0.015 * end_taper - 0.025 * (1.0 - end_taper)))
+            ring = []
+            for k in range(n_ring):
+                ang = (k / n_ring) * math.tau
+                p = center + out_vec * (math.cos(ang) * rad_i) + up_vec * (math.sin(ang) * rad_i * 0.90)
+                ring.append(bm_c.verts.new(p))
+            rings.append(ring)
+
+        for i in range(n_pts - 1):
+            u0 = (float(xs[i]) + MINIRAMP_COPING_HALF_X) / 2.40
+            u1 = (float(xs[i + 1]) + MINIRAMP_COPING_HALF_X) / 2.40
+            for k in range(n_ring):
+                k2 = (k + 1) % n_ring
+                v0 = k / n_ring
+                v1 = (k + 1) / n_ring
+                f = bm_c.faces.new((rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]))
+                f.smooth = True
+                f.loops[0][uv_c].uv = (u0, v0)
+                f.loops[1][uv_c].uv = (u1, v0)
+                f.loops[2][uv_c].uv = (u1, v1)
+                f.loops[3][uv_c].uv = (u0, v1)
+
+        for end_ring, flip in [(rings[0], True), (rings[-1], False)]:
+            verts_cap = list(reversed(end_ring)) if flip else end_ring
+            f_cap = bm_c.faces.new(verts_cap)
+            for lp in f_cap.loops:
+                lp[uv_c].uv = (0.0, 0.0)
+
+    bmesh.ops.recalc_face_normals(bm_c, faces=bm_c.faces)
+    bm_c.normal_update()
+    bm_c.to_mesh(mesh_c)
+    bm_c.free()
+    obj_c.data.materials.append(coping_mat)
+    return obj_t, obj_c
+
+
 def build_ocean_strip(ocean_mat):
     """
     Builds the subdivided Pacific Ocean water mesh named `Pacifica_Ocean_Water` (140 x 70 quads):
@@ -2050,8 +2389,8 @@ def _palm_fan_r_env(theta_rad):
 
 def build_california_palms(bark_mat, thatch_mat, frond_mat):
     """
-    Builds 20 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
-    heights 11.8m to 18.2m, clustered naturally outside the [-34, 34] x [-24, 24] skatepark bounds:
+    Builds 22 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
+    heights 11.8m to 18.2m, clustered naturally outside the [-34, 34] x [-66, 24] skatepark bounds:
       1. `Pacifica_Palm_Trunks`: Elephant-foot root-flared tapering ringed/diamond-scarred trunks
       2. `Pacifica_Palm_Thatch`: Tall shaggy multi-tiered dried-frond petticoat beards (1.55m-2.77m)
       3. `Pacifica_Palm_Fronds`: 44 golden-angle phyllotactic 3D cupped, pleated & weeping palmate
@@ -2060,20 +2399,24 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
     """
     # (tx, tz, height, lean_x, lean_z, s_curve_x, yaw_rad)
     palm_specs = [
-        # NW Boardwalk Grove (3)
-        (-37.5, -27.5, 16.6, 1.8, 0.9, -0.4, 0.4),
-        (-34.8, -29.2, 12.8, 0.8, 1.2, 0.3, 1.5),
-        (-39.8, -24.8, 14.5, 1.5, 0.4, -0.3, 2.7),
-        # North Boardwalk Pair (2)
-        (-16.6, -28.8, 15.8, -0.9, 1.3, 0.4, 1.1),
-        (-13.8, -30.2, 12.2, 0.7, 1.0, -0.2, 2.9),
-        # North-Center Pair (2)
-        (2.2, -29.8, 16.8, -1.2, 1.1, 0.4, 0.8),
-        (-1.0, -31.0, 13.2, 0.6, 1.2, -0.3, 3.6),
-        # NE Boardwalk Grove (3) - safely behind/right of HeroCam
-        (36.5, -28.6, 17.6, -1.2, 0.8, 0.4, 2.2),
-        (39.2, -26.8, 14.0, -0.9, 0.7, -0.3, 4.1),
-        (37.8, -31.0, 11.8, -1.1, 1.0, 0.2, 0.5),
+        # NW Boardwalk Grove behind Mini-Ramp (3)
+        (-38.0, -68.2, 16.6, 1.8, 0.9, -0.4, 0.4),
+        (-35.8, -70.6, 12.8, 0.8, 1.2, 0.3, 1.5),
+        (-40.2, -64.8, 14.5, 1.5, 0.4, -0.3, 2.7),
+        # North Boardwalk West Pair behind Mini-Ramp (2)
+        (-19.5, -70.4, 15.8, -0.9, 1.3, 0.4, 1.1),
+        (-16.4, -71.8, 12.2, 0.7, 1.0, -0.2, 2.9),
+        # North-Center Pair behind Mini-Ramp (2)
+        (2.0, -70.8, 16.8, -1.2, 1.1, 0.4, 0.8),
+        (-1.4, -72.2, 13.2, 0.6, 1.2, -0.3, 3.6),
+        # NE Boardwalk Grove behind Mini-Ramp (3)
+        (37.4, -68.0, 17.6, -1.2, 0.8, 0.4, 2.2),
+        (40.0, -65.4, 14.0, -0.9, 0.7, -0.3, 4.1),
+        (20.5, -70.6, 13.4, -1.0, 1.1, 0.2, 0.5),
+        # East Pumptrack Flank (1, well north of Taco Truck at (37.8, -24.5) and East Bench at (35.2, -35.5))
+        (39.2, -41.5, 15.4, -1.5, 0.6, 0.3, 1.3),
+        # West Pumptrack Flank (1)
+        (-38.8, -36.5, 15.2, 1.6, 0.7, -0.3, 2.4),
         # East Beach Grove (4)
         (38.6, -11.5, 15.6, -1.7, 0.8, 0.4, 1.9),
         (40.4, -8.4, 12.6, -1.0, -0.4, -0.2, 3.3),
@@ -2499,25 +2842,25 @@ def build_lifeguard_tower(mats):
 
 def build_surfboard_rack_and_benches(mats):
     """
-    Builds weathered wooden boardwalk timber planks along the North perimeter (z in [-26.4..-24.6]),
-    an upgraded surfboard rack with 4 sculpted striped fiberglass surfboards at (-26.5, -25.5),
-    and 3 coastal benches strictly outside playable & LiDAR bounds.
+    Builds weathered wooden boardwalk timber planks along the expanded North perimeter (z in [-68.4..-66.8]),
+    an upgraded surfboard rack with 4 sculpted striped fiberglass surfboards at (-24.5, -67.6),
+    and 4 coastal benches strictly outside playable & LiDAR bounds.
     mats = [timber, concrete_bench, surfboards_mat]
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Weathered Wooden Boardwalk Apron outside North LiDAR edge (z=-25.45, x in [-28.5..+26.5])
-    for bx in np.linspace(-28.5, 26.5, 19):
-        bz = -25.45
+    # 1. Weathered Wooden Boardwalk Apron outside North LiDAR edge (z=-67.6, x in [-29.0..+29.0])
+    for bx in np.linspace(-29.0, 29.0, 20):
+        bz = -67.6
         by = float(evaluate_surface_height(float(bx), bz)) + 0.04
         add_box_uv(bm, uv_layer, (float(bx), by, bz), (2.92, 0.09, 1.48), mat_idx=0, uv_scale=0.55)
-    for sx_b in np.linspace(-29.5, 27.5, 20):
-        by_b = float(evaluate_surface_height(float(sx_b), -25.45)) + 0.03
-        add_box_uv(bm, uv_layer, (float(sx_b), by_b, -26.15), (0.14, 0.14, 0.14), mat_idx=0, uv_scale=0.8)
+    for sx_b in np.linspace(-30.0, 30.0, 21):
+        by_b = float(evaluate_surface_height(float(sx_b), -67.6)) + 0.03
+        add_box_uv(bm, uv_layer, (float(sx_b), by_b, -68.3), (0.14, 0.14, 0.14), mat_idx=0, uv_scale=0.8)
 
-    # 2. Surfboard Rack at (-26.5, -25.5)
-    rx0, rz0 = -26.5, -25.5
+    # 2. Surfboard Rack at (-24.5, -67.6) overlooking the Long Mini-Ramp
+    rx0, rz0 = -24.5, -67.6
     ry0 = float(evaluate_surface_height(rx0, rz0)) + 0.05
     for dx in (-1.08, 1.08):
         add_box_uv(bm, uv_layer, (rx0 + dx, ry0 + 0.68, rz0), (0.12, 1.38, 0.12), mat_idx=0, uv_scale=0.8)
@@ -2548,11 +2891,12 @@ def build_surfboard_rack_and_benches(mats):
                     lz = (lp.vert.co.z - (ry0 + 1.08)) / 1.06 * 0.5 + 0.5
                     lp[uv_layer].uv = (u_min + np.clip(lx, 0.0, 1.0) * (u_max - u_min), float(np.clip(lz, 0.0, 1.0)))
 
-    # 3. Coastal Boardwalk Benches outside LiDAR grid
+    # 3. Coastal Boardwalk Benches strictly outside [-34, 34] x [-66, 24] LiDAR grid
     bench_specs = [
-        (-15.5, -25.2, 0.0),
-        (13.5, -25.2, 0.0),
+        (-14.5, -67.3, 0.0),
+        (14.5, -67.3, 0.0),
         (35.2, 2.0, math.pi * 0.5),
+        (35.2, -35.5, math.pi * 0.5),
     ]
     for bx, bz, rot_z in bench_specs:
         by = float(evaluate_surface_height(bx, bz))
@@ -2578,12 +2922,13 @@ def build_surfboard_rack_and_benches(mats):
 def build_taco_truck(mats):
     """
     Builds a charming, low-poly California Vintage Surf Taco Truck (`Pacifica_TacoTruck`)
-    parked on the North promenade sand at (12.5, y, -29.2), rotated -8 deg toward the
-    boardwalk & skatepark (strictly outside [-34, 34] x [-24, 24] LiDAR bounds).
+    parked beside the East Plaza apron at (37.8, y, -24.5), rotated -82 deg so its serving
+    window, striped awning, chalkboard menu, and signboard face West (-X) toward the Bowl & Pumptrack
+    (strictly outside [-34, 34] x [-66, 24] LiDAR bounds).
     mats = [mint_body, cream_upper, chrome, glass, tire_rubber, atlas, interior_glow, wood_trim, taillight]
     """
-    tx0, tz0 = 12.5, -29.2
-    rot_z = math.radians(-8.0)
+    tx0, tz0 = 37.8, -24.5
+    rot_z = math.radians(-82.0)
     ca, sa = math.cos(rot_z), math.sin(rot_z)
 
     def wheel_ground_y(lx, lz):
@@ -2859,7 +3204,14 @@ def export_and_verify_lidar_json():
     if max_slope > 1.45:
         raise RuntimeError(f"Playable slope exceeded ParkSurface safe gradient limit 1.45: {max_slope:.3f} ({max_deg:.1f} deg)")
 
-    for px, pz, label in [(-18.0, -18.5, "AfterHoursSign_NW"), (-26.5, -18.0, "PayNSpray_NW"), (-24.0, -17.5, "Patrol_NW")]:
+    for px, pz, label in [
+        (-18.0, -18.5, "AfterHoursSign_NW"),
+        (-26.5, -18.0, "PayNSpray_NW"),
+        (-24.0, -17.5, "Patrol_NW"),
+        (15.5, -18.8, "PlayerSpawn"),
+        (6.5, -18.2, "CoachKai"),
+        (18.0, -61.8, "Sign3_NorthMiniRamp"),
+    ]:
         py = float(evaluate_surface_height(px, pz))
         print(f"Flat Landmark Check {label} ({px}, {pz}): y = {py:.6f}m")
         if abs(py) > 1e-4:
@@ -2870,6 +3222,23 @@ def export_and_verify_lidar_json():
     nw_xx, nw_zz, nw_yy = xx[nw_mask][nw_peak_idx], zz[nw_mask][nw_peak_idx], yy[nw_mask][nw_peak_idx]
     nw_max_grad = float(np.max(slope_mag[nw_mask]))
     print(f"NW Surf-Wave Crest: ({nw_xx:.2f}, {nw_yy:.3f}, {nw_zz:.2f}), NW max |grad| = {nw_max_grad:.3f} ({math.degrees(math.atan(nw_max_grad)):.1f} deg)")
+
+    pt_mask = (xx >= -28.5) & (xx <= 28.5) & (zz >= -44.5) & (zz <= -23.5)
+    pt_max_grad = float(np.max(slope_mag[pt_mask]))
+    pt_y_min, pt_y_max = float(np.min(yy[pt_mask])), float(np.max(yy[pt_mask]))
+    print(f"Pumptrack Zone: y in [{pt_y_min:.3f}, {pt_y_max:.3f}]m, max |grad| = {pt_max_grad:.3f} ({math.degrees(math.atan(pt_max_grad)):.1f} deg)")
+    if pt_max_grad > 1.20:
+        raise RuntimeError(f"Pumptrack slope exceeded 1.20 (50 deg): {pt_max_grad:.3f}")
+
+    mr_mask = (xx >= -26.5) & (xx <= 26.5) & (zz >= -60.0) & (zz <= -49.0)
+    mr_max_grad = float(np.max(slope_mag[mr_mask]))
+    mr_y_min, mr_y_max = float(np.min(yy[mr_mask])), float(np.max(yy[mr_mask]))
+    print(f"Long Mini-Ramp Zone: y in [{mr_y_min:.3f}, {mr_y_max:.3f}]m, max |grad| = {mr_max_grad:.3f} ({math.degrees(math.atan(mr_max_grad)):.1f} deg)")
+    if mr_max_grad > 1.24:
+        raise RuntimeError(f"Mini-Ramp slope exceeded 1.24 (51 deg): {mr_max_grad:.3f}")
+
+    for tx, tz, lbl in [(23.5, -33.75, "Taco4_PumptrackBerm"), (0.0, -54.5, "Taco5_LongMiniRamp"), (0.0, -33.75, "TabletopHip")]:
+        print(f"Expansion Feature {lbl} ({tx}, {tz}): y = {float(evaluate_surface_height(tx, tz)):.3f}m")
 
     grid_list = [[round(float(yy[iz, ix]), 3) for ix in range(LIDAR_NX)] for iz in range(LIDAR_NZ)]
     payload = {
@@ -3038,6 +3407,7 @@ def main():
     print("1/5 Generating photorealistic Pacifica Beach PBR textures...")
     conc_alb, conc_norm, slab_alb, slab_norm, conc_rough_mac, conc_ao_mac, conc_actual_lin = generate_concrete_textures()
     tile_alb, tile_norm, tile_rough = generate_pool_tile_textures()
+    mr_tile_alb, mr_tile_norm, mr_tile_rough = generate_miniramp_tile_textures()
     coping_alb, coping_norm, coping_rough = generate_coping_textures()
     sand_alb, sand_norm, sand_rough_mac, sand_actual_lin = generate_sand_textures()
     ocean_alb, ocean_norm = generate_ocean_textures()
@@ -3093,6 +3463,15 @@ def main():
         rough_img=tile_rough,
         tex_extend="REPEAT",
         specular_ior=0.65,
+    )
+    mr_tile_mat = make_pbr_mat(
+        "Pacifica_MiniRamp_Tiles_Mat",
+        albedo_img=mr_tile_alb,
+        normal_img=mr_tile_norm,
+        normal_strength=1.15,
+        rough_img=mr_tile_rough,
+        tex_extend="REPEAT",
+        specular_ior=0.58,
     )
     coping_mat = make_pbr_mat(
         "Pacifica_Coping",
@@ -3275,10 +3654,11 @@ def main():
         emission_strength=0.7,
     )
 
-    print("2/5 Building 3D meshes (terrain, pool tiles, pool coping, ocean, Washingtonia palms, lifeguard tower, boardwalk, taco truck)...")
+    print("2/5 Building 3D meshes (terrain, pool & mini-ramp tiles/coping, ocean, Washingtonia palms, lifeguard tower, boardwalk, taco truck)...")
     build_terrain_mesh(conc_mat, slab_mat, sand_mat, conc_actual_lin, sand_actual_lin)
     build_pool_tiles(tile_mat)
     build_pool_coping(coping_mat)
+    build_miniramp_tiles_and_coping(mr_tile_mat, coping_mat)
     build_ocean_strip(ocean_mat)
     build_california_palms(bark_mat, thatch_mat, frond_mat)
     build_lifeguard_tower([white_wood, pastel_blue, dark_window, red_buoy, timber_mat])
@@ -3305,8 +3685,11 @@ def main():
     print(f"Exported GLB -> {OUTPUT_GLB} ({glb_mb:.2f} MB)")
     verify_glb_against_lidar()
 
-    print("5/5 Rendering Golden Hour 16:9 hero thumbnail...")
-    render_hero_thumbnail()
+    if "--render-thumb" in sys.argv:
+        print("5/5 Rendering Golden Hour 16:9 hero thumbnail...")
+        render_hero_thumbnail()
+    else:
+        print("5/5 Preserving existing pacifica_bowl_thumb.png (pass --render-thumb to overwrite)...")
     print(f"Done in {time.time() - t0:.2f}s!")
 
 

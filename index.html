@@ -1282,7 +1282,7 @@
         z-index: 2;
       }
 
-      /* 1. Editorial Brand Lockup & Top Utility Bar */
+      /* 1. 90s Skate-Zine Brand Lockup, Slanted Rider Bar & Top Utility Pills */
       .landing-top-bar {
         position: absolute;
         top: 0;
@@ -1293,7 +1293,7 @@
         justify-content: space-between;
         align-items: center;
         gap: 12px;
-        padding: max(14px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) 10px max(28px, env(safe-area-inset-left));
+        padding: max(12px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) 8px max(26px, env(safe-area-inset-left));
         pointer-events: auto;
       }
       .landing-brand-wrap {
@@ -1303,69 +1303,167 @@
         min-width: 0;
       }
       .landing-title {
+        position: relative;
+        display: inline-grid;
         font-family: var(--font-hud);
         font-style: italic;
-        font-size: clamp(30px, 2.8vw, 42px);
+        font-size: clamp(32px, 3.1vw, 46px);
         font-weight: 900;
-        letter-spacing: 0.03em;
-        line-height: 0.94;
-        padding-right: 5px;
+        letter-spacing: 0.02em;
+        line-height: 0.88;
+        padding: 0 6px 2px 0;
         margin: 0;
-        background: linear-gradient(
-          180deg,
-          #ffffff 0%,
-          #e8f5ff 36%,
-          #ffd18a 68%,
-          #ff6a00 100%
-        );
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 20px var(--park-accent-glow));
         user-select: none;
         flex-shrink: 0;
+        transform: rotate(-1.5deg);
+      }
+      .landing-title > span {
+        grid-area: 1 / 1;
+        display: block;
+      }
+      .landing-title-pink {
+        color: #ff2bd6;
+        -webkit-text-stroke: 5px #0b090f;
+        paint-order: stroke fill;
+        transform: translate(3.5px, 3.5px);
+        filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+      }
+      .landing-title-stroke {
+        color: #0b090f;
+        -webkit-text-stroke: 7px #0b090f;
+        paint-order: stroke fill;
+      }
+      .landing-title-grad {
+        background: linear-gradient(180deg, #fff952 0%, #ffd000 50%, #ff5e00 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
       }
       .landing-beta-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        height: 24px;
-        padding: 0 10px;
-        background: rgba(15, 19, 28, 0.68);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.35);
-        border-radius: 999px;
+        height: 22px;
+        padding: 0 8px;
+        margin-left: -4px;
+        background: linear-gradient(180deg, #c9ff36 0%, #92ea18 100%);
+        border: 2px solid #0b090f;
+        box-shadow: 2px 2px 0 #0b090f, 0 4px 10px rgba(0, 0, 0, 0.5);
+        border-radius: 3px;
         font-family: var(--font-hud);
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.11em;
-        color: #cbd5e1;
+        font-style: italic;
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #0b090f;
         text-transform: uppercase;
         white-space: nowrap;
+        transform: rotate(-7deg) skewX(-6deg);
+        flex-shrink: 0;
       }
       #landing-overlay.is-pacifica .landing-beta-badge {
-        border-color: rgba(0, 214, 195, 0.36);
-        color: #99f6e4;
+        background: linear-gradient(180deg, #c9ff36 0%, #92ea18 100%);
+        color: #0b090f;
+      }
+      .landing-rider-rank-bar {
+        display: inline-flex;
+        align-items: center;
+        height: 32px;
+        padding: 0 14px;
+        margin-left: 4px;
+        background: linear-gradient(180deg, rgba(14, 18, 30, 0.94) 0%, rgba(8, 11, 20, 0.96) 100%);
+        border: 2px solid #00f0ff;
+        box-shadow: 0 0 14px rgba(0, 240, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        transform: skewX(-14deg);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        min-width: 0;
+        flex-shrink: 1;
+      }
+      .landing-rider-rank-bar:focus-within {
+        border-color: #ffe600;
+        box-shadow: 0 0 18px rgba(255, 230, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      }
+      .landing-rider-rank-inner {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transform: skewX(14deg);
+        min-width: 0;
+      }
+      .landing-nickname-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 4px 0 0;
+        background: transparent;
+        border: none;
+        border-bottom: 1.5px dashed rgba(0, 240, 255, 0.45);
+        border-radius: 0;
+        box-shadow: none;
+        transition: border-color 0.16s ease;
+        min-width: 0;
+      }
+      .landing-nickname-pill:hover {
+        border-bottom-color: #ffe600;
+      }
+      .landing-nickname-pill:focus-within {
+        border-bottom-color: #ffe600;
+      }
+      .landing-rider-label {
+        font-family: var(--font-hud);
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 1;
+        color: #00f0ff;
+        opacity: 0.85;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .landing-rider-input {
+        width: 78px;
+        min-width: 56px;
+        max-width: 116px;
+        field-sizing: content;
+        background: transparent;
+        border: none;
+        padding: 0;
+        font-family: var(--font-hud);
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: #ffe600;
+        outline: none;
+      }
+      .landing-rider-input::placeholder {
+        color: rgba(255, 230, 0, 0.56);
+        font-weight: 800;
+        font-size: 11.5px;
+        text-transform: uppercase;
+      }
+      .rider-rank-sep {
+        color: #00f0ff;
+        font-weight: 900;
+        font-size: 13px;
+        line-height: 1;
+        flex-shrink: 0;
       }
       .landing-rank-badge {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        height: 32px;
-        padding: 0 11px;
-        background: rgba(15, 19, 28, 0.78);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        border: 1px solid rgba(255, 168, 52, 0.44);
-        border-radius: 8px;
+        gap: 4px;
+        height: auto;
+        padding: 0;
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
         font-family: var(--font-hud);
-        font-size: 12.5px;
+        font-size: 13px;
         font-weight: 900;
-        letter-spacing: 0.06em;
-        color: #fde68a;
+        letter-spacing: 0.05em;
+        color: #ffe600;
         text-transform: uppercase;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.45);
         white-space: nowrap;
         flex-shrink: 0;
       }
@@ -1373,50 +1471,24 @@
         position: relative;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 9px;
         flex-shrink: 0;
-      }
-      /* Player Nickname Pill (Top-Right Utility Bar) */
-      .landing-nickname-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 34px;
-        padding: 0 10px;
-        background: rgba(15, 19, 28, 0.76);
-        backdrop-filter: blur(16px) saturate(140%);
-        -webkit-backdrop-filter: blur(16px) saturate(140%);
-        border: 1px solid var(--glass-border);
-        border-radius: 8px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.45);
-        transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
-      }
-      .landing-nickname-pill:hover {
-        border-color: rgba(255, 255, 255, 0.28);
-        background: rgba(22, 28, 40, 0.85);
-      }
-      .landing-nickname-pill:focus-within {
-        border-color: rgba(250, 204, 21, 0.72);
-        background: rgba(20, 25, 36, 0.94);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 16px rgba(250, 204, 21, 0.25);
       }
       .landing-aux-pill {
         position: relative;
         height: 34px;
-        background: rgba(15, 19, 28, 0.76);
-        backdrop-filter: blur(16px) saturate(140%);
-        -webkit-backdrop-filter: blur(16px) saturate(140%);
-        border: 1px solid var(--glass-border);
-        color: #f1f5f9;
+        background: rgba(12, 15, 24, 0.92);
+        border: 1.5px solid rgba(255, 255, 255, 0.3);
+        color: #f8fafc;
         font-family: var(--font-hud);
         font-size: 12.5px;
-        font-weight: 800;
+        font-weight: 900;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        padding: 0 12px;
-        border-radius: 8px;
+        padding: 0 13px;
+        border-radius: 7px;
         cursor: pointer;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 5px 14px rgba(0, 0, 0, 0.55);
         transition: all 0.16s ease;
         display: inline-flex;
         align-items: center;
@@ -1425,14 +1497,43 @@
         white-space: nowrap;
       }
       .landing-aux-pill:hover {
-        border-color: rgba(255, 255, 255, 0.32);
         color: #ffffff;
-        background: rgba(30, 38, 54, 0.88);
-        transform: translateY(-1px);
+        background: rgba(24, 30, 48, 0.96);
+        transform: translateY(-1.5px);
+      }
+      .landing-aux-pill-gold {
+        border-color: #00f0ff;
+        color: #e0faff;
+        box-shadow: 0 0 12px rgba(0, 240, 255, 0.28), 0 5px 14px rgba(0, 0, 0, 0.55);
+      }
+      .landing-aux-pill-gold:hover {
+        border-color: #67f8ff;
+        color: #ffffff;
+        box-shadow: 0 0 18px rgba(0, 240, 255, 0.5), 0 6px 16px rgba(0, 0, 0, 0.6);
+      }
+      .landing-aux-pill-help {
+        border-color: #ff2bd6;
+        color: #ffe6fb;
+        box-shadow: 0 0 12px rgba(255, 43, 214, 0.28), 0 5px 14px rgba(0, 0, 0, 0.55);
+      }
+      .landing-aux-pill-help:hover {
+        border-color: #ff6be4;
+        color: #ffffff;
+        box-shadow: 0 0 18px rgba(255, 43, 214, 0.5), 0 6px 16px rgba(0, 0, 0, 0.6);
+      }
+      .landing-aux-pill-settings {
+        border-color: #6ea8ff;
+        color: #eef5ff;
+        box-shadow: 0 0 12px rgba(110, 168, 255, 0.28), 0 5px 14px rgba(0, 0, 0, 0.55);
+      }
+      .landing-aux-pill-settings:hover {
+        border-color: #9ec5ff;
+        color: #ffffff;
+        box-shadow: 0 0 18px rgba(110, 168, 255, 0.5), 0 6px 16px rgba(0, 0, 0, 0.6);
       }
       .landing-aux-pill.muted {
         color: #94a3b8;
-        border-color: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.14);
       }
       .aux-icon-badge {
         display: inline-flex;
@@ -1441,7 +1542,8 @@
         width: 15px;
         height: 15px;
         border-radius: 999px;
-        border: 1.5px solid currentColor;
+        border: 1.5px solid #ff2bd6;
+        color: #ff7ae6;
         font-size: 10.5px;
         font-weight: 900;
         line-height: 1;
@@ -1453,10 +1555,10 @@
         transition: transform 0.24s ease;
       }
       .landing-aux-pill-settings.is-open {
-        border-color: var(--park-accent);
-        color: var(--yellow);
-        background: rgba(242, 116, 31, 0.2);
-        box-shadow: 0 4px 18px rgba(242, 116, 31, 0.3);
+        border-color: #ffe600;
+        color: #ffe600;
+        background: rgba(255, 43, 214, 0.18);
+        box-shadow: 0 0 18px rgba(255, 43, 214, 0.42);
       }
       .landing-aux-pill-settings.is-open .landing-gear-icon {
         transform: rotate(45deg);
@@ -1627,66 +1729,93 @@
         opacity: 0.55;
       }
 
-      /* 2. Cohesive Dark-Glass Showroom Panel */
+      /* 2. Left Column 90s Skate-Zine Modules (SKATER, SKATEPARK, BOARD, GAME MODE + DROP IN) */
       .landing-control-panel {
         position: absolute;
-        left: max(28px, env(safe-area-inset-left));
+        left: max(26px, env(safe-area-inset-left));
         right: auto;
-        top: max(76px, calc(env(safe-area-inset-top) + 64px));
+        top: max(62px, calc(env(safe-area-inset-top) + 54px));
         bottom: auto;
-        width: 376px;
-        max-width: calc(100vw - 56px);
-        max-height: calc(var(--app-height, 100dvh) - max(96px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 84px)));
+        width: 318px;
+        max-width: calc(100vw - 52px);
+        max-height: calc(var(--app-height, 100dvh) - max(74px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 64px)));
         display: flex;
         flex-direction: column;
-        background: var(--glass-bg);
-        backdrop-filter: blur(22px) saturate(150%);
-        -webkit-backdrop-filter: blur(22px) saturate(150%);
-        border: 1px solid var(--glass-border);
-        border-radius: 14px;
+        background: transparent;
+        border: none;
+        border-radius: 0;
         padding: 0;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.13),
-          0 28px 64px rgba(0, 0, 0, 0.76),
-          0 0 36px var(--park-accent-glow);
+        box-shadow: none;
         z-index: 10;
         pointer-events: auto;
-        overflow: hidden;
+        overflow: visible;
       }
       .landing-panel-scroll {
         flex: 1 1 auto;
         min-height: 0;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-        overscroll-behavior: contain;
+        overflow: visible;
         display: flex;
         flex-direction: column;
         justify-content: flex-start;
-        gap: 8px;
-        padding: 12px 14px 10px;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(242, 116, 31, 0.55) transparent;
+        gap: 9px;
+        padding: 0;
       }
-      .landing-panel-scroll::-webkit-scrollbar {
-        width: 4px;
+      .landing-setup-section {
+        display: contents;
       }
-      .landing-panel-scroll::-webkit-scrollbar-track {
-        background: transparent;
+      .landing-setup-header-legacy {
+        display: none;
       }
-      .landing-panel-scroll::-webkit-scrollbar-thumb {
-        background: rgba(242, 116, 31, 0.55);
-        border-radius: 999px;
+      .landing-mode-cta-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        background: linear-gradient(160deg, rgba(16, 17, 26, 0.94) 0%, rgba(9, 10, 18, 0.96) 100%);
+        border: 2px solid #ff2bd6;
+        border-radius: 9px;
+        padding: 7px 10px 9px;
+        gap: 6px;
+        box-shadow:
+          0 0 18px rgba(255, 43, 214, 0.3),
+          0 12px 28px rgba(0, 0, 0, 0.72),
+          inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        overflow: visible;
+      }
+      .landing-mode-cta-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 58px;
+        height: 16px;
+        background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.16) 0% 25%, rgba(10, 10, 16, 0.65) 0% 50%);
+        background-size: 8px 8px;
+        border-top-right-radius: 7px;
+        pointer-events: none;
+        opacity: 0.72;
+      }
+      .landing-mode-cta-card::after {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        left: 38%;
+        width: 72px;
+        height: 6px;
+        background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.35) 0% 25%, #090a12 0% 50%);
+        background-size: 6px 6px;
+        pointer-events: none;
+        opacity: 0.85;
       }
       .landing-panel-footer {
         flex-shrink: 0;
-        padding: 10px 14px 13px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-        background: linear-gradient(180deg, rgba(13, 17, 25, 0.65) 0%, rgba(7, 9, 14, 0.94) 100%);
+        padding: 0;
+        border-top: none;
+        background: transparent;
       }
       .landing-panel-section {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 5px;
       }
       .landing-section-header {
         display: flex;
@@ -1697,85 +1826,133 @@
       .section-title-wrap {
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 6px;
       }
       .step-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 18px;
-        height: 18px;
-        background: linear-gradient(135deg, var(--park-accent), var(--park-accent-2));
-        color: #0b0e14;
+        width: 17px;
+        height: 17px;
+        background: #b8ff29;
+        color: #090a10;
         font-family: var(--font-hud);
-        font-size: 11.5px;
+        font-size: 11px;
         font-weight: 900;
-        border-radius: 4px;
-        transform: skewX(var(--skew));
+        border-radius: 999px;
+        border: 1.5px solid #090a10;
         flex-shrink: 0;
-        box-shadow: 0 2px 8px var(--park-accent-glow);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
       }
       .section-title {
         font-family: var(--font-hud);
         font-size: 13.5px;
         font-weight: 900;
-        letter-spacing: 0.09em;
-        color: #f1f5f9;
+        letter-spacing: 0.08em;
+        color: #ffffff;
         text-transform: uppercase;
         flex: 0 0 auto;
       }
       .landing-kbd-hint {
-        font-family: var(--font-hud);
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        color: #94a3b8;
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 4px;
-        padding: 1.5px 6px;
-        white-space: nowrap;
+        display: none;
       }
 
-      /* Stacked Showroom Cards (PARK, RIDER, BOARD) */
+      /* Stacked Zine Cards (SKATER, SKATEPARK, BOARD) */
       .landing-setup-stack {
         display: flex;
         flex-direction: column;
-        gap: 7px;
+        gap: 9px;
       }
       .landing-rider-deck-grid {
         display: contents;
       }
       .sel-section {
+        position: relative;
         display: flex;
         flex-direction: column;
         width: 100%;
-        gap: 5px;
-        background: rgba(255, 255, 255, 0.032);
-        border: 1px solid rgba(255, 255, 255, 0.085);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-        border-radius: 10px;
-        padding: 7px 10px 8px;
-        transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+        gap: 4px;
+        background:
+          radial-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1.2px) 0 0 / 6px 6px,
+          linear-gradient(155deg, rgba(16, 19, 30, 0.94) 0%, rgba(10, 12, 20, 0.96) 100%);
+        border: 2px solid #00f0ff;
+        box-shadow:
+          0 0 15px rgba(0, 240, 255, 0.25),
+          0 10px 24px rgba(0, 0, 0, 0.68),
+          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        border-radius: 9px;
+        padding: 6px 10px 8px;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+        overflow: hidden;
       }
       .sel-section.focused-row,
-      .landing-mode-section.focused-row,
       .sel-section:hover {
-        border-color: rgba(255, 134, 42, 0.65);
-        background: rgba(255, 255, 255, 0.055);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 18px var(--park-accent-soft);
+        border-color: #6df7ff;
+        box-shadow:
+          0 0 22px rgba(0, 240, 255, 0.48),
+          0 12px 26px rgba(0, 0, 0, 0.72),
+          inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      }
+      #sel-section-skatepark {
+        border-color: rgba(255, 255, 255, 0.28);
+        box-shadow:
+          0 10px 24px rgba(0, 0, 0, 0.7),
+          inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      }
+      #sel-section-skatepark.focused-row,
+      #sel-section-skatepark:hover {
+        border-color: #ffe600;
+        box-shadow:
+          0 0 20px rgba(255, 230, 0, 0.36),
+          0 12px 26px rgba(0, 0, 0, 0.74);
+      }
+      /* 90s Vans Checkerboard strips on top-right & bottom-left of Skatepark card */
+      .zine-checker-tr,
+      .zine-checker-bl {
+        position: absolute;
+        width: 96px;
+        height: 11px;
+        background-image: repeating-conic-gradient(#f8fafc 0% 25%, #0d0e14 0% 50%);
+        background-size: 11px 11px;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .zine-checker-tr {
+        top: 0;
+        right: 0;
+        border-bottom: 1.5px solid #0d0e14;
+        border-left: 1.5px solid #0d0e14;
+      }
+      .zine-checker-bl {
+        bottom: 0;
+        left: 0;
+        border-top: 1.5px solid #0d0e14;
+        border-right: 1.5px solid #0d0e14;
       }
       .landing-mode-section {
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 10px;
-        padding: 7px 10px 8px;
-        transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        padding: 0;
+        position: relative;
+        z-index: 1;
+        transition: filter 0.18s ease;
+      }
+      .landing-mode-section.focused-row {
+        box-shadow: none;
+        filter: drop-shadow(0 0 8px rgba(255, 43, 214, 0.45));
+      }
+      .landing-mode-section .section-title {
+        font-size: 12px;
+        letter-spacing: 0.09em;
+        color: #f8fafc;
       }
       #landing-start-btn.focused-row {
-        box-shadow: 0 0 0 2px #fde047, 0 12px 30px rgba(255, 110, 12, 0.65) !important;
+        box-shadow: 0 0 0 2.5px #ffffff, 0 0 24px #ffe600, 0 10px 26px rgba(255, 110, 12, 0.7) !important;
       }
       .sel-card-head {
+        position: relative;
+        z-index: 2;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -1783,9 +1960,9 @@
       }
       .sel-row-label {
         font-family: var(--font-hud);
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.12em;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.11em;
         color: #94a3b8;
         text-transform: uppercase;
       }
@@ -1796,30 +1973,35 @@
       }
       .sel-region-chip {
         font-family: var(--font-hud);
-        font-size: 9.5px;
+        font-size: 9px;
         font-weight: 900;
-        letter-spacing: 0.09em;
-        color: var(--park-accent-2);
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 4px;
-        padding: 1px 5px;
+        letter-spacing: 0.08em;
+        color: #00f0ff;
+        background: rgba(0, 240, 255, 0.12);
+        border: 1px solid rgba(0, 240, 255, 0.4);
+        border-radius: 3px;
+        padding: 0.5px 5px;
         text-transform: uppercase;
       }
       #landing-overlay.is-pacifica .sel-region-chip {
-        color: #5eead4;
-        border-color: rgba(0, 214, 195, 0.35);
-        background: rgba(0, 214, 195, 0.1);
+        color: #ffe600;
+        border-color: rgba(255, 230, 0, 0.45);
+        background: rgba(255, 230, 0, 0.12);
       }
       .sel-index-chip {
         font-family: var(--font-hud);
         font-size: 10px;
-        font-weight: 800;
+        font-weight: 900;
         letter-spacing: 0.06em;
-        color: #94a3b8;
+        color: #cbd5e1;
         font-variant-numeric: tabular-nums;
       }
+      #sel-section-skatepark .sel-index-chip {
+        margin-right: 90px;
+      }
       .sel-picker {
+        position: relative;
+        z-index: 2;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -1827,40 +2009,51 @@
         gap: 8px;
       }
       .sel-arrow {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        color: #e2e8f0;
+        background: rgba(18, 22, 34, 0.94);
+        border: 1.5px solid rgba(255, 255, 255, 0.32);
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+        color: #ffffff;
         font-family: var(--font-hud);
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 900;
         line-height: 1;
         width: 28px;
-        height: 34px;
+        height: 28px;
         cursor: pointer;
-        border-radius: 7px;
+        border-radius: 6px;
         display: flex;
         align-items: center;
         justify-content: center;
         transition: all 0.14s ease;
         flex-shrink: 0;
+        position: relative;
+        z-index: 3;
+      }
+      #sel-section-skater .sel-arrow {
+        border-color: #ff2bd6;
+        color: #ffffff;
+        box-shadow: 0 0 10px rgba(255, 43, 214, 0.35), 0 3px 8px rgba(0, 0, 0, 0.55);
+      }
+      #sel-section-skater .sel-arrow:hover {
+        background: rgba(255, 43, 214, 0.28);
+        border-color: #ff7ae6;
       }
       #sel-section-skatepark .sel-arrow {
-        height: 44px;
+        height: 30px;
       }
       .sel-arrow:hover {
-        background: rgba(255, 122, 31, 0.22);
-        border-color: var(--park-accent);
-        color: #fde68a;
-        transform: scale(1.06);
+        background: rgba(0, 240, 255, 0.22);
+        border-color: #00f0ff;
+        color: #ffe600;
+        transform: scale(1.07);
       }
       .sel-arrow:active {
-        transform: scale(0.95);
+        transform: scale(0.94);
       }
       .sel-arrow.keyboard-press {
-        background: rgba(255, 122, 31, 0.35) !important;
-        border-color: var(--park-accent) !important;
-        color: #fde047 !important;
+        background: rgba(255, 43, 214, 0.38) !important;
+        border-color: #ffe600 !important;
+        color: #ffe600 !important;
         transform: scale(1.1) !important;
       }
       .sel-info-center,
@@ -1872,31 +2065,34 @@
         justify-content: center;
         flex: 1;
         text-align: center;
-        gap: 3px;
+        gap: 2px;
         min-width: 0;
       }
       .sel-player-name {
         font-family: var(--font-hud);
         font-style: italic;
-        font-size: 21px;
+        font-size: 26px;
         font-weight: 900;
         letter-spacing: 0.04em;
         color: #ffffff;
         text-transform: uppercase;
-        line-height: 1.02;
+        line-height: 0.96;
         max-width: 100%;
+        padding: 0 4px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        text-shadow: 2.5px 2.5px 0 #ff2bd6, 0 4px 12px rgba(0, 0, 0, 0.85);
+        transform: rotate(-1.2deg);
       }
       .sel-player-name.is-santa {
-        font-size: 16.5px;
-        color: #fef08a;
-        text-shadow: 0 0 12px rgba(239, 68, 68, 0.55);
+        font-size: 20px;
+        color: #ffe600;
+        text-shadow: 2px 2px 0 #ef4444, 0 4px 12px rgba(0, 0, 0, 0.85);
       }
       .sel-section.is-santa {
-        border-color: rgba(239, 68, 68, 0.45);
-        background: linear-gradient(145deg, rgba(64, 18, 24, 0.52) 0%, rgba(255, 255, 255, 0.03) 100%);
+        border-color: #ef4444;
+        box-shadow: 0 0 18px rgba(239, 68, 68, 0.42), 0 10px 24px rgba(0, 0, 0, 0.72);
       }
       .skater-tagline.is-santa {
         color: #fca5a5;
@@ -1905,65 +2101,97 @@
         display: none;
       }
 
-      /* Sleek Stat Micro-Bars (Rider & Board Telemetry) */
+      /* 90s Segmented Arcade Block-Meters (FLOW / PUMP / AGILITY & CARVE / SPEED / POP) */
       .sel-stats {
+        position: relative;
+        z-index: 2;
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
+        gap: 7px;
         width: 100%;
-        padding-top: 2px;
+        padding-top: 3px;
       }
       .stat-micro {
         display: flex;
         flex-direction: column;
-        gap: 2.5px;
+        gap: 3px;
         min-width: 0;
       }
       .stat-micro-head {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
-        gap: 4px;
+        gap: 3px;
         font-family: var(--font-hud);
         line-height: 1;
       }
       .stat-micro-label {
-        font-size: 9.5px;
+        font-size: 10px;
         font-weight: 800;
-        letter-spacing: 0.07em;
-        color: #94a3b8;
+        letter-spacing: 0.06em;
+        color: #e2e8f0;
         text-transform: uppercase;
       }
       .stat-micro-val {
         font-size: 11px;
         font-weight: 900;
-        color: #f8fafc;
+        color: #ffffff;
         font-variant-numeric: tabular-nums;
       }
       .stat-micro-track {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        gap: 2px;
         width: 100%;
-        height: 3.5px;
-        background: rgba(255, 255, 255, 0.1);
-        border-radius: 999px;
-        overflow: hidden;
+        height: 7px;
+        background: transparent;
       }
-      .stat-micro-fill {
+      .stat-micro-seg {
         height: 100%;
-        border-radius: 999px;
-        background: linear-gradient(90deg, var(--park-accent) 0%, var(--park-accent-2) 100%);
-        transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 1px;
       }
-      #sel-section-board .stat-micro-fill {
-        background: linear-gradient(90deg, var(--board-accent, var(--park-accent)) 0%, #fde68a 100%);
+      .stat-micro-seg.is-filled {
+        background: var(--stat-color, #00f0ff);
+        box-shadow: 0 0 6px color-mix(in srgb, var(--stat-color, #00f0ff) 65%, transparent);
+      }
+      .stat-micro-seg.is-filled.is-tip {
+        background: #ff2bd6;
+        box-shadow: 0 0 7px rgba(255, 43, 214, 0.78);
       }
 
+      /* Tilted Off-White Polaroid Frame around 16:9 Park Thumbnail */
+      .park-polaroid-frame {
+        width: 100%;
+        max-width: 214px;
+        background: #edeae0;
+        padding: 4px 4px 5px;
+        border-radius: 3px;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(0, 0, 0, 0.35);
+        transform: rotate(-1.2deg);
+        transition: transform 0.2s ease;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      #sel-section-skatepark:hover .park-polaroid-frame {
+        transform: rotate(-0.4deg) scale(1.015);
+      }
+      .park-polaroid-caption {
+        background: #14161f;
+        padding: 2.5px 6px;
+        border-radius: 2px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
       .sel-subtitle {
         font-family: var(--font-hud);
         font-style: italic;
-        font-size: 16px;
+        font-size: 16.5px;
         font-weight: 900;
         letter-spacing: 0.04em;
-        color: #ffffff;
+        color: #ffe600;
         text-transform: uppercase;
         white-space: nowrap;
         overflow: hidden;
@@ -1972,16 +2200,18 @@
         line-height: 1.05;
       }
       #sel-section-skatepark .sel-subtitle {
-        color: #fde68a;
-        font-size: 17px;
+        font-style: normal;
+        color: #f8fafc;
+        font-size: 13px;
+        letter-spacing: 0.06em;
       }
       .sel-subtitle.is-gold {
-        color: #ffd54a;
-        text-shadow: 0 0 12px rgba(255, 213, 74, 0.45);
+        color: #ffe600;
+        text-shadow: 0 0 12px rgba(255, 230, 0, 0.55);
       }
       .board-tagline {
         font-family: var(--font-hud);
-        font-size: 10.5px;
+        font-size: 10px;
         font-weight: 700;
         letter-spacing: 0.03em;
         color: #94a3b8;
@@ -1989,14 +2219,51 @@
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 100%;
-        line-height: 1.15;
+        line-height: 1.1;
       }
       .board-tagline.is-gold {
         color: #fde68a;
       }
+
+      /* Full-width Retro 90s Sunset-Stripe Ribbon behind the Board SVG */
+      .board-sunset-ribbon {
+        position: relative;
+        width: calc(100% + 20px);
+        margin: 1px -10px;
+        padding: 0 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .board-sunset-ribbon::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 25px;
+        transform: translateY(-50%);
+        background: linear-gradient(
+          180deg,
+          #ff6a00 0%,
+          #ff6a00 28%,
+          rgba(12, 14, 22, 0.92) 28%,
+          rgba(12, 14, 22, 0.92) 38%,
+          #ffe600 38%,
+          #ffe600 66%,
+          rgba(12, 14, 22, 0.92) 66%,
+          rgba(12, 14, 22, 0.92) 74%,
+          #00f0ff 74%,
+          #00f0ff 100%
+        );
+        box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+        pointer-events: none;
+        z-index: 0;
+      }
       .board-slot-wrap.is-locked #board-icon-view {
-        opacity: 0.56;
-        filter: saturate(0.65) brightness(0.84);
+        opacity: 0.52;
+        filter: saturate(0.6) brightness(0.8);
       }
       .board-lock-badge {
         position: absolute;
@@ -2028,15 +2295,15 @@
       }
       .slot-display-wrap {
         position: relative;
-        border-radius: 8px;
+        border-radius: 3px;
         overflow: hidden;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+        border: 1px solid rgba(0, 0, 0, 0.4);
+        box-shadow: none;
       }
-      /* Hero 16:9 Skatepark Destination Card Preview */
+      /* Hero 16:9 Skatepark Polaroid Thumbnail */
       .park-slot-wrap {
         width: 100%;
-        max-width: 244px;
+        max-width: 100%;
         aspect-ratio: 16 / 9;
         height: auto;
         background: #0d1118;
@@ -2046,16 +2313,21 @@
         position: absolute;
         inset: 0;
         pointer-events: none;
-        background: linear-gradient(180deg, rgba(8, 10, 16, 0.16) 0%, transparent 40%, rgba(8, 10, 16, 0.48) 100%);
+        background: linear-gradient(180deg, rgba(8, 10, 16, 0.12) 0%, transparent 45%, rgba(8, 10, 16, 0.28) 100%);
       }
-      /* Boutique Illuminated Surfskate Quiver Rack */
+      /* Surfskate Deck Slot (transparent over horizontal sunset stripes) */
       .board-slot-wrap {
+        position: relative;
+        z-index: 2;
+        flex: 1;
+        min-width: 0;
         width: 100%;
-        max-width: 248px;
-        height: 48px;
-        background:
-          radial-gradient(ellipse 80% 90% at 50% 50%, color-mix(in srgb, var(--board-accent, #ff7a1f) 18%, #1a1f2b) 0%, #10141e 72%, #0a0d14 100%);
-        border-color: color-mix(in srgb, var(--board-accent, #ffffff) 28%, rgba(255, 255, 255, 0.14));
+        max-width: 222px;
+        height: 60px;
+        background: transparent;
+        border: none;
+        border-radius: 6px;
+        box-shadow: none;
       }
       .slot-view {
         position: absolute;
@@ -2093,15 +2365,17 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 3px 6px;
+        padding: 1px 2px;
         cursor: pointer;
       }
       .board-icon-svg {
-        width: 100%;
-        max-width: 184px;
+        width: auto;
         height: 100%;
-        max-height: 42px;
-        filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+        max-width: 100%;
+        max-height: 58px;
+        aspect-ratio: 320 / 100;
+        display: block;
+        filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.72));
       }
       .slot-notice-view {
         background: linear-gradient(135deg, #10141d 0%, #181e2c 60%, #241b16 100%);
@@ -2169,18 +2443,18 @@
       }
       .mode-pill-btn {
         position: relative;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: #cbd5e1;
-        padding: 7px 4px;
-        border-radius: 8px;
+        background: rgba(12, 14, 22, 0.92);
+        border: 1.5px solid rgba(255, 255, 255, 0.55);
+        color: #f8fafc;
+        padding: 6px 4px;
+        border-radius: 6px;
         font-family: var(--font-hud);
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 900;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         cursor: pointer;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
         transition: all 0.15s ease;
         display: flex;
         align-items: center;
@@ -2191,79 +2465,151 @@
         overflow: hidden;
       }
       .mode-pill-btn:hover {
-        border-color: rgba(255, 255, 255, 0.28);
+        border-color: #ff2bd6;
         color: #ffffff;
-        background: rgba(255, 255, 255, 0.09);
+        background: rgba(255, 43, 214, 0.18);
         transform: translateY(-1px);
       }
       .mode-pill-btn.active {
-        background: linear-gradient(135deg, #ff6a00 0%, #e04808 100%);
-        border-color: rgba(254, 240, 138, 0.8);
+        background: linear-gradient(90deg, #ff2bd6 0%, #ff7b00 100%);
+        border-color: rgba(255, 235, 160, 0.9);
         color: #ffffff;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(242, 116, 31, 0.42);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 0 14px rgba(255, 43, 214, 0.52);
       }
       .landing-mode-desc {
         font-family: var(--font-hud);
-        font-size: 11.5px;
+        font-size: 11px;
         font-weight: 700;
-        color: #cbd5e1;
-        background: rgba(8, 11, 17, 0.52);
-        border-left: 2.5px solid var(--park-accent);
-        padding: 4px 8px;
-        border-radius: 2px 6px 6px 2px;
-        line-height: 1.25;
-        min-height: 24px;
+        color: #e2e8f0;
+        background: rgba(7, 9, 15, 0.72);
+        border-left: 2.5px solid #ff2bd6;
+        padding: 3.5px 8px;
+        border-radius: 2px 5px 5px 2px;
+        line-height: 1.2;
+        min-height: 22px;
         display: flex;
         align-items: center;
       }
 
-      /* 4. Challenges Card (Top Right on Desktop & Landscape) */
+      /* 4. Taped 90s Zine Challenges Card (Top Right) */
       .landing-progression-box {
         position: absolute;
-        right: max(28px, env(safe-area-inset-right));
-        top: max(76px, calc(env(safe-area-inset-top) + 64px));
+        right: max(26px, env(safe-area-inset-right));
+        top: max(68px, calc(env(safe-area-inset-top) + 58px));
         width: 288px;
-        background: var(--glass-bg);
-        backdrop-filter: blur(20px) saturate(150%);
-        -webkit-backdrop-filter: blur(20px) saturate(150%);
-        border: 1px solid var(--glass-border);
-        border-radius: 12px;
-        padding: 10px 13px;
+        background:
+          radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1.2px) 0 0 / 6px 6px,
+          linear-gradient(155deg, rgba(16, 18, 28, 0.94) 0%, rgba(10, 12, 19, 0.96) 100%);
+        border: 1.5px solid rgba(255, 255, 255, 0.28);
+        border-radius: 6px;
+        padding: 10px 13px 13px;
         box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.12),
-          0 20px 48px rgba(0, 0, 0, 0.65),
-          0 0 22px rgba(0, 214, 195, 0.08);
+          0 16px 38px rgba(0, 0, 0, 0.78),
+          0 0 20px rgba(0, 240, 255, 0.1);
         z-index: 10;
         pointer-events: auto;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 7px;
+        overflow: visible;
+      }
+      /* 2 Diagonal Masking Tape Strips on Top-Right & Bottom-Left Corners */
+      .zine-tape-strip {
+        position: absolute;
+        width: 56px;
+        height: 16px;
+        background: linear-gradient(135deg, rgba(226, 221, 188, 0.88) 0%, rgba(202, 196, 162, 0.78) 100%);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        clip-path: polygon(4% 0%, 95% 4%, 100% 34%, 94% 68%, 98% 100%, 2% 96%, 6% 62%, 0% 26%);
+        pointer-events: none;
+        z-index: 4;
+      }
+      .zine-tape-tr {
+        top: -5px;
+        right: -13px;
+        transform: rotate(35deg);
+      }
+      .zine-tape-bl {
+        bottom: -5px;
+        left: -13px;
+        transform: rotate(36deg);
+      }
+      /* Cheeky Original Rights-Safe 90s B&W Advisory Corner Sticker */
+      .zine-advisory-sticker {
+        position: absolute;
+        right: -7px;
+        bottom: -11px;
+        transform: rotate(-6deg);
+        background: #0a0a0d;
+        border: 1.5px solid #f8fafc;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75), 0 0 0 1px #0a0a0d;
+        padding: 1.5px 2px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        line-height: 1;
+        pointer-events: none;
+        z-index: 5;
+      }
+      .zine-adv-top {
+        font-family: var(--font-hud);
+        font-size: 6.5px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        color: #ffffff;
+        padding: 1px 4px;
+      }
+      .zine-adv-mid {
+        font-family: var(--font-hud);
+        font-size: 9px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #0a0a0d;
+        background: #ffffff;
+        width: 100%;
+        text-align: center;
+        padding: 1px 4px;
+      }
+      .zine-adv-bot {
+        font-family: var(--font-hud);
+        font-size: 6px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        color: #ffffff;
+        padding: 1px 4px;
       }
       .landing-missions-counter {
         font-family: var(--font-hud);
-        font-size: 11px;
+        font-size: 11.5px;
         font-weight: 900;
-        color: #2dd4bf;
-        letter-spacing: 0.08em;
-        background: rgba(45, 212, 191, 0.1);
-        border: 1px solid rgba(45, 212, 191, 0.26);
-        border-radius: 999px;
+        color: #090a10;
+        letter-spacing: 0.06em;
+        background: #ffe600;
+        border: 1.5px solid #090a10;
+        border-radius: 4px;
         padding: 1px 7px;
+        box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
       }
       .landing-missions-list {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 5px;
+        padding-right: 10px;
       }
       .landing-mission-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-family: var(--font-hud);
+        font-size: 12px;
+        font-weight: 800;
+        color: #f8fafc;
+      }
+      .m-row-main {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        font-family: var(--font-hud);
-        font-size: 11.5px;
-        font-weight: 700;
-        color: #cbd5e1;
       }
       .landing-mission-row .m-title {
         display: inline-flex;
@@ -2280,45 +2626,61 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 13px;
-        height: 13px;
-        border-radius: 4px;
-        border: 1.5px solid rgba(255, 255, 255, 0.28);
-        background: rgba(255, 255, 255, 0.04);
-        font-size: 9px;
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        border: 1.5px solid rgba(255, 255, 255, 0.5);
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+        font-size: 9.5px;
         font-weight: 900;
         line-height: 1;
         flex-shrink: 0;
       }
       .landing-mission-row .m-check.is-done {
-        border-color: #34d399;
-        background: rgba(52, 211, 153, 0.22);
-        color: #6ee7b7;
+        border: none;
+        background: transparent;
+        color: #7cff3a;
+        font-size: 14px;
+        text-shadow: 0 0 8px rgba(124, 255, 58, 0.65);
       }
       .landing-mission-row.done {
-        color: #6ee7b7;
+        color: #7cff3a;
       }
       .landing-mission-row .m-prog {
         font-weight: 900;
-        color: #fde68a;
-        font-size: 11px;
+        color: #e2e8f0;
+        font-size: 11.5px;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
       .landing-mission-row.done .m-prog {
-        color: #34d399;
+        color: #7cff3a;
+      }
+      .m-seg-bar {
+        display: grid;
+        grid-template-columns: repeat(12, 1fr);
+        gap: 2px;
+        width: 100%;
+        height: 6px;
+      }
+      .m-seg {
+        background: rgba(255, 255, 255, 0.12);
+        border-radius: 1px;
+      }
+      .m-seg.is-filled {
+        background: linear-gradient(180deg, #ff70e6 0%, #ff2bd6 100%);
+        box-shadow: 0 0 6px rgba(255, 43, 214, 0.65);
       }
 
       /* Subtle Bottom-Right Legal Shortcut (Desktop) */
       .landing-legal-link {
         position: absolute;
-        right: max(28px, env(safe-area-inset-right));
-        bottom: max(18px, env(safe-area-inset-bottom));
+        right: max(26px, env(safe-area-inset-right));
+        bottom: max(16px, env(safe-area-inset-bottom));
         z-index: 10;
-        background: rgba(15, 19, 28, 0.62);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(12, 15, 24, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.18);
         border-radius: 999px;
         color: #94a3b8;
         font-family: var(--font-hud);
@@ -2333,11 +2695,31 @@
       }
       .landing-legal-link:hover {
         color: #f8fafc;
-        border-color: rgba(255, 255, 255, 0.28);
-        background: rgba(22, 28, 40, 0.85);
+        border-color: #00f0ff;
+        background: rgba(20, 26, 40, 0.94);
       }
 
-      /* 5. Unmissable Kinetic Hero CTA (DROP IN) */
+      /* 5. Blazing 90s Sunburst CTA (DROP IN [ENTER]) + Shaka Sticker */
+      .landing-cta-wrap {
+        position: relative;
+        width: 100%;
+        overflow: visible;
+      }
+      .start-btn-shaka-sticker {
+        position: absolute;
+        left: -9px;
+        bottom: -9px;
+        width: 34px;
+        height: 36px;
+        pointer-events: none;
+        z-index: 6;
+        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.72));
+        transform: rotate(-8deg);
+        transition: transform 0.16s ease;
+      }
+      .landing-cta-wrap:hover .start-btn-shaka-sticker {
+        transform: rotate(-14deg) scale(1.08);
+      }
       @keyframes ctaSheenSweep {
         0%, 62% {
           transform: translateX(-140%) skewX(-24deg);
@@ -2351,80 +2733,98 @@
         overflow: hidden;
         width: 100%;
         height: 48px;
-        background: linear-gradient(115deg, #ff6a00 0%, #ff8811 54%, #ffae19 100%);
-        border: 1.5px solid rgba(255, 236, 179, 0.72);
-        border-radius: 9px;
-        color: #ffffff;
+        background: linear-gradient(100deg, #fff220 0%, #ffd500 56%, #ff8c00 100%);
+        border: 2px solid #090a10;
+        border-radius: 8px;
+        color: #090a10;
         cursor: pointer;
-        transform: skewX(-10deg);
+        transform: none;
         box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.45),
-          0 10px 26px rgba(0, 0, 0, 0.6),
-          0 0 26px rgba(255, 106, 0, 0.48);
+          inset 0 2px 0 rgba(255, 255, 255, 0.6),
+          0 6px 20px rgba(0, 0, 0, 0.65),
+          0 0 22px rgba(255, 224, 24, 0.45);
         transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 0 14px;
+        padding: 0 14px 0 22px;
         margin-top: 0;
         flex-shrink: 0;
+      }
+      #landing-start-btn::before {
+        content: '';
+        position: absolute;
+        right: -12px;
+        bottom: -20px;
+        width: 145px;
+        height: 92px;
+        background: repeating-conic-gradient(
+          from -35deg at 75% 85%,
+          rgba(255, 102, 0, 0.56) 0deg 11deg,
+          transparent 11deg 22deg
+        );
+        pointer-events: none;
+        z-index: 0;
       }
       #landing-start-btn::after {
         content: '';
         position: absolute;
         top: 0;
         left: 0;
-        width: 38%;
+        width: 34%;
         height: 100%;
-        background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.34) 50%, transparent 100%);
+        background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
         animation: ctaSheenSweep 4.6s ease-in-out infinite;
         pointer-events: none;
+        z-index: 1;
       }
       #landing-start-btn:hover {
-        transform: skewX(-10deg) translateY(-2px);
+        transform: translateY(-2px);
         box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.6),
-          0 14px 32px rgba(0, 0, 0, 0.75),
-          0 0 34px rgba(255, 128, 24, 0.72);
-        filter: brightness(1.06);
+          inset 0 2px 0 rgba(255, 255, 255, 0.72),
+          0 12px 28px rgba(0, 0, 0, 0.75),
+          0 0 32px rgba(255, 224, 24, 0.72);
+        filter: brightness(1.05);
       }
       #landing-start-btn:active {
-        transform: skewX(-10deg) scale(0.98);
+        transform: scale(0.98);
       }
       .start-btn-skew-wrap {
-        transform: skewX(10deg);
+        transform: none;
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 9px;
         position: relative;
-        z-index: 1;
+        z-index: 2;
       }
       .start-btn-icon {
         font-size: 18px;
         line-height: 1;
+        color: #090a10;
       }
       .start-btn-label {
         font-family: var(--font-hud);
         font-style: italic;
-        font-size: 22px;
+        font-size: 24px;
         font-weight: 900;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.48);
+        color: #090a10;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
       }
       .start-btn-sub {
         font-family: var(--font-hud);
-        font-size: 10.5px;
+        font-size: 11px;
         font-weight: 900;
-        letter-spacing: 0.09em;
-        color: #fef08a;
-        background: rgba(10, 12, 18, 0.34);
-        padding: 2px 7px;
+        letter-spacing: 0.07em;
+        color: #111827;
+        background: linear-gradient(180deg, #f3f4f6 0%, #cbd5e1 100%);
+        padding: 2px 8px;
         border-radius: 4px;
-        border: 1px solid rgba(255, 255, 255, 0.32);
-        border-bottom-width: 2.5px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        border: 1.5px solid #1e293b;
+        border-bottom-width: 3.5px;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
       }
 
       /* -------------------------------------------------------------
@@ -2432,63 +2832,90 @@
          ------------------------------------------------------------- */
       @media (min-width: 821px) and (max-height: 770px) and (orientation: landscape) {
         .landing-top-bar {
-          padding: max(10px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 8px max(24px, env(safe-area-inset-left));
+          padding: max(8px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 6px max(22px, env(safe-area-inset-left));
+        }
+        .landing-title {
+          font-size: clamp(28px, 2.7vw, 38px);
+        }
+        .landing-rider-rank-bar {
+          height: 28px;
+          padding: 0 11px;
         }
         .landing-control-panel {
-          top: max(62px, calc(env(safe-area-inset-top) + 52px));
-          max-height: calc(var(--app-height, 100dvh) - max(76px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 66px)));
-          width: 368px;
+          top: max(52px, calc(env(safe-area-inset-top) + 46px));
+          max-height: calc(var(--app-height, 100dvh) - max(60px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 52px)));
+          width: 306px;
         }
         .landing-panel-scroll {
           gap: 6px;
-          padding: 9px 12px 8px;
         }
         .landing-setup-stack {
-          gap: 5px;
+          gap: 6px;
         }
         .sel-section {
-          padding: 6px 9px 6px;
-          gap: 4px;
-        }
-        .park-slot-wrap {
-          max-width: 186px;
-        }
-        .board-slot-wrap {
-          height: 42px;
-          max-width: 208px;
-        }
-        .board-icon-svg {
-          max-height: 36px;
+          padding: 4px 9px 5px;
+          gap: 3px;
         }
         .sel-player-name {
-          font-size: 19px;
+          font-size: 21px;
         }
-        .sel-subtitle {
-          font-size: 15px;
+        .park-polaroid-frame {
+          max-width: 170px;
+          padding: 3px 3px 4px;
+          gap: 2px;
+        }
+        .park-polaroid-caption {
+          padding: 2px 5px;
         }
         #sel-section-skatepark .sel-subtitle {
-          font-size: 15.5px;
-        }
-        .landing-mode-section {
-          padding: 6px 9px 7px;
-        }
-        .mode-pill-btn {
-          padding: 6px 4px;
           font-size: 11.5px;
         }
-        .landing-mode-desc {
-          font-size: 11px;
-          min-height: 20px;
-          padding: 3px 7px;
+        .board-slot-wrap {
+          height: 46px;
+          max-width: 186px;
         }
-        .landing-panel-footer {
-          padding: 8px 12px 10px;
+        .board-icon-svg {
+          max-height: 45px;
+        }
+        .board-sunset-ribbon::before {
+          height: 20px;
+        }
+        .sel-subtitle {
+          font-size: 14.5px;
+        }
+        .board-tagline {
+          font-size: 9.5px;
+        }
+        .stat-micro-track {
+          height: 6px;
+        }
+        .landing-mode-cta-card {
+          padding: 5px 9px 7px;
+          gap: 5px;
+        }
+        .mode-pill-btn {
+          padding: 5px 4px;
+          font-size: 11px;
+        }
+        .landing-mode-desc {
+          font-size: 10.5px;
+          min-height: 20px;
+          padding: 2.5px 7px;
         }
         #landing-start-btn {
-          height: 44px;
+          height: 41px;
+        }
+        .start-btn-label {
+          font-size: 21px;
+        }
+        .start-btn-shaka-sticker {
+          width: 30px;
+          height: 32px;
+          left: -7px;
+          bottom: -7px;
         }
         .landing-progression-box {
-          top: max(62px, calc(env(safe-area-inset-top) + 52px));
+          top: max(54px, calc(env(safe-area-inset-top) + 48px));
         }
       }
 
@@ -2512,34 +2939,57 @@
         .landing-title {
           font-size: 23px;
         }
+        .landing-title-pink {
+          -webkit-text-stroke: 3.5px #0b090f;
+          transform: translate(2px, 2px);
+        }
+        .landing-title-stroke {
+          -webkit-text-stroke: 4.5px #0b090f;
+        }
         .landing-beta-badge {
           display: none;
         }
-        .landing-rank-badge {
+        .landing-rider-rank-bar {
+          height: 26px;
+          padding: 0 8px;
+          margin-left: 0;
+          border-width: 1.5px;
+        }
+        .landing-rider-rank-inner {
+          gap: 4px;
+        }
+        .landing-nickname-pill {
+          height: 20px;
+          padding: 0 2px 0 0;
+          gap: 2px;
+        }
+        .landing-rider-label {
+          font-size: 9px;
+        }
+        .landing-rider-input {
+          width: 52px;
+          min-width: 44px;
+          max-width: 76px;
+          font-size: 10.5px;
+        }
+        .landing-rider-input::placeholder {
+          font-size: 9.5px;
+        }
+        .rider-rank-sep {
           font-size: 10px;
-          height: 28px;
-          padding: 0 7px;
-          border-radius: 7px;
+        }
+        .landing-rank-badge {
+          font-size: 9.5px;
         }
         .landing-utility-nav {
           gap: 4px;
         }
-        .landing-nickname-pill {
-          height: 30px;
-          padding: 0 6px;
-          gap: 4px;
-          width: 86px;
-          border-radius: 7px;
-        }
-        .landing-nickname-pill:focus-within {
-          width: 118px;
-        }
         .landing-aux-pill {
           padding: 0 7px;
           font-size: 10px;
-          min-width: 30px;
-          height: 30px;
-          border-radius: 7px;
+          min-width: 28px;
+          height: 28px;
+          border-radius: 6px;
         }
         .landing-aux-pill .aux-text {
           display: none;
@@ -2563,18 +3013,10 @@
           margin: 0 auto;
           max-height: calc(var(--app-height, 100dvh) - 180px);
           padding: 0;
-          border-radius: 13px;
         }
         .landing-panel-scroll {
-          padding: 7px 9px 6px;
           gap: 5px;
           justify-content: flex-start;
-        }
-        .landing-panel-footer {
-          padding: 6px 9px 8px;
-        }
-        .landing-kbd-hint {
-          display: none;
         }
         .landing-setup-stack {
           gap: 5px;
@@ -2585,46 +3027,68 @@
           gap: 5px;
         }
         .sel-section {
-          padding: 4px 6px 5px;
+          padding: 5px 7px 6px;
           gap: 2.5px;
-          border-radius: 9px;
+          border-radius: 8px;
+        }
+        .zine-checker-tr,
+        .zine-checker-bl {
+          width: 64px;
+          height: 8px;
+          background-size: 8px 8px;
+        }
+        #sel-section-skatepark .sel-index-chip {
+          margin-right: 60px;
         }
         .sel-row-label {
           font-size: 9px;
         }
         .sel-arrow {
-          width: 21px;
-          height: 26px;
-          font-size: 12.5px;
-          border-radius: 6px;
+          width: 22px;
+          height: 24px;
+          font-size: 12px;
+          border-radius: 5px;
         }
         #sel-section-skatepark .sel-arrow {
           width: 24px;
-          height: 34px;
+          height: 30px;
         }
-        .park-slot-wrap {
+        .park-polaroid-frame {
           max-width: 136px;
-          aspect-ratio: 16 / 9;
-          height: auto;
+          padding: 3px 3px 3px;
+          gap: 2px;
+        }
+        .park-polaroid-caption {
+          padding: 1.5px 4px;
+        }
+        #sel-section-skatepark .sel-subtitle {
+          font-size: 10.5px;
+        }
+        .board-sunset-ribbon {
+          width: calc(100% + 14px);
+          margin: 0 -7px;
+          padding: 0 6px;
+          gap: 3px;
+        }
+        .board-sunset-ribbon::before {
+          height: 15px;
         }
         .board-slot-wrap {
           max-width: 100%;
-          height: 30px;
+          height: 34px;
         }
         .board-icon-svg {
-          max-height: 25px;
+          max-height: 32px;
         }
         .sel-player-name {
-          font-size: 15.5px;
+          font-size: 17px;
+          text-shadow: 1.5px 1.5px 0 #ff2bd6, 0 3px 8px rgba(0, 0, 0, 0.85);
         }
         .sel-player-name.is-santa {
-          font-size: 10.5px;
+          font-size: 12px;
         }
         .sel-subtitle {
           font-size: 12px;
-        }
-        #sel-section-skatepark .sel-subtitle {
-          font-size: 13.5px;
         }
         .board-tagline {
           font-size: 8.5px;
@@ -2633,47 +3097,66 @@
           gap: 4px;
         }
         .stat-micro-label {
-          font-size: 8px;
+          font-size: 7.5px;
         }
         .stat-micro-val {
-          font-size: 9.5px;
+          font-size: 9px;
         }
         .stat-micro-track {
-          height: 3px;
+          height: 5px;
+          gap: 1.5px;
+        }
+        .landing-mode-cta-card {
+          padding: 5px 7px 7px;
+          gap: 4px;
+          border-radius: 8px;
         }
         .landing-mode-section {
-          padding: 5px 7px;
           gap: 3px;
         }
         .mode-pill-btn {
           padding: 5px 2px;
-          font-size: 10.5px;
-          border-radius: 7px;
+          font-size: 10px;
+          border-radius: 5px;
         }
         .landing-mode-desc {
           font-size: 9.5px;
-          padding: 2.5px 6px;
+          padding: 2px 6px;
           min-height: 17px;
         }
         #landing-start-btn {
-          height: 41px;
-          min-height: 41px;
-          margin-top: 0;
+          height: 40px;
+          min-height: 40px;
         }
         .start-btn-label {
-          font-size: 18px;
+          font-size: 19px;
         }
         .start-btn-sub {
           display: none;
         }
+        .start-btn-shaka-sticker {
+          width: 26px;
+          height: 28px;
+          left: -5px;
+          bottom: -5px;
+        }
         .landing-progression-box {
           position: absolute;
           right: max(10px, env(safe-area-inset-right));
-          top: max(48px, calc(env(safe-area-inset-top) + 44px));
-          width: 172px;
-          padding: 6px 8px;
+          top: max(42px, calc(env(safe-area-inset-top) + 38px));
+          width: 178px;
+          padding: 6px 8px 8px;
           gap: 3px;
-          border-radius: 9px;
+          border-radius: 6px;
+        }
+        .zine-tape-strip {
+          width: 38px;
+          height: 11px;
+        }
+        .zine-advisory-sticker {
+          transform: rotate(-6deg) scale(0.8);
+          right: -6px;
+          bottom: -8px;
         }
         .landing-progression-box .section-title {
           font-size: 10.5px;
@@ -2683,10 +3166,12 @@
           padding: 1px 5px;
         }
         .landing-missions-list {
-          gap: 2.5px;
+          gap: 3px;
+          padding-right: 4px;
         }
         .landing-mission-row {
           font-size: 9.5px;
+          gap: 2px;
         }
         .landing-mission-row .m-check {
           width: 11px;
@@ -2695,6 +3180,54 @@
         }
         .landing-mission-row .m-prog {
           font-size: 9.5px;
+        }
+        .m-seg-bar {
+          height: 4px;
+          gap: 1.5px;
+        }
+      }
+
+      @media (max-width: 900px) and (orientation: portrait) {
+        #sel-section-board {
+          grid-column: 1 / -1;
+          width: 100%;
+        }
+      }
+
+      @media (max-width: 480px) and (orientation: portrait) {
+        .landing-rider-rank-bar {
+          max-width: 100%;
+          padding: 0 7px;
+          overflow: hidden;
+        }
+        .landing-rider-rank-inner {
+          width: 100%;
+          max-width: 100%;
+          gap: 6px;
+        }
+        .landing-nickname-pill {
+          flex: 0 1 auto;
+          min-width: 48px;
+          max-width: 92px;
+          overflow: hidden;
+        }
+        #landing-player-name {
+          flex: 1 1 auto;
+          min-width: 0;
+          max-width: 78px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        #landing-rank-badge {
+          display: block;
+          flex: 1 1 auto;
+          min-width: 0;
+          font-size: 9px;
+          letter-spacing: 0.02em;
+          line-height: 1.2;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
       }
 
@@ -2712,21 +3245,28 @@
           padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left));
         }
         .landing-title {
-          font-size: 20px;
+          font-size: 21px;
+        }
+        .landing-title-pink {
+          -webkit-text-stroke: 3px #0b090f;
+          transform: translate(2px, 2px);
+        }
+        .landing-title-stroke {
+          -webkit-text-stroke: 4px #0b090f;
         }
         .landing-beta-badge {
           display: none;
         }
+        .landing-rider-rank-bar {
+          height: 24px;
+          padding: 0 8px;
+        }
+        .landing-rider-input {
+          width: 64px;
+          font-size: 10.5px;
+        }
         .landing-rank-badge {
           font-size: 9.5px;
-          height: 24px;
-          padding: 0 6px;
-        }
-        .landing-nickname-pill {
-          height: 26px;
-          padding: 0 6px;
-          width: 108px;
-          border-radius: 6px;
         }
         .landing-aux-pill {
           padding: 0 6px;
@@ -2766,49 +3306,45 @@
           position: absolute;
           left: max(8px, env(safe-area-inset-left));
           right: auto;
-          top: max(34px, calc(env(safe-area-inset-top) + 30px));
+          top: max(32px, calc(env(safe-area-inset-top) + 29px));
           bottom: max(6px, env(safe-area-inset-bottom));
           width: 376px;
           max-width: 47vw;
           margin: 0;
           padding: 0;
-          border-radius: 11px;
-          max-height: calc(var(--app-height, 100dvh) - max(40px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 36px)));
+          max-height: calc(var(--app-height, 100dvh) - max(38px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 34px)));
         }
         .landing-panel-scroll {
-          padding: 6px 8px 5px;
-          gap: 5px;
+          padding: 0;
+          gap: 4px;
           justify-content: flex-start;
         }
-        .landing-panel-footer {
-          padding: 6px 8px 7px;
-        }
         .landing-panel-section {
-          gap: 4px;
+          gap: 3px;
         }
         .step-badge {
-          width: 15px;
-          height: 15px;
-          font-size: 10px;
+          width: 14px;
+          height: 14px;
+          font-size: 9px;
         }
         .section-title {
-          font-size: 12px;
+          font-size: 11px;
         }
         .landing-kbd-hint {
           display: none;
         }
         .landing-setup-stack {
-          gap: 5px;
+          gap: 4px;
         }
         .landing-rider-deck-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 5px;
+          gap: 4px;
         }
         .sel-section {
-          padding: 4px 6px 5px;
-          gap: 2.5px;
-          border-radius: 8px;
+          padding: 3.5px 6px 4.5px;
+          gap: 2px;
+          border-radius: 7px;
         }
         .sel-row-label {
           font-size: 8.5px;
@@ -2817,32 +3353,44 @@
         .sel-index-chip {
           font-size: 8.5px;
         }
-        .park-slot-wrap {
-          max-width: 106px;
-          aspect-ratio: 16 / 9;
-          height: auto;
+        .park-polaroid-frame {
+          max-width: 102px;
+          padding: 2px 2px 2.5px;
+          gap: 1.5px;
+        }
+        .park-polaroid-caption {
+          padding: 1px 4px;
+        }
+        #sel-section-skatepark .sel-subtitle {
+          font-size: 9.5px;
+        }
+        .board-sunset-ribbon {
+          width: calc(100% + 12px);
+          margin: 0 -6px;
+          padding: 0 4px;
+        }
+        .board-sunset-ribbon::before {
+          height: 12px;
         }
         .board-slot-wrap {
           max-width: 100%;
           height: 28px;
         }
         .board-icon-svg {
-          max-height: 24px;
+          max-height: 26px;
         }
         .sel-player-name {
           font-size: 15px;
+          text-shadow: 1.5px 1.5px 0 #ff2bd6, 0 2px 6px rgba(0, 0, 0, 0.85);
         }
         .sel-player-name.is-santa {
           font-size: 11px;
         }
         .sel-subtitle {
-          font-size: 11.5px;
-        }
-        #sel-section-skatepark .sel-subtitle {
-          font-size: 13px;
+          font-size: 11px;
         }
         .board-tagline {
-          font-size: 8.5px;
+          display: none;
         }
         .board-lock-pill {
           font-size: 8px;
@@ -2852,65 +3400,80 @@
           gap: 4px;
         }
         .stat-micro-label {
-          font-size: 7.5px;
+          font-size: 7px;
         }
         .stat-micro-val {
-          font-size: 9px;
+          font-size: 8.5px;
         }
         .stat-micro-track {
-          height: 2.5px;
+          height: 4px;
+          gap: 1px;
         }
         .sel-arrow {
-          width: 21px;
-          height: 24px;
-          font-size: 12px;
+          width: 20px;
+          height: 22px;
+          font-size: 11.5px;
           border-radius: 5px;
         }
         #sel-section-skatepark .sel-arrow {
-          width: 24px;
-          height: 32px;
+          width: 22px;
+          height: 28px;
         }
-        .landing-mode-section {
-          padding: 5px 7px;
+        .landing-mode-cta-card {
+          padding: 4px 6px 5px;
           gap: 3px;
-          border-radius: 8px;
+          border-radius: 7px;
         }
         .mode-pill-btn {
-          padding: 4.5px 2px;
+          padding: 4px 2px;
           font-size: 9.5px;
-          border-radius: 6px;
+          border-radius: 5px;
         }
         .landing-mode-desc {
-          font-size: 9.5px;
-          padding: 2.5px 6px;
-          min-height: 16px;
+          font-size: 9px;
+          padding: 2px 5px;
+          min-height: 15px;
         }
         #landing-start-btn {
-          height: 38px;
-          min-height: 38px;
-          margin-top: 0;
+          height: 36px;
+          min-height: 36px;
         }
         .start-btn-label {
-          font-size: 16.5px;
+          font-size: 17px;
         }
         .start-btn-sub {
           display: none;
         }
+        .start-btn-shaka-sticker {
+          width: 24px;
+          height: 26px;
+          left: -4px;
+          bottom: -4px;
+        }
         .landing-progression-box {
           position: absolute;
           right: max(8px, env(safe-area-inset-right));
-          top: max(34px, calc(env(safe-area-inset-top) + 30px));
-          width: 204px;
-          padding: 5px 8px;
+          top: max(32px, calc(env(safe-area-inset-top) + 29px));
+          width: 198px;
+          padding: 5px 8px 7px;
           gap: 2.5px;
-          border-radius: 9px;
+          border-radius: 6px;
+        }
+        .zine-tape-strip {
+          width: 36px;
+          height: 10px;
+        }
+        .zine-advisory-sticker {
+          transform: rotate(-6deg) scale(0.75);
+          right: -5px;
+          bottom: -8px;
         }
         .landing-progression-box .section-title {
-          font-size: 10.5px;
+          font-size: 10px;
         }
         .landing-missions-counter {
           font-size: 8.5px;
-          padding: 1px 5px;
+          padding: 0.5px 4px;
         }
         .landing-missions-list {
           gap: 2px;
@@ -2926,6 +3489,9 @@
         .landing-mission-row .m-prog {
           font-size: 9px;
         }
+        .m-seg-bar {
+          height: 3.5px;
+        }
       }
 
       /* -------------------------------------------------------------
@@ -2936,16 +3502,13 @@
           padding: max(3px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
         }
         .landing-title {
-          font-size: 18px;
+          font-size: 19px;
+        }
+        .landing-rider-rank-bar {
+          height: 22px;
         }
         .landing-rank-badge {
           font-size: 9px;
-          height: 22px;
-          padding: 0 5px;
-        }
-        .landing-nickname-pill {
-          height: 24px;
-          width: 100px;
         }
         .landing-aux-pill {
           padding: 0 5px;
@@ -2964,45 +3527,38 @@
           font-size: 11.5px;
         }
         .landing-control-panel {
-          top: max(30px, calc(env(safe-area-inset-top) + 28px));
+          top: max(29px, calc(env(safe-area-inset-top) + 27px));
           bottom: max(5px, env(safe-area-inset-bottom));
-          max-height: calc(var(--app-height, 100dvh) - max(35px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 33px)));
+          max-height: calc(var(--app-height, 100dvh) - max(34px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 32px)));
         }
         .landing-panel-scroll {
-          padding: 5px 7px 4px;
-          gap: 4px;
-        }
-        .landing-panel-footer {
-          padding: 5px 7px 5px;
+          gap: 3.5px;
         }
         .landing-setup-stack {
-          gap: 4px;
+          gap: 3.5px;
         }
-        .park-slot-wrap {
-          max-width: 96px;
+        .park-polaroid-frame {
+          max-width: 92px;
         }
         .board-slot-wrap {
-          height: 25px;
+          height: 24px;
         }
         .board-icon-svg {
-          max-height: 21px;
-        }
-        .board-tagline {
-          display: none;
+          max-height: 22px;
         }
         #landing-start-btn {
-          height: 36px;
-          min-height: 36px;
+          height: 34px;
+          min-height: 34px;
         }
         .start-btn-icon {
-          font-size: 15px;
+          font-size: 14px;
         }
         .start-btn-label {
           font-size: 15.5px;
         }
         .landing-progression-box {
-          top: max(30px, calc(env(safe-area-inset-top) + 28px));
-          padding: 4px 7px;
+          top: max(29px, calc(env(safe-area-inset-top) + 27px));
+          padding: 4px 7px 6px;
         }
       }
 
@@ -3025,13 +3581,13 @@
       body.reel-mode .landing-aux-pill .aux-text {
         display: none;
       }
-      body.reel-mode .landing-nickname-pill {
-        width: 90px;
-        height: 30px;
+      body.reel-mode .landing-rider-rank-bar {
+        height: 26px;
+        padding: 0 8px;
       }
       body.reel-mode .landing-aux-pill {
-        height: 30px;
-        min-width: 30px;
+        height: 28px;
+        min-width: 28px;
         padding: 0 7px;
       }
       body.reel-mode .landing-settings-popover {
@@ -3049,7 +3605,6 @@
         padding: 0;
       }
       body.reel-mode .landing-panel-scroll {
-        padding: 8px 10px 6px;
         gap: 6px;
         justify-content: flex-start;
       }
@@ -3058,12 +3613,9 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px;
       }
-      body.reel-mode .landing-panel-footer {
-        padding: 6px 10px 8px;
-      }
       body.reel-mode .landing-progression-box {
         right: 10px;
-        top: 48px;
+        top: 46px;
         width: 175px;
       }
       body.reel-mode .start-btn-sub {
@@ -5932,66 +6484,7 @@
         }
       }
 
-      /* =====================================================================
-         GLOBAL LEADERBOARD, RIDER NAME & SUMMARY HIGHSCORE (Issue #29)
-         ===================================================================== */
-      .landing-aux-pill-gold {
-        border-color: rgba(250, 204, 21, 0.44);
-        color: #fde68a;
-        background: linear-gradient(180deg, rgba(250, 204, 21, 0.16) 0%, rgba(245, 158, 11, 0.08) 100%);
-      }
-      .landing-aux-pill-gold:hover {
-        border-color: #fde047;
-        color: #fef9c3;
-        background: linear-gradient(180deg, rgba(250, 204, 21, 0.26) 0%, rgba(245, 158, 11, 0.16) 100%);
-      }
-
-      .landing-rider-label {
-        font-family: var(--font-hud);
-        font-size: 11px;
-        font-weight: 800;
-        line-height: 1;
-        flex-shrink: 0;
-      }
-      .landing-rider-input {
-        width: 104px;
-        min-width: 0;
-        background: transparent;
-        border: none;
-        padding: 0;
-        font-family: var(--font-hud);
-        font-size: 12.5px;
-        font-weight: 800;
-        letter-spacing: 0.04em;
-        color: #f8fafc;
-        outline: none;
-      }
-      .landing-rider-input::placeholder {
-        color: #94a3b8;
-        font-weight: 700;
-        font-size: 11.5px;
-      }
-      @media (max-width: 820px), (orientation: portrait) {
-        .landing-rider-label {
-          font-size: 10px;
-        }
-        .landing-rider-input {
-          width: 100%;
-          font-size: 11px;
-        }
-        .landing-rider-input::placeholder {
-          font-size: 10px;
-        }
-      }
-      @media (max-height: 540px) and (orientation: landscape), (pointer: coarse) and (orientation: landscape) and (max-height: 640px) {
-        .landing-rider-input {
-          width: 100%;
-          font-size: 11px;
-        }
-        .landing-rider-input::placeholder {
-          font-size: 10px;
-        }
-      }
+      /* Global Leaderboard & Modal Overrides (Issue #29 — 90s zine styling preserved) */
 
       /* Leaderboard Modal (#leaderboard-modal) */
       .lb-modal-overlay {
@@ -6736,31 +7229,40 @@
         <span class="mobile-rotate-dismiss" aria-hidden="true">&times;</span>
       </div>
 
-      <!-- Landing Page (AAA Surfskate Showroom Overlay) -->
+      <!-- Landing Page (90s Skate-Zine Showroom Overlay) -->
       <div id="landing-overlay">
         <canvas id="landing-skater-canvas"></canvas>
 
-        <!-- Top Bar: Editorial SRFSK8 Lockup + Edition + Rank (left) | Unified Utility Bar (right) -->
+        <!-- Top Bar: 90s Comic SRFSK8 Logo + BETA Sticker + Slanted Cyan Rider/Rank Bar (left) | Neon Utility Pills (right) -->
         <header class="landing-top-bar">
           <div class="landing-brand-wrap">
-            <h1 class="landing-title">SRFSK8</h1>
-            <span class="landing-beta-badge">MUNICH × CALIFORNIA // 3D SURFSKATE</span>
-            <div class="landing-rank-badge" id="landing-rank-badge">🥉 LVL 1 • GROM</div>
+            <h1 class="landing-title" aria-label="SRFSK8">
+              <span class="landing-title-pink" aria-hidden="true">SRFSK8</span>
+              <span class="landing-title-stroke" aria-hidden="true">SRFSK8</span>
+              <span class="landing-title-grad">SRFSK8</span>
+            </h1>
+            <span class="landing-beta-badge">BETA</span>
+            <div class="landing-rider-rank-bar">
+              <div class="landing-rider-rank-inner">
+                <div class="landing-nickname-pill" title="Rider Nickname">
+                  <label for="landing-player-name" class="landing-rider-label" aria-label="Rider Name">✎</label>
+                  <input
+                    id="landing-player-name"
+                    type="text"
+                    class="landing-rider-input"
+                    maxlength="16"
+                    autocomplete="nickname"
+                    spellcheck="false"
+                    placeholder="Rider Name"
+                    data-i18n-placeholder="landing.riderPlaceholder"
+                  />
+                </div>
+                <span class="rider-rank-sep" aria-hidden="true">&bull;</span>
+                <div class="landing-rank-badge" id="landing-rank-badge">🥉 LVL 1 • GROM</div>
+              </div>
+            </div>
           </div>
           <nav class="landing-utility-nav" aria-label="Game Utilities">
-            <div class="landing-nickname-pill" title="Rider Nickname">
-              <label for="landing-player-name" class="landing-rider-label" aria-label="Rider Name">🏷️</label>
-              <input
-                id="landing-player-name"
-                type="text"
-                class="landing-rider-input"
-                maxlength="16"
-                autocomplete="nickname"
-                spellcheck="false"
-                placeholder="Rider Name"
-                data-i18n-placeholder="landing.riderPlaceholder"
-              />
-            </div>
             <button id="btn-leaderboard" type="button" class="landing-aux-pill landing-aux-pill-gold" title="Global Top Scores / Leaderboard" data-i18n-title="nav.leaderboardTitle">
               <span class="aux-icon" aria-hidden="true">🏆</span><span class="aux-text" data-i18n="nav.leaderboard">TOP SCORES</span>
             </button>
@@ -6848,12 +7350,11 @@
           </nav>
         </header>
 
-        <!-- Left Side Dark-Glass Showroom Panel (Park, Rider, Board, Mode, CTA) -->
+        <!-- Left Side 90s Zine Module Stack (SKATER -> SKATEPARK -> BOARD -> GAME MODE + DROP IN) -->
         <aside class="landing-control-panel" id="landing-control-panel">
           <div class="landing-panel-scroll">
-            <!-- Step 1: Setup Showroom -->
             <div class="landing-panel-section landing-setup-section" id="landing-select-board">
-              <div class="landing-section-header">
+              <div class="landing-section-header landing-setup-header-legacy">
                 <div class="section-title-wrap">
                   <span class="step-badge">1</span>
                   <span class="section-title" data-i18n="landing.setup">SETUP</span>
@@ -6862,8 +7363,27 @@
               </div>
 
               <div class="landing-setup-stack">
-                <!-- 1) Hero Skatepark Destination Card -->
-                <div class="sel-section active" id="sel-section-skatepark">
+                <!-- 1) SKATER Zine Card (Cyan Border + Hot-Magenta Arrows + Segmented Arcade Meters) -->
+                <div class="sel-section active" id="sel-section-skater">
+                  <div class="sel-card-head">
+                    <div class="sel-row-label" data-i18n="landing.skater">SKATER</div>
+                    <span class="sel-index-chip" id="landing-skater-index">1 / 3</span>
+                  </div>
+                  <div class="sel-picker">
+                    <button class="sel-arrow" data-kind="skater" data-dir="-1" aria-label="Previous skater">&#10094;</button>
+                    <div class="sel-info-center">
+                      <span class="sel-player-name" id="landing-skater-name">LUKAS</span>
+                      <div class="board-tagline skater-tagline hidden" id="landing-skater-tagline"></div>
+                    </div>
+                    <button class="sel-arrow" data-kind="skater" data-dir="1" aria-label="Next skater">&#10095;</button>
+                  </div>
+                  <div class="sel-stats" id="landing-skater-stats"></div>
+                </div>
+
+                <!-- 2) SKATEPARK Zine Card (Vans Checkerboard Strips + Tilted Polaroid Frame) -->
+                <div class="sel-section" id="sel-section-skatepark">
+                  <div class="zine-checker-tr" aria-hidden="true"></div>
+                  <div class="zine-checker-bl" aria-hidden="true"></div>
                   <div class="sel-card-head">
                     <div class="sel-row-label" data-i18n="landing.skatepark">SKATEPARK</div>
                     <div class="sel-card-meta">
@@ -6874,20 +7394,24 @@
                   <div class="sel-picker">
                     <button class="sel-arrow" data-kind="skatepark" data-dir="-1" aria-label="Previous skatepark">&#10094;</button>
                     <div class="sel-park-center">
-                      <div class="sel-subtitle" id="landing-park-subtitle">AIRPORT SKATEPARK</div>
-                      <div class="slot-display-wrap park-slot-wrap" id="park-slot-wrap">
-                        <div class="slot-view slot-thumb-view active" id="park-thumb-view">
-                          <img id="landing-park-thumb" src="./textures/airport_thumb.png?v=2" alt="AIRPORT SKATEPARK" class="park-thumb" />
+                      <div class="park-polaroid-frame">
+                        <div class="slot-display-wrap park-slot-wrap" id="park-slot-wrap">
+                          <div class="slot-view slot-thumb-view active" id="park-thumb-view">
+                            <img id="landing-park-thumb" src="./textures/airport_thumb.png?v=2" alt="AIRPORT SKATEPARK" class="park-thumb" />
+                          </div>
+                          <div class="slot-view slot-notice-view" id="park-notice-view">
+                            <div class="notice-badge">
+                              <svg class="notice-ig-icon" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689-.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+                              <span data-i18n="landing.moreToCome">MORE TO COME!</span>
+                            </div>
+                            <div class="notice-text" data-i18n-html="landing.noticePark">
+                              Tell us on <a href="https://www.instagram.com/surfskate_munich/" target="_blank" rel="noopener noreferrer">@surfskate_munich</a> which <strong>skatepark</strong> you want to see next!
+                            </div>
+                            <button class="notice-dismiss" id="park-notice-dismiss" title="Show photo" data-i18n-title="landing.showPhoto">&times;</button>
+                          </div>
                         </div>
-                        <div class="slot-view slot-notice-view" id="park-notice-view">
-                          <div class="notice-badge">
-                            <svg class="notice-ig-icon" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689-.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                            <span data-i18n="landing.moreToCome">MORE TO COME!</span>
-                          </div>
-                          <div class="notice-text" data-i18n-html="landing.noticePark">
-                            Tell us on <a href="https://www.instagram.com/surfskate_munich/" target="_blank" rel="noopener noreferrer">@surfskate_munich</a> which <strong>skatepark</strong> you want to see next!
-                          </div>
-                          <button class="notice-dismiss" id="park-notice-dismiss" title="Show photo" data-i18n-title="landing.showPhoto">&times;</button>
+                        <div class="park-polaroid-caption">
+                          <div class="sel-subtitle" id="landing-park-subtitle">AIRPORT SKATEPARK</div>
                         </div>
                       </div>
                     </div>
@@ -6895,62 +7419,35 @@
                   </div>
                 </div>
 
-                <!-- 2) Rider & Surfskate Deck Showcase -->
+                <!-- 3) BOARD Zine Card (Cyan Border + Full-Width Sunset Stripes + 1:1 Deck SVG) -->
                 <div class="landing-rider-deck-grid">
-                  <!-- Rider -->
-                  <div class="sel-section" id="sel-section-skater">
-                    <div class="sel-card-head">
-                      <div class="sel-row-label" data-i18n="landing.skater">RIDER</div>
-                      <span class="sel-index-chip" id="landing-skater-index">1 / 3</span>
-                    </div>
-                    <div class="sel-picker">
-                      <button class="sel-arrow" data-kind="skater" data-dir="-1" aria-label="Previous skater">&#10094;</button>
-                      <div class="sel-info-center">
-                        <span class="sel-player-name" id="landing-skater-name">LUKAS</span>
-                        <div class="board-tagline skater-tagline hidden" id="landing-skater-tagline"></div>
-                      </div>
-                      <button class="sel-arrow" data-kind="skater" data-dir="1" aria-label="Next skater">&#10095;</button>
-                    </div>
-                    <div class="sel-stats" id="landing-skater-stats"></div>
-                  </div>
-
-                  <!-- Board Quiver -->
                   <div class="sel-section" id="sel-section-board">
                     <div class="sel-card-head">
                       <div class="sel-row-label" data-i18n="landing.board">BOARD</div>
                       <span class="sel-index-chip" id="landing-board-index">1 / 4</span>
                     </div>
-                    <div class="sel-picker">
+                    <div class="sel-board-center">
+                      <div class="sel-subtitle" id="landing-board-name">THE SPIRAL - 32&quot;</div>
+                      <div class="board-tagline" id="landing-board-tagline" data-i18n="board.the_spiral.tagline">Balanced Allrounder • Smooth Wood Flow</div>
+                    </div>
+                    <div class="board-sunset-ribbon">
                       <button class="sel-arrow" data-kind="board" data-dir="-1" aria-label="Previous board">&#10094;</button>
-                      <div class="sel-board-center">
-                        <div class="sel-subtitle" id="landing-board-name">THE SPIRAL - 32&quot;</div>
-                        <div class="board-tagline" id="landing-board-tagline" data-i18n="board.the_spiral.tagline">Balanced Allrounder • Smooth Wood Flow</div>
-                        <div class="slot-display-wrap board-slot-wrap" id="board-slot-wrap">
-                          <div class="slot-view slot-thumb-view active" id="board-icon-view">
-                            <div class="board-icon-wrap" id="board-icon-wrap">
-                              <svg class="board-icon-svg" viewBox="0 0 228 62" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                                <rect x="44" y="4" width="18" height="9" rx="3" fill="#ff6b1a" />
-                                <rect x="44" y="49" width="18" height="9" rx="3" fill="#ff6b1a" />
-                                <rect x="166" y="4" width="18" height="9" rx="3" fill="#ff6b1a" />
-                                <rect x="166" y="49" width="18" height="9" rx="3" fill="#ff6b1a" />
-                                <path d="M20 31 C20 17, 36 12, 62 12 L170 13 C192 14, 206 18, 208 31 C206 44, 192 48, 170 49 L62 50 C36 50, 20 45, 20 31 Z" fill="#d99a5b" stroke="#78350f" stroke-width="1.4" />
-                                <circle cx="114" cy="31" r="14" fill="#181411" stroke="#ff6b1a" stroke-width="1.5" />
-                              </svg>
-                            </div>
+                      <div class="slot-display-wrap board-slot-wrap" id="board-slot-wrap">
+                        <div class="slot-view slot-thumb-view active" id="board-icon-view">
+                          <div class="board-icon-wrap" id="board-icon-wrap"></div>
+                        </div>
+                        <div class="board-lock-badge hidden" id="landing-board-lock">
+                          <span class="board-lock-pill" id="landing-board-lock-text">🔒 LVL 2 (3 MISSIONS)</span>
+                        </div>
+                        <div class="slot-view slot-notice-view" id="board-notice-view">
+                          <div class="notice-badge">
+                            <svg class="notice-ig-icon" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689-.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+                            <span data-i18n="landing.moreToCome">MORE TO COME!</span>
                           </div>
-                          <div class="board-lock-badge hidden" id="landing-board-lock">
-                            <span class="board-lock-pill" id="landing-board-lock-text">🔒 LVL 2 (3 MISSIONS)</span>
+                          <div class="notice-text" data-i18n-html="landing.noticeBoard">
+                            Tell us on <a href="https://www.instagram.com/surfskate_munich/" target="_blank" rel="noopener noreferrer">@surfskate_munich</a> which <strong>board</strong> you want to see next!
                           </div>
-                          <div class="slot-view slot-notice-view" id="board-notice-view">
-                            <div class="notice-badge">
-                              <svg class="notice-ig-icon" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689-.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                              <span data-i18n="landing.moreToCome">MORE TO COME!</span>
-                            </div>
-                            <div class="notice-text" data-i18n-html="landing.noticeBoard">
-                              Tell us on <a href="https://www.instagram.com/surfskate_munich/" target="_blank" rel="noopener noreferrer">@surfskate_munich</a> which <strong>board</strong> you want to see next!
-                            </div>
-                            <button class="notice-dismiss" id="board-notice-dismiss" title="Show board icon" data-i18n-title="landing.showBoard">&times;</button>
-                          </div>
+                          <button class="notice-dismiss" id="board-notice-dismiss" title="Show board icon" data-i18n-title="landing.showBoard">&times;</button>
                         </div>
                       </div>
                       <button class="sel-arrow" data-kind="board" data-dir="1" aria-label="Next board">&#10095;</button>
@@ -6961,57 +7458,77 @@
               </div>
             </div>
 
-            <!-- Step 2: Session Mode Selector -->
-            <div class="landing-panel-section landing-mode-section">
-              <div class="landing-section-header">
-                <div class="section-title-wrap">
-                  <span class="step-badge">2</span>
-                  <span class="section-title" data-i18n="landing.gameMode">GAME MODE</span>
+            <!-- 4) GAME MODE + Sunburst DROP IN [ENTER] Card (Bottom of LEFT column!) -->
+            <div class="landing-mode-cta-card">
+              <div class="landing-panel-section landing-mode-section">
+                <div class="landing-section-header">
+                  <div class="section-title-wrap">
+                    <span class="section-title" data-i18n="landing.gameMode">GAME MODE</span>
+                  </div>
+                </div>
+                <div class="landing-mode-selector" id="landing-mode-selector" role="group" aria-label="Select Game Mode">
+                  <button type="button" class="mode-pill-btn active" data-mode="jam">
+                    <span class="mode-icon">●</span>
+                    <span class="mode-text" data-i18n="landing.modeJam">2-MIN JAM</span>
+                  </button>
+                  <button type="button" class="mode-pill-btn" data-mode="flow_cup">
+                    <span class="mode-icon">🌊</span>
+                    <span class="mode-text" data-i18n="landing.modeFlowCup">FLOW CUP</span>
+                  </button>
+                  <button type="button" class="mode-pill-btn" data-mode="zen">
+                    <span class="mode-icon">🌅</span>
+                    <span class="mode-text" data-i18n="landing.modeZen">FREE SURF</span>
+                  </button>
+                </div>
+                <div class="landing-mode-desc" id="landing-mode-desc">
+                  ⏱️ 120s Highscore Hunt — Carve hot-spots, land tricks &amp; collect pretzels.
                 </div>
               </div>
-              <div class="landing-mode-selector" id="landing-mode-selector" role="group" aria-label="Select Game Mode">
-                <button type="button" class="mode-pill-btn active" data-mode="jam">
-                  <span class="mode-icon">⏱️</span>
-                  <span class="mode-text" data-i18n="landing.modeJam">2-MIN JAM</span>
-                </button>
-                <button type="button" class="mode-pill-btn" data-mode="flow_cup">
-                  <span class="mode-icon">🌊</span>
-                  <span class="mode-text" data-i18n="landing.modeFlowCup">FLOW CUP</span>
-                </button>
-                <button type="button" class="mode-pill-btn" data-mode="zen">
-                  <span class="mode-icon">🌅</span>
-                  <span class="mode-text" data-i18n="landing.modeZen">FREE SURF</span>
-                </button>
-              </div>
-              <div class="landing-mode-desc" id="landing-mode-desc">
-                ⏱️ 120s Highscore Hunt — Carve hot-spots, land tricks &amp; collect pretzels.
+
+              <div class="landing-panel-footer">
+                <div class="landing-cta-wrap">
+                  <!-- Original Comic Skate-Hand Peace/Shaka Sticker overlapping bottom-left -->
+                  <svg class="start-btn-shaka-sticker" viewBox="0 0 64 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <!-- White die-cut sticker halo -->
+                    <path d="M22 6 C18 6 16 10 18 16 L21 26 L15 16 C12 11 7 14 9 20 L16 33 L10 31 C5 30 3 36 8 40 L18 48 C22 54 27 59 35 60 C46 61 55 53 56 41 L57 26 C57 21 51 20 50 25 L48 31 L48 16 C48 10 42 10 41 16 L40 28 L33 10 C31 4 25 5 26 11 L29 24 L26 10 C25 7 23 6 22 6 Z" fill="#ffffff" stroke="#090a10" stroke-width="5" stroke-linejoin="round"/>
+                    <!-- Comic skin hand -->
+                    <path d="M16 34 C11 24 8 18 11 15 C14 13 18 17 22 25 L20 12 C19 7 24 6 26 11 L30 25 L31 11 C31 6 37 6 37 11 L38 28 L44 22 C47 19 52 22 49 28 L44 37 L53 33 C57 31 60 36 55 41 L47 50 C42 56 35 58 27 57 C19 56 14 49 12 41 L9 36 C7 33 11 29 16 34 Z" fill="#f7b78a" stroke="#090a10" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+                    <!-- Palm & knuckle comic ink lines -->
+                    <path d="M23 36 C27 33 34 33 38 37 M26 42 C30 40 35 41 37 45 M22 25 L29 28 M30 25 L37 28" stroke="#090a10" stroke-width="2" stroke-linecap="round"/>
+                    <!-- Cute coral bracelet accent -->
+                    <path d="M21 55 L43 56" stroke="#ff2bd6" stroke-width="3.2" stroke-linecap="round"/>
+                  </svg>
+                  <button id="landing-start-btn" type="button" aria-label="Drop In / Start Game">
+                    <span class="start-btn-skew-wrap">
+                      <span class="start-btn-icon">⚡</span>
+                      <span class="start-btn-label" data-i18n="landing.dropIn">DROP IN</span>
+                      <span class="start-btn-sub" data-i18n="landing.pressEnter">ENTER</span>
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-
-          <!-- Always-Pinned Primary CTA Footer -->
-          <div class="landing-panel-footer">
-            <button id="landing-start-btn" type="button" aria-label="Drop In / Start Game">
-              <span class="start-btn-skew-wrap">
-                <span class="start-btn-icon">⚡</span>
-                <span class="start-btn-label" data-i18n="landing.dropIn">DROP IN</span>
-                <span class="start-btn-sub" data-i18n="landing.pressEnter">ENTER</span>
-              </span>
-            </button>
-          </div>
         </aside>
 
-        <!-- Top Right Challenges Card -->
+        <!-- Top Right Taped Zine Challenges Card -->
         <div class="landing-progression-box" id="landing-progression-box">
+          <div class="zine-tape-strip zine-tape-tr" aria-hidden="true"></div>
+          <div class="zine-tape-strip zine-tape-bl" aria-hidden="true"></div>
           <div class="landing-section-header" id="landing-missions-header">
             <div class="section-title-wrap">
-              <span class="step-badge">🎯</span>
+              <span class="step-badge">⚡</span>
               <span class="section-title" data-i18n="landing.challenges">CHALLENGES</span>
             </div>
             <span class="landing-missions-counter" id="landing-missions-count">0/3 DONE</span>
           </div>
           <div class="landing-missions-list" id="landing-missions-list">
             <!-- Dynamically populated by LandingPage.updateProgressionDisplay -->
+          </div>
+          <div class="zine-advisory-sticker" aria-hidden="true">
+            <span class="zine-adv-top">SKATE</span>
+            <span class="zine-adv-mid">ADVISORY</span>
+            <span class="zine-adv-bot">PURE FLOW</span>
           </div>
         </div>
 

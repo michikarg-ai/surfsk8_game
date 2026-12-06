@@ -89,13 +89,19 @@ const PARK_WANTED_CONFIGS: Record<WantedParkId, ParkWantedConfig> = {
     signs: [
       { id: 1, label: 'NW Boardwalk Rim', x: -18.0, z: -18.5, yaw: 0.65 },
       { id: 2, label: 'South Ocean Promenade', x: -2.0, z: 19.2, yaw: 3.14 },
-      { id: 3, label: 'NE Boardwalk Plaza', x: 25.0, z: -18.0, yaw: -0.65 },
+      { id: 3, label: 'North Mini-Ramp Plaza', x: 18.0, z: -61.8, yaw: -0.35 },
     ],
-    // Flat NW Corner Apron right off the North Boardwalk
+    // Flat NW Corner Apron right off the Bowl North Rim
     payNSpray: { x: -26.5, z: -18.0 },
     flashlightLoop: [
       [-24.0, -17.5],
-      [2.0, -17.5],
+      [-29.5, -24.0],
+      [-29.5, -45.5],
+      [-28.0, -61.5],
+      [0.0, -62.0],
+      [28.0, -61.5],
+      [29.5, -45.5],
+      [29.5, -24.0],
       [22.5, -17.0],
       [19.0, 18.0],
       [-16.0, 18.5],
@@ -108,8 +114,13 @@ const PARK_WANTED_CONFIGS: Record<WantedParkId, ParkWantedConfig> = {
       [19.0, 18.0],
       [-16.0, 18.5],
       [-28.5, 14.5],
+      [-29.5, -45.5],
+      [29.5, -45.5],
+      [0.0, -62.0],
+      [-28.0, -61.5],
+      [28.0, -61.5],
     ],
-    bounds: { xMin: -31.0, xMax: 31.0, zMin: -21.0, zMax: 21.0 },
+    bounds: { xMin: -31.0, xMax: 31.0, zMin: -63.0, zMax: 21.0 },
   },
 };
 

@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
+const BEACH_DECK_CENTER_Z = -21.0;
 const BEACH_SAND_BOUND_X = 32.0;
-const BEACH_SAND_BOUND_Z = 22.0;
+const BEACH_SAND_BOUND_Z = 43.0;
 const BEACH_DECK_CORNER_R = 3.2;
 
 function isIOSOrMobileDevice(): boolean {
@@ -28,13 +29,13 @@ function smoothstep5(t: number): number {
 }
 
 /**
- * Exact TypeScript replica of `rounded_box_sdf(x, z, 32.0, 22.0, 3.2)` from
- * `scripts/generate_pacifica_bowl.py`.
+ * Exact TypeScript replica of `rounded_box_sdf(x, z + 21.0, 32.0, 43.0, 3.2)` from
+ * `scripts/generate_pacifica_bowl.py` (`[-32, 32] x [-64, 22]`).
  * Returns `< 0` inside the concrete skatepark deck, `> 0` on the surrounding beach sand.
  */
 export function evaluatePacificaDeckSdf(x: number, z: number): number {
   const qx = Math.abs(x) - (BEACH_SAND_BOUND_X - BEACH_DECK_CORNER_R);
-  const qz = Math.abs(z) - (BEACH_SAND_BOUND_Z - BEACH_DECK_CORNER_R);
+  const qz = Math.abs(z - BEACH_DECK_CENTER_Z) - (BEACH_SAND_BOUND_Z - BEACH_DECK_CORNER_R);
   const outside = Math.hypot(Math.max(qx, 0), Math.max(qz, 0));
   const inside = Math.min(Math.max(qx, qz), 0);
   return outside + inside - BEACH_DECK_CORNER_R;
@@ -43,7 +44,7 @@ export function evaluatePacificaDeckSdf(x: number, z: number): number {
 /**
  * Exact TypeScript replica of the analytical beach sand elevation formula from
  * `scripts/generate_pacifica_bowl.py` (`evaluate_surface_details`) outside the
- * `[-32, 32] x [-22, 22]` concrete deck, including the shoreline slope down to
+ * `[-32, 32] x [-64, 22]` concrete deck, including the shoreline slope down to
  * `ocean_y = -0.46m` at `z = 28.98m` and East/West coastal dunes.
  */
 export function samplePacificaBeachY(x: number, z: number): number {
@@ -53,11 +54,11 @@ export function samplePacificaBeachY(x: number, z: number): number {
   const sandDunes =
     0.22 * Math.sin(x * 0.13 + 0.5) * Math.cos(z * 0.15 - 0.3) +
     0.14 * Math.cos((x + z) * 0.19) +
-    0.32 * smoothstep5(Math.max(Math.abs(x) - 35.0, -z - 25.0) / 8.0);
+    0.32 * smoothstep5(Math.max(Math.abs(x) - 35.0, -z - 67.0) / 8.0);
 
   const duneWeight =
     smoothstep5((dDeck - 2.2) / 5.0) * (1 - smoothstep5((z - 20.0) / 6.0));
-  const farFade = 1 - smoothstep5((Math.hypot(x, z) - 62.0) / 30.0);
+  const farFade = 1 - smoothstep5((Math.hypot(x, z + 21.0) - 78.0) / 30.0);
   const oceanSlope = -0.92 * smoothstep5((z - 22.5) / 14.5);
 
   const sandBase =
@@ -1989,10 +1990,10 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       appearance: FigureAppearance;
     }> = [
       {
-        // Spectator 1: Watching NW Clover Cradle & Deep End
-        x: -12.5,
-        z: -23.8,
-        lookX: -10.0,
+        // Spectator 1: West Plaza Edge watching Deep End & NW Wave
+        x: -33.8,
+        z: -12.0,
+        lookX: -18.0,
         lookZ: 2.0,
         idleStyle: 'one_hand_hip',
         cheerStyle: 'high_v_shaka',
@@ -2015,11 +2016,11 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
         },
       },
       {
-        // Spectator 2: Watching Mid-South & Deep End
-        x: -4.2,
-        z: -23.9,
-        lookX: -6.0,
-        lookZ: 4.0,
+        // Spectator 2: West Plaza Edge watching West Pumptrack Berm & Rollers
+        x: -33.8,
+        z: -33.5,
+        lookX: -16.0,
+        lookZ: -33.75,
         idleStyle: 'hands_on_hips',
         cheerStyle: 'high_wave_pump',
         staggerDelay: 0.08,
@@ -2041,11 +2042,11 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
         },
       },
       {
-        // Spectator 3 (Desktop): Watching Entry Roll-In & Snake Bend
-        x: 3.2,
-        z: -23.8,
-        lookX: 5.0,
-        lookZ: 2.0,
+        // Spectator 3 (Desktop): East Plaza Edge near Taco Truck watching East Pumptrack Berm
+        x: 33.9,
+        z: -31.2,
+        lookX: 20.0,
+        lookZ: -33.75,
         idleStyle: 'relaxed',
         cheerStyle: 'high_v_shaka',
         staggerDelay: 0.15,
@@ -2067,11 +2068,11 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
         },
       },
       {
-        // Spectator 4 (Desktop): Watching Entry Roll-In & East Big Wave
-        x: 18.5,
-        z: -23.9,
-        lookX: 22.0,
-        lookZ: 2.0,
+        // Spectator 4 (Desktop): East Plaza Edge watching Pumptrack North Straight & Berm
+        x: 33.9,
+        z: -34.0,
+        lookX: 14.0,
+        lookZ: -38.5,
         idleStyle: 'hands_on_hips',
         cheerStyle: 'double_fist_pump',
         staggerDelay: 0.05,
@@ -2851,7 +2852,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     for (let i = 0; i < this.allRigs.length; i++) {
       const rig = this.allRigs[i];
       const fx = rig.worldX + rig.separationX;
-      const fz = THREE.MathUtils.clamp(rig.worldZ + rig.separationZ, -40, 27.85);
+      const fz = THREE.MathUtils.clamp(rig.worldZ + rig.separationZ, -75, 27.85);
       const fy = this.alignShadowToSandSlope(
         rig.contactShadow,
         fx,

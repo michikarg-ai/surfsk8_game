@@ -6,6 +6,8 @@ export type SurfBoardId =
   | 'sunset_cruiser'
   | 'golden_pretzel';
 
+export type SurfBoardTailShape = 'squash' | 'swallowtail' | 'pintail' | 'pool_squash';
+
 export interface BoardUnlockProgress {
   rankLevel: number;
   totalCompletedMissions: number;
@@ -41,6 +43,7 @@ export interface SurfBoardSpec {
     x: number;
     z: number;
   };
+  tailShape: SurfBoardTailShape;
   goldTrail: boolean;
   metallic?: boolean;
   unlockKey?: TranslationKey;
@@ -59,6 +62,7 @@ export const SURF_BOARDS: SurfBoardSpec[] = [
     physics: { carveScale: 1.0, speedScale: 1.0, pumpScale: 1.0, popScale: 1.0 },
     wheelColor: '#ff6b1a',
     deckScale: { x: 1.0, z: 1.0 },
+    tailShape: 'squash',
     goldTrail: false,
     svgColors: {
       woodStops: ['#f6d3ab', '#e2ab70', '#c68a4b', '#996024'],
@@ -77,6 +81,7 @@ export const SURF_BOARDS: SurfBoardSpec[] = [
     physics: { carveScale: 1.1, speedScale: 0.98, pumpScale: 1.05, popScale: 1.04 },
     wheelColor: '#00e5d4',
     deckScale: { x: 0.96, z: 0.92 },
+    tailShape: 'swallowtail',
     goldTrail: false,
     unlockKey: 'board.unlockSwallowtail',
     svgColors: {
@@ -96,6 +101,7 @@ export const SURF_BOARDS: SurfBoardSpec[] = [
     physics: { carveScale: 0.95, speedScale: 1.08, pumpScale: 1.07, popScale: 1.06 },
     wheelColor: '#ff3d8a',
     deckScale: { x: 1.04, z: 1.09 },
+    tailShape: 'pintail',
     goldTrail: false,
     unlockKey: 'board.unlockSunset',
     svgColors: {
@@ -115,6 +121,7 @@ export const SURF_BOARDS: SurfBoardSpec[] = [
     physics: { carveScale: 1.06, speedScale: 1.06, pumpScale: 1.06, popScale: 1.06 },
     wheelColor: '#ffd54a',
     deckScale: { x: 1.02, z: 1.02 },
+    tailShape: 'pool_squash',
     goldTrail: true,
     metallic: true,
     unlockKey: 'board.unlockGolden',
@@ -168,4 +175,235 @@ export function setSelectedBoardId(id: SurfBoardId): void {
   } catch {
     // Ignore storage access errors
   }
+}
+
+/**
+ * Exact 2D deck half-width samples [zMeters, halfWidthMeters] extracted directly
+ * from the in-game 3D DeckMesh in public/models/skater.glb (+Z = nose, -Z = tail).
+ */
+export const IN_GAME_DECK_NOSE_CHEST_SAMPLES: ReadonlyArray<[number, number]> = [
+  [0.420, 0.0000],
+  [0.416, 0.0228],
+  [0.406, 0.0449],
+  [0.388, 0.0656],
+  [0.364, 0.0844],
+  [0.333, 0.1006],
+  [0.297, 0.1139],
+  [0.256, 0.1240],
+  [0.210, 0.1308],
+  [0.161, 0.1346],
+  [0.109, 0.1359],
+  [0.082, 0.1360],
+  [0.027, 0.1349],
+];
+
+const SQUASH_TAIL_SAMPLES: ReadonlyArray<[number, number]> = [
+  [-0.027, 0.1331],
+  [-0.082, 0.1309],
+  [-0.135, 0.1283],
+  [-0.186, 0.1256],
+  [-0.233, 0.1229],
+  [-0.277, 0.1202],
+  [-0.316, 0.1177],
+  [-0.349, 0.1154],
+  [-0.377, 0.1135],
+  [-0.398, 0.1121],
+  [-0.412, 0.1097],
+  [-0.420, 0.1027],
+  [-0.424, 0.0660],
+  [-0.425, 0.0000],
+];
+
+const SWALLOWTAIL_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
+  [-0.027, 0.1331],
+  [-0.082, 0.1308],
+  [-0.135, 0.1282],
+  [-0.186, 0.1255],
+  [-0.233, 0.1228],
+  [-0.277, 0.1201],
+  [-0.316, 0.1174],
+  [-0.354, 0.1145],
+  [-0.390, 0.1112],
+  [-0.418, 0.1060],
+  [-0.425, 0.0980],
+  // Crisp swallowtail V-notch to centerline
+  [-0.356, 0.0000],
+];
+
+const PINTAIL_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
+  [-0.027, 0.1318],
+  [-0.082, 0.1254],
+  [-0.135, 0.1176],
+  [-0.186, 0.1088],
+  [-0.233, 0.0988],
+  [-0.277, 0.0878],
+  [-0.316, 0.0758],
+  [-0.349, 0.0630],
+  [-0.377, 0.0494],
+  [-0.398, 0.0348],
+  [-0.414, 0.0205],
+  [-0.425, 0.0000],
+];
+
+const POOL_SQUASH_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
+  [-0.027, 0.1338],
+  [-0.082, 0.1322],
+  [-0.135, 0.1304],
+  [-0.186, 0.1285],
+  [-0.233, 0.1266],
+  [-0.277, 0.1246],
+  [-0.316, 0.1227],
+  [-0.349, 0.1208],
+  [-0.377, 0.1188],
+  [-0.398, 0.1165],
+  [-0.413, 0.1118],
+  [-0.421, 0.0990],
+  [-0.4245, 0.0580],
+  [-0.425, 0.0000],
+];
+
+function getAftSamples(tailShape: SurfBoardTailShape): ReadonlyArray<[number, number]> {
+  switch (tailShape) {
+    case 'swallowtail':
+      return SWALLOWTAIL_AFT_SAMPLES;
+    case 'pintail':
+      return PINTAIL_AFT_SAMPLES;
+    case 'pool_squash':
+      return POOL_SQUASH_AFT_SAMPLES;
+    case 'squash':
+    default:
+      return SQUASH_TAIL_SAMPLES;
+  }
+}
+
+export interface SurfBoardSvgGeometry {
+  deckPath: string;
+  insetPath: string;
+  noseX: number;
+  tailX: number;
+  centerX: number;
+  centerY: number;
+  maxHalfHeight: number;
+  frontPivotX: number;
+  frontAxleX: number;
+  rearPivotX: number;
+  rearAxleX: number;
+  wheelCenterOffsetY: number;
+  wheelHalfLen: number;
+  wheelHalfThick: number;
+  axleLocknutY: number;
+  swallowWingTipX: number;
+  swallowWingTipYTop: number;
+  swallowWingTipYBot: number;
+  swallowNotchVertexX: number;
+}
+
+function buildSmoothClosedSvgPath(
+  pts: ReadonlyArray<[number, number]>,
+  sharpIndices?: Set<number>
+): string {
+  const n = pts.length;
+  if (n < 3) return '';
+  const fmt = (v: number) => v.toFixed(1);
+  let d = `M${fmt(pts[0][0])} ${fmt(pts[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const p3 = pts[(i + 2) % n];
+    if (sharpIndices && (sharpIndices.has(i) || sharpIndices.has((i + 1) % n))) {
+      d += ` L${fmt(p2[0])} ${fmt(p2[1])}`;
+      continue;
+    }
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C${fmt(c1x)} ${fmt(c1y)}, ${fmt(c2x)} ${fmt(c2y)}, ${fmt(p2[0])} ${fmt(p2[1])}`;
+  }
+  return `${d} Z`;
+}
+
+/**
+ * Compute exact 1:1 2D bottom-up surfskate SVG geometry in viewBox 320x100
+ * directly from the 3D in-game deck contour, deckScale, and SkaterVisuals truck/wheel offsets.
+ */
+export function buildSurfBoardSvgGeometry(board: SurfBoardSpec): SurfBoardSvgGeometry {
+  const scale = 312;
+  const centerX = 160;
+  const centerY = 50;
+  const sx = board.deckScale.x;
+  const sz = board.deckScale.z;
+
+  const halfOutline = [...IN_GAME_DECK_NOSE_CHEST_SAMPLES, ...getAftSamples(board.tailShape)];
+
+  const buildPath = (insetX: number, insetZ: number): string => {
+    // Top rail: nose tip -> tail tip
+    const topPts: [number, number][] = halfOutline.map(([z, w]) => {
+      const zm = z * sz;
+      const wm = Math.max(0, w * sx - insetX);
+      const adjZ = wm === 0 ? zm - Math.sign(zm) * insetZ : zm;
+      return [centerX - adjZ * scale, centerY - wm * scale];
+    });
+    // Bottom rail: reverse excluding shared centerline endpoints
+    const botPts: [number, number][] = [];
+    for (let i = halfOutline.length - 2; i >= 1; i--) {
+      const [z, w] = halfOutline[i];
+      const zm = z * sz;
+      const wm = Math.max(0, w * sx - insetX);
+      botPts.push([centerX - zm * scale, centerY + wm * scale]);
+    }
+    const allPts = [...topPts, ...botPts];
+
+    let sharpIndices: Set<number> | undefined;
+    if (board.tailShape === 'swallowtail') {
+      // Keep crisp V-notch edges between wingtip -> notch vertex -> lower wingtip
+      const tailWingTopIdx = halfOutline.length - 2;
+      const notchIdx = halfOutline.length - 1;
+      const tailWingBotIdx = halfOutline.length;
+      sharpIndices = new Set([tailWingTopIdx, notchIdx, tailWingBotIdx]);
+    }
+    return buildSmoothClosedSvgPath(allPts, sharpIndices);
+  };
+
+  const noseZ = halfOutline[0][0] * sz;
+  const tailZ = -0.425 * sz;
+  const maxHalfW = Math.max(...halfOutline.map(([, w]) => w)) * sx;
+
+  // Match SkaterVisuals.ts: FrontTruckPivot at +0.25*sz (axle -0.030m aft), RearTruckPivot at -0.25*sz
+  const frontPivotZ = 0.25 * sz;
+  const frontAxleZ = frontPivotZ - 0.030;
+  const rearPivotZ = -0.25 * sz;
+  const rearAxleZ = rearPivotZ;
+
+  // Match skater.glb wheel bounds: center ±0.090m, radius 0.035m, half-thickness 0.025m, locknut ±0.119m
+  const wheelCenterOffsetY = 0.090 * scale;
+  const wheelHalfLen = 0.035 * scale;
+  const wheelHalfThick = 0.024 * scale;
+  const axleLocknutY = 0.119 * scale;
+
+  const wingTipSample = halfOutline[halfOutline.length - 2];
+  const notchSample = halfOutline[halfOutline.length - 1];
+
+  return {
+    deckPath: buildPath(0, 0),
+    insetPath: buildPath(0.011, 0.014),
+    noseX: centerX - noseZ * scale,
+    tailX: centerX - tailZ * scale,
+    centerX,
+    centerY,
+    maxHalfHeight: maxHalfW * scale,
+    frontPivotX: centerX - frontPivotZ * scale,
+    frontAxleX: centerX - frontAxleZ * scale,
+    rearPivotX: centerX - rearPivotZ * scale,
+    rearAxleX: centerX - rearAxleZ * scale,
+    wheelCenterOffsetY,
+    wheelHalfLen,
+    wheelHalfThick,
+    axleLocknutY,
+    swallowWingTipX: centerX - wingTipSample[0] * sz * scale,
+    swallowWingTipYTop: centerY - wingTipSample[1] * sx * scale,
+    swallowWingTipYBot: centerY + wingTipSample[1] * sx * scale,
+    swallowNotchVertexX: centerX - notchSample[0] * sz * scale,
+  };
 }

@@ -281,6 +281,12 @@ export class ParkSurface {
       return 'Airport Street Plaza';
     }
     if (this.parkId === 'pacifica_bowl') {
+      if (z < -47.0) {
+        return 'Long Mini-Ramp';
+      }
+      if (z >= -45.5 && z <= -23.0) {
+        return 'Pacifica Pumptrack';
+      }
       if (h > 0.08 && x > 19.5 && z > -9.0 && z < 18.0) {
         return 'East Big Wave Wall';
       }

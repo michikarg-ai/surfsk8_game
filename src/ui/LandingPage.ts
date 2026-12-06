@@ -6,6 +6,7 @@ import { SkaterStats, SurfskateController } from '../physics/SurfskateController
 import { GameModeId, SkaterRankInfo, SurfMission } from '../progression/SurfProgression';
 import {
   BoardUnlockProgress,
+  buildSurfBoardSvgGeometry,
   getBoardById,
   getSelectedBoardId,
   isBoardUnlocked,
@@ -35,8 +36,8 @@ import {
 } from '../i18n/i18n';
 
 export type SelectorCategory = 'skatepark' | 'skater' | 'board';
-export type LandingFocusRow = 'park' | 'skater' | 'board' | 'mode' | 'start';
-export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['park', 'skater', 'board', 'mode', 'start'];
+export type LandingFocusRow = 'skater' | 'park' | 'board' | 'mode' | 'start';
+export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board', 'mode', 'start'];
 
 export type { SkaterStats };
 
@@ -140,7 +141,7 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
   },
 ];
 
-export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skatepark', 'skater', 'board'];
+export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
 
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
 const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
@@ -456,35 +457,51 @@ export class LandingPage {
 
   private renderStatMicroBars(
     container: HTMLElement,
-    items: Array<{ label: string; value: number }>
+    items: Array<{ label: string; value: number; color?: string }>
   ): void {
+    const SEG_COUNT = 8;
+    const defaultColors = ['#00f0ff', '#ffe600', '#a6ff2e'];
     const existing = container.querySelectorAll<HTMLElement>('.stat-micro');
     if (existing.length === items.length) {
       items.forEach((item, idx) => {
         const el = existing[idx];
+        const color = item.color || defaultColors[idx % defaultColors.length];
+        el.style.setProperty('--stat-color', color);
         const lbl = el.querySelector('.stat-micro-label');
         const val = el.querySelector('.stat-micro-val');
-        const fill = el.querySelector<HTMLElement>('.stat-micro-fill');
         if (lbl) lbl.textContent = item.label;
         if (val) val.textContent = String(item.value);
-        if (fill) fill.style.width = `${Math.max(0, Math.min(100, item.value))}%`;
+        const segs = el.querySelectorAll<HTMLElement>('.stat-micro-seg');
+        const filled = Math.max(1, Math.min(SEG_COUNT, Math.round((item.value / 100) * SEG_COUNT)));
+        if (segs.length === SEG_COUNT) {
+          segs.forEach((seg, sIdx) => {
+            seg.classList.toggle('is-filled', sIdx < filled);
+            seg.classList.toggle('is-tip', sIdx === filled - 1);
+          });
+        }
       });
       return;
     }
     container.innerHTML = items
-      .map(
-        (item) => `
-        <div class="stat-micro">
+      .map((item, idx) => {
+        const color = item.color || defaultColors[idx % defaultColors.length];
+        const filled = Math.max(1, Math.min(SEG_COUNT, Math.round((item.value / 100) * SEG_COUNT)));
+        const segHtml = Array.from({ length: SEG_COUNT }, (_, sIdx) => {
+          const cls = sIdx < filled ? (sIdx === filled - 1 ? 'stat-micro-seg is-filled is-tip' : 'stat-micro-seg is-filled') : 'stat-micro-seg';
+          return `<span class="${cls}"></span>`;
+        }).join('');
+        return `
+        <div class="stat-micro" style="--stat-color:${color}">
           <div class="stat-micro-head">
             <span class="stat-micro-label">${item.label}</span>
             <span class="stat-micro-val">${item.value}</span>
           </div>
           <div class="stat-micro-track">
-            <div class="stat-micro-fill" style="width:${Math.max(0, Math.min(100, item.value))}%"></div>
+            ${segHtml}
           </div>
         </div>
-      `.trim()
-      )
+      `.trim();
+      })
       .join('');
   }
 
@@ -657,9 +674,9 @@ export class LandingPage {
     }
     if (this.boardStatsEl) {
       this.renderStatMicroBars(this.boardStatsEl, [
-        { label: statCarve, value: board.stats.carve },
-        { label: statSpeed, value: board.stats.speed },
-        { label: statPop, value: board.stats.pop },
+        { label: statCarve, value: board.stats.carve, color: '#00f0ff' },
+        { label: statSpeed, value: board.stats.speed, color: '#ffe600' },
+        { label: statPop, value: board.stats.pop, color: '#ff2bd6' },
       ]);
     }
     if (this.boardSlotWrapEl) {
@@ -687,31 +704,23 @@ export class LandingPage {
 
   private buildBoardShowcaseSvg(board: SurfBoardSpec): string {
     const svg = board.svgColors;
+    const geo = buildSurfBoardSvgGeometry(board);
     const isSwallow = board.id === 'isar_swallowtail';
     const isCruiser = board.id === 'sunset_cruiser';
     const isGold = board.id === 'golden_pretzel';
     const hasGlowWheels = isSwallow || isGold;
 
-    // Deck outline path (horizontal bottom-up view: nose left, tail right)
-    const deckPath = isSwallow
-      ? 'M24 31 C24 14, 46 9.5, 76 10 L176 11.5 C192 12, 201 13.5, 204 16 L183 31 L204 46 C201 48.5, 192 50, 176 50.5 L76 52 C46 52.5, 24 48, 24 31 Z'
-      : isCruiser
-        ? 'M6 31 C16 18, 42 11.5, 82 11.5 L168 12.5 C196 13.5, 214 21, 222 31 C214 41, 196 48.5, 168 49.5 L82 50.5 C42 50.5, 16 44, 6 31 Z'
-        : isGold
-          ? 'M16 31 C16 14.5, 38 10.5, 70 10.5 L176 11 C197 12, 210 17, 212 31 C210 45, 197 50, 176 51 L70 51.5 C38 51.5, 16 47.5, 16 31 Z'
-          : 'M18 31 C18 15, 39 11, 68 11 L172 12 C194 13, 208 18, 210 31 C208 44, 194 49, 172 50 L68 51 C39 51, 18 47, 18 31 Z';
+    const cx = geo.centerX;
+    const cy = geo.centerY;
 
-    const frontTruckX = isCruiser ? 54 : isSwallow ? 60 : 56;
-    const rearTruckX = isCruiser ? 174 : isSwallow ? 164 : 170;
-
-    // Build spiral curve points for the_spiral
+    // Hypnotic spiral curve inside center medallion for the_spiral
     let spiralPoints = '';
     if (board.id === 'the_spiral') {
       const pts: string[] = [];
-      for (let a = 0; a <= Math.PI * 6.4; a += 0.28) {
-        const r = 1.0 + a * 0.65;
-        const px = (114 + Math.cos(a) * r).toFixed(1);
-        const py = (31 + Math.sin(a) * r).toFixed(1);
+      for (let a = 0; a <= Math.PI * 6.4; a += 0.25) {
+        const r = 1.2 + a * 0.96;
+        const px = (cx + Math.cos(a) * r).toFixed(1);
+        const py = (cy + Math.sin(a) * r).toFixed(1);
         pts.push(`${a === 0 ? 'M' : 'L'}${px} ${py}`);
       }
       spiralPoints = pts.join(' ');
@@ -728,8 +737,8 @@ export class LandingPage {
       : isCruiser
         ? `<linearGradient id="bsvg-deck-bg" x1="0%" y1="50%" x2="100%" y2="50%">
              <stop offset="0%" stop-color="#2e1065"/>
-             <stop offset="32%" stop-color="#831843"/>
-             <stop offset="62%" stop-color="#ff3d8a"/>
+             <stop offset="30%" stop-color="#831843"/>
+             <stop offset="60%" stop-color="#ff3d8a"/>
              <stop offset="84%" stop-color="#ff7b1c"/>
              <stop offset="100%" stop-color="#ffd54a"/>
            </linearGradient>
@@ -742,7 +751,7 @@ export class LandingPage {
           ? `<linearGradient id="bsvg-deck-bg" x1="0%" y1="0%" x2="100%" y2="100%">
                <stop offset="0%" stop-color="#ecfeff"/>
                <stop offset="28%" stop-color="#99f6e4"/>
-               <stop offset="65%" stop-color="#00e5d4"/>
+               <stop offset="62%" stop-color="#00e5d4"/>
                <stop offset="100%" stop-color="#0f766e"/>
              </linearGradient>`
           : `<linearGradient id="bsvg-deck-bg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -755,75 +764,142 @@ export class LandingPage {
       board.id === 'the_spiral'
         ? `
           <g clip-path="url(#bsvg-deck-clip)">
-            <line x1="22" y1="21" x2="206" y2="22" stroke="rgba(72,34,10,0.2)" stroke-width="1"/>
-            <line x1="22" y1="41" x2="206" y2="40" stroke="rgba(72,34,10,0.2)" stroke-width="1"/>
-            <rect x="18" y="28.5" width="192" height="5" fill="#1c1917"/>
-            <rect x="18" y="30" width="192" height="2" fill="#ff6b1a"/>
-            <circle cx="114" cy="31" r="15.5" fill="#181411" stroke="#fef3c7" stroke-width="1.2"/>
-            <path d="${spiralPoints}" fill="none" stroke="#ff6b1a" stroke-width="2" stroke-linecap="round"/>
+            <line x1="${geo.noseX.toFixed(1)}" y1="26" x2="${geo.tailX.toFixed(1)}" y2="28" stroke="rgba(72,34,10,0.22)" stroke-width="1.3"/>
+            <line x1="${geo.noseX.toFixed(1)}" y1="74" x2="${geo.tailX.toFixed(1)}" y2="72" stroke="rgba(72,34,10,0.22)" stroke-width="1.3"/>
+            <line x1="${geo.noseX.toFixed(1)}" y1="36" x2="${geo.tailX.toFixed(1)}" y2="37" stroke="rgba(72,34,10,0.14)" stroke-width="1"/>
+            <line x1="${geo.noseX.toFixed(1)}" y1="64" x2="${geo.tailX.toFixed(1)}" y2="63" stroke="rgba(72,34,10,0.14)" stroke-width="1"/>
+            <rect x="${(geo.noseX - 2).toFixed(1)}" y="46.2" width="${(geo.tailX - geo.noseX + 4).toFixed(1)}" height="7.6" fill="#1c1917"/>
+            <rect x="${(geo.noseX - 2).toFixed(1)}" y="48.5" width="${(geo.tailX - geo.noseX + 4).toFixed(1)}" height="3" fill="#ff6b1a"/>
+            <circle cx="${cx}" cy="${cy}" r="22.5" fill="#181411" stroke="#fef3c7" stroke-width="1.8"/>
+            <path d="${spiralPoints}" fill="none" stroke="#ff6b1a" stroke-width="2.6" stroke-linecap="round"/>
           </g>
         `
         : board.id === 'isar_swallowtail'
           ? `
             <g clip-path="url(#bsvg-deck-clip)">
-              <rect x="24" y="8" width="44" height="46" fill="#ecfeff"/>
-              <polygon points="72,8 92,8 66,54 46,54" fill="#0891b2"/>
-              <polygon points="94,8 103,8 77,54 68,54" fill="#fef3c7"/>
-              <polygon points="146,8 156,8 132,54 122,54" fill="#083344"/>
-              <polygon points="158,8 167,8 143,54 134,54" fill="#ecfeff"/>
-              <circle cx="114" cy="31" r="14.5" fill="#083344" stroke="#99f6e4" stroke-width="1.4"/>
-              <path d="M103 26.5 Q109 22 114 26 Q119 30 125 25" fill="none" stroke="#ecfeff" stroke-width="1.7" stroke-linecap="round"/>
-              <path d="M102 31.5 Q108 27 114 31 Q120 35 126 30" fill="none" stroke="#00e5d4" stroke-width="1.9" stroke-linecap="round"/>
-              <path d="M103 36.5 Q109 32 114 36 Q119 40 125 35" fill="none" stroke="#ecfeff" stroke-width="1.7" stroke-linecap="round"/>
-              <path d="M204 16 L183 31 L204 46" fill="none" stroke="#083344" stroke-width="2.5"/>
+              <rect x="${(geo.noseX - 4).toFixed(1)}" y="4" width="66" height="92" fill="#ecfeff"/>
+              <polygon points="88,4 114,4 78,96 52,96" fill="#0891b2"/>
+              <polygon points="117,4 129,4 93,96 81,96" fill="#fef3c7"/>
+              <polygon points="198,4 212,4 176,96 162,96" fill="#083344"/>
+              <polygon points="215,4 227,4 191,96 179,96" fill="#ecfeff"/>
+              <circle cx="${cx}" cy="${cy}" r="21" fill="#083344" stroke="#99f6e4" stroke-width="2"/>
+              <path d="M144 43 Q152 36.5 160 42.5 Q168 48.5 176 41" fill="none" stroke="#ecfeff" stroke-width="2.3" stroke-linecap="round"/>
+              <path d="M142 50.5 Q151 44 160 50 Q169 56 178 48.5" fill="none" stroke="#00e5d4" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M144 58 Q152 51.5 160 57.5 Q168 63.5 176 56" fill="none" stroke="#ecfeff" stroke-width="2.3" stroke-linecap="round"/>
+              <path d="M${geo.swallowWingTipX.toFixed(1)} ${geo.swallowWingTipYTop.toFixed(1)} L${geo.swallowNotchVertexX.toFixed(1)} ${cy} L${geo.swallowWingTipX.toFixed(1)} ${geo.swallowWingTipYBot.toFixed(1)}" fill="none" stroke="#083344" stroke-width="4" stroke-linejoin="round"/>
             </g>
           `
           : board.id === 'sunset_cruiser'
             ? `
               <g clip-path="url(#bsvg-deck-clip)">
-                <rect x="6" y="21.5" width="216" height="1.6" fill="rgba(255,255,255,0.32)"/>
-                <rect x="6" y="38.9" width="216" height="1.6" fill="rgba(255,255,255,0.32)"/>
-                <circle cx="112" cy="31" r="14.5" fill="url(#bsvg-sun-disc)" stroke="#3b0764" stroke-width="1.2"/>
-                <rect x="97" y="32" width="30" height="1.7" fill="#3b0764"/>
-                <rect x="97" y="35.5" width="30" height="1.8" fill="#3b0764"/>
-                <rect x="99" y="39" width="26" height="1.8" fill="#3b0764"/>
-                <path d="M188 22 L196 31 L188 40 M197 23 L204 31 L197 39" fill="none" stroke="#fef08a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="${(geo.noseX - 4).toFixed(1)}" y="35.5" width="${(geo.tailX - geo.noseX + 8).toFixed(1)}" height="2.4" fill="rgba(255,255,255,0.36)"/>
+                <rect x="${(geo.noseX - 4).toFixed(1)}" y="62.1" width="${(geo.tailX - geo.noseX + 8).toFixed(1)}" height="2.4" fill="rgba(255,255,255,0.36)"/>
+                <circle cx="${cx}" cy="${cy}" r="21.5" fill="url(#bsvg-sun-disc)" stroke="#3b0764" stroke-width="1.8"/>
+                <rect x="${cx - 21}" y="${cy + 2}" width="42" height="2.4" fill="#3b0764"/>
+                <rect x="${cx - 21}" y="${cy + 7}" width="42" height="2.5" fill="#3b0764"/>
+                <rect x="${cx - 18}" y="${cy + 12}" width="36" height="2.5" fill="#3b0764"/>
+                <path d="M254 38 L266 50 L254 62 M266 40 L277 50 L266 60" fill="none" stroke="#fef08a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
               </g>
             `
             : `
               <g clip-path="url(#bsvg-deck-clip)">
-                <line x1="18" y1="17" x2="210" y2="17" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
-                <line x1="18" y1="24" x2="210" y2="24" stroke="rgba(120,53,15,0.16)" stroke-width="1"/>
-                <line x1="18" y1="38" x2="210" y2="38" stroke="rgba(120,53,15,0.16)" stroke-width="1"/>
-                <line x1="18" y1="45" x2="210" y2="45" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
-                <path d="M32 31 C32 19, 48 14.5, 72 14.5 L174 15 C191 15.5, 202 19.5, 204 31 C202 42.5, 191 46.5, 174 47 L72 47.5 C48 47.5, 32 43, 32 31 Z" fill="none" stroke="#17130d" stroke-width="1.8"/>
-                <circle cx="114" cy="31" r="15.5" fill="#17130d" stroke="#fef08a" stroke-width="1.4"/>
-                <path d="M114 39.5 C102 39.5, 100 28.5, 107 23.5 C111.5 20, 116.5 26.5, 119 33 C121 38, 124.5 37, 125 32 C125.5 27, 121.5 22, 116.5 23 C112.5 24, 110.5 30.5, 108.5 34 C106 38, 109 39.5, 114 39.5 Z" fill="none" stroke="#ffd54a" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx="106.5" cy="27.5" r="0.9" fill="#fefce8"/>
-                <circle cx="121.5" cy="27.5" r="0.9" fill="#fefce8"/>
-                <circle cx="114" cy="25" r="0.9" fill="#fefce8"/>
+                <line x1="20" y1="24" x2="300" y2="24" stroke="rgba(255,255,255,0.28)" stroke-width="1.4"/>
+                <line x1="20" y1="36" x2="300" y2="36" stroke="rgba(120,53,15,0.18)" stroke-width="1.2"/>
+                <line x1="20" y1="64" x2="300" y2="64" stroke="rgba(120,53,15,0.18)" stroke-width="1.2"/>
+                <line x1="20" y1="76" x2="300" y2="76" stroke="rgba(255,255,255,0.28)" stroke-width="1.4"/>
+                <path d="${geo.insetPath}" fill="none" stroke="#17130d" stroke-width="2.4"/>
+                <circle cx="${cx}" cy="${cy}" r="22.5" fill="#17130d" stroke="#fef08a" stroke-width="2"/>
+                <path d="M160 62 C143 62, 140 46, 150 39 C156.5 34, 163.5 43.5, 167 52.5 C170 60, 175 58.5, 175.8 51 C176.5 43.5, 170.5 36.5, 163.5 38 C158 39.5, 155 48.5, 152 54 C148.5 60, 153 62, 160 62 Z" fill="none" stroke="#ffd54a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="149" cy="45" r="1.4" fill="#fefce8"/>
+                <circle cx="171" cy="45" r="1.4" fill="#fefce8"/>
+                <circle cx="160" cy="41.5" r="1.4" fill="#fefce8"/>
               </g>
             `;
 
-    const drawWheel = (cx: number, cy: number) => `
-      ${hasGlowWheels ? `<rect x="${cx - 10.5}" y="${cy - 5.5}" width="21" height="11" rx="4" fill="${svg.accent}" opacity="0.32"/>` : ''}
-      <rect x="${cx - 9}" y="${cy - 4.2}" width="18" height="8.4" rx="2.8" fill="url(#bsvg-wheel)" stroke="${svg.wheelStroke}" stroke-width="0.9"/>
-      <line x1="${cx - 5.5}" y1="${cy - 2.3}" x2="${cx + 5.5}" y2="${cy - 2.3}" stroke="rgba(255,255,255,0.45)" stroke-width="1.1" stroke-linecap="round"/>
-    `;
+    const drawWheel = (axleX: number, wheelY: number) => {
+      const wL = geo.wheelHalfLen;
+      const wT = geo.wheelHalfThick;
+      return `
+        <rect x="${(axleX - wL + 1.5).toFixed(1)}" y="${(wheelY - wT + 2).toFixed(1)}" width="${(wL * 2).toFixed(1)}" height="${(wT * 2).toFixed(1)}" rx="3.4" fill="rgba(0,0,0,0.48)"/>
+        ${hasGlowWheels ? `<rect x="${(axleX - wL - 1.5).toFixed(1)}" y="${(wheelY - wT - 1.5).toFixed(1)}" width="${(wL * 2 + 3).toFixed(1)}" height="${(wT * 2 + 3).toFixed(1)}" rx="4.5" fill="${svg.accent}" opacity="0.34"/>` : ''}
+        <rect x="${(axleX - wL).toFixed(1)}" y="${(wheelY - wT).toFixed(1)}" width="${(wL * 2).toFixed(1)}" height="${(wT * 2).toFixed(1)}" rx="3.4" fill="url(#bsvg-wheel)" stroke="${svg.wheelStroke}" stroke-width="1.1"/>
+        <line x1="${(axleX - wL + 3).toFixed(1)}" y1="${(wheelY - wT * 0.48).toFixed(1)}" x2="${(axleX + wL - 3).toFixed(1)}" y2="${(wheelY - wT * 0.48).toFixed(1)}" stroke="rgba(255,255,255,0.48)" stroke-width="1.4" stroke-linecap="round"/>
+      `;
+    };
 
-    const drawTruck = (cx: number, isFront: boolean) => `
-      <rect x="${cx - 5}" y="13" width="10" height="36" rx="2" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.6" opacity="0.24"/>
-      <rect x="${cx - 2.3}" y="10" width="4.6" height="42" rx="1.6" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
-      <rect x="${cx - 6.5}" y="23" width="13" height="16" rx="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="0.7"/>
-      ${
-        isFront
-          ? `<rect x="${cx - 4}" y="25.5" width="8" height="11" rx="2" fill="url(#bsvg-truck)"/><circle cx="${cx}" cy="31" r="2.3" fill="${svg.accent}"/>`
-          : `<circle cx="${cx}" cy="31" r="3" fill="url(#bsvg-truck)"/><circle cx="${cx}" cy="31" r="1.4" fill="${svg.accent}"/>`
+    const drawTruck = (pivotX: number, axleX: number, isFront: boolean) => {
+      const topWheelY = cy - geo.wheelCenterOffsetY;
+      const botWheelY = cy + geo.wheelCenterOffsetY;
+      const topInnerWheelY = topWheelY + geo.wheelHalfThick;
+      const botInnerWheelY = botWheelY - geo.wheelHalfThick;
+      const topLocknutY = cy - geo.axleLocknutY;
+      const botLocknutY = cy + geo.axleLocknutY;
+      const boltDx = 8.1;
+      const boltDy = 6.4;
+      const bolts = [
+        [pivotX - boltDx, cy - boltDy],
+        [pivotX + boltDx, cy - boltDy],
+        [pivotX - boltDx, cy + boltDy],
+        [pivotX + boltDx, cy + boltDy],
+      ]
+        .map(([bx, by]) => `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="1.35" fill="${svg.accent}" stroke="#09090b" stroke-width="0.6"/>`)
+        .join('');
+
+      if (isFront) {
+        // Carver C7 / Meraki surfskate swing-arm adapter: baseplate + swivel drum at pivotX, angled swing arm to hanger at axleX
+        const midArmX = (pivotX + axleX) * 0.5;
+        return `
+          <g>
+            <!-- Riser pad & brushed aluminum baseplate -->
+            <rect x="${(pivotX - 12).toFixed(1)}" y="${cy - 9.5}" width="24" height="19" rx="2.6" fill="#0f172a" opacity="0.88"/>
+            <rect x="${(pivotX - 11).toFixed(1)}" y="${cy - 8.5}" width="22" height="17" rx="2.2" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.9"/>
+            ${bolts}
+            <!-- Outer axle rod & wheel locknuts -->
+            <rect x="${(axleX - 1.7).toFixed(1)}" y="${topLocknutY.toFixed(1)}" width="3.4" height="${(botLocknutY - topLocknutY).toFixed(1)}" rx="1.2" fill="#94a3b8"/>
+            <rect x="${(axleX - 2.3).toFixed(1)}" y="${(topLocknutY - 1.2).toFixed(1)}" width="4.6" height="3.2" rx="1" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.6"/>
+            <rect x="${(axleX - 2.3).toFixed(1)}" y="${(botLocknutY - 2.0).toFixed(1)}" width="4.6" height="3.2" rx="1" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.6"/>
+            <!-- Tapered cast-aluminum T-hanger -->
+            <path d="M${(axleX - 3.6).toFixed(1)} ${(cy - 7).toFixed(1)} L${(axleX + 3.6).toFixed(1)} ${(cy - 7).toFixed(1)} L${(axleX + 2.4).toFixed(1)} ${topInnerWheelY.toFixed(1)} L${(axleX - 2.4).toFixed(1)} ${topInnerWheelY.toFixed(1)} Z" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
+            <path d="M${(axleX - 3.6).toFixed(1)} ${(cy + 7).toFixed(1)} L${(axleX + 3.6).toFixed(1)} ${(cy + 7).toFixed(1)} L${(axleX + 2.4).toFixed(1)} ${botInnerWheelY.toFixed(1)} L${(axleX - 2.4).toFixed(1)} ${botInnerWheelY.toFixed(1)} Z" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
+            <!-- Surfskate swing-arm & encapsulated spring swivel drum -->
+            <path d="M${pivotX.toFixed(1)} ${cy - 6} L${(axleX + 3).toFixed(1)} ${cy - 5} L${(axleX + 3).toFixed(1)} ${cy + 5} L${pivotX.toFixed(1)} ${cy + 6} Z" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.8"/>
+            <circle cx="${pivotX.toFixed(1)}" cy="${cy}" r="6.8" fill="url(#bsvg-truck)" stroke="#1e293b" stroke-width="1"/>
+            <circle cx="${pivotX.toFixed(1)}" cy="${cy}" r="3.4" fill="#cbd5e1" stroke="#475569" stroke-width="0.7"/>
+            <!-- Angled kingpin bushing & locknut -->
+            <ellipse cx="${midArmX.toFixed(1)}" cy="${cy}" rx="4.2" ry="4.6" fill="#ff6a1a" stroke="#7c2d12" stroke-width="0.8"/>
+            <circle cx="${(axleX - 1).toFixed(1)}" cy="${cy}" r="3.2" fill="#e2e8f0" stroke="#334155" stroke-width="0.8"/>
+            <circle cx="${(axleX - 1).toFixed(1)}" cy="${cy}" r="1.7" fill="${svg.accent}"/>
+          </g>
+        `;
       }
-    `;
+
+      // Rear reverse-kingpin surfskate truck
+      return `
+        <g>
+          <rect x="${(pivotX - 12).toFixed(1)}" y="${cy - 9.5}" width="24" height="19" rx="2.6" fill="#0f172a" opacity="0.88"/>
+          <rect x="${(pivotX - 11).toFixed(1)}" y="${cy - 8.5}" width="22" height="17" rx="2.2" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.9"/>
+          ${bolts}
+          <!-- Outer axle rod & wheel locknuts -->
+          <rect x="${(axleX - 1.7).toFixed(1)}" y="${topLocknutY.toFixed(1)}" width="3.4" height="${(botLocknutY - topLocknutY).toFixed(1)}" rx="1.2" fill="#94a3b8"/>
+          <rect x="${(axleX - 2.3).toFixed(1)}" y="${(topLocknutY - 1.2).toFixed(1)}" width="4.6" height="3.2" rx="1" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.6"/>
+          <rect x="${(axleX - 2.3).toFixed(1)}" y="${(botLocknutY - 2.0).toFixed(1)}" width="4.6" height="3.2" rx="1" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.6"/>
+          <!-- Tapered cast-aluminum T-hanger -->
+          <path d="M${(axleX - 3.6).toFixed(1)} ${(cy - 7).toFixed(1)} L${(axleX + 3.6).toFixed(1)} ${(cy - 7).toFixed(1)} L${(axleX + 2.4).toFixed(1)} ${topInnerWheelY.toFixed(1)} L${(axleX - 2.4).toFixed(1)} ${topInnerWheelY.toFixed(1)} Z" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
+          <path d="M${(axleX - 3.6).toFixed(1)} ${(cy + 7).toFixed(1)} L${(axleX + 3.6).toFixed(1)} ${(cy + 7).toFixed(1)} L${(axleX + 2.4).toFixed(1)} ${botInnerWheelY.toFixed(1)} L${(axleX - 2.4).toFixed(1)} ${botInnerWheelY.toFixed(1)} Z" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
+          <!-- Pivot nose boss, urethane bushing & kingpin locknut -->
+          <rect x="${(axleX - 11).toFixed(1)}" y="${cy - 3.6}" width="11" height="7.2" rx="2.4" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.7"/>
+          <circle cx="${axleX.toFixed(1)}" cy="${cy}" r="5.1" fill="#ff6a1a" stroke="#7c2d12" stroke-width="0.8"/>
+          <circle cx="${axleX.toFixed(1)}" cy="${cy}" r="3.4" fill="url(#bsvg-truck)" stroke="#334155" stroke-width="0.8"/>
+          <circle cx="${axleX.toFixed(1)}" cy="${cy}" r="1.7" fill="${svg.accent}"/>
+        </g>
+      `;
+    };
+
+    const topWheelY = cy - geo.wheelCenterOffsetY;
+    const botWheelY = cy + geo.wheelCenterOffsetY;
 
     return `
-      <svg class="board-icon-svg" viewBox="0 0 228 62" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <svg class="board-icon-svg" viewBox="0 0 320 100" preserveAspectRatio="xMidYMid meet" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
           ${deckFillDefs}
           <linearGradient id="bsvg-wheel" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -834,22 +910,27 @@ export class LandingPage {
           </linearGradient>
           <linearGradient id="bsvg-truck" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stop-color="#94a3b8"/>
-            <stop offset="45%" stop-color="#f8fafc"/>
+            <stop offset="48%" stop-color="#f8fafc"/>
             <stop offset="100%" stop-color="#64748b"/>
           </linearGradient>
           <clipPath id="bsvg-deck-clip">
-            <path d="${deckPath}"/>
+            <path d="${geo.deckPath}"/>
           </clipPath>
         </defs>
-        ${drawWheel(frontTruckX, 7.5)}
-        ${drawWheel(frontTruckX, 54.5)}
-        ${drawWheel(rearTruckX, 7.5)}
-        ${drawWheel(rearTruckX, 54.5)}
-        <path d="${deckPath}" fill="url(#bsvg-deck-bg)" stroke="${svg.deckStroke}" stroke-width="1.6"/>
+        <!-- Deck drop shadow -->
+        <path d="${geo.deckPath}" transform="translate(0, 2.5)" fill="rgba(0,0,0,0.48)"/>
+        <!-- 1:1 In-game surfboard silhouette deck -->
+        <path d="${geo.deckPath}" fill="url(#bsvg-deck-bg)" stroke="${svg.deckStroke}" stroke-width="2.2" stroke-linejoin="round"/>
         ${deckArt}
-        <path d="${deckPath}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.7"/>
-        ${drawTruck(frontTruckX, true)}
-        ${drawTruck(rearTruckX, false)}
+        <!-- 7-ply outer rail highlight -->
+        <path d="${geo.deckPath}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
+        <!-- Tucked urethane wheels & realistic surfskate trucks (bottom-up layer) -->
+        ${drawWheel(geo.frontAxleX, topWheelY)}
+        ${drawWheel(geo.frontAxleX, botWheelY)}
+        ${drawWheel(geo.rearAxleX, topWheelY)}
+        ${drawWheel(geo.rearAxleX, botWheelY)}
+        ${drawTruck(geo.frontPivotX, geo.frontAxleX, true)}
+        ${drawTruck(geo.rearPivotX, geo.rearAxleX, false)}
       </svg>
     `;
   }
@@ -917,16 +998,29 @@ export class LandingPage {
       this.missionsCountEl.textContent = t('landing.missionsCount', { done, total: missions.length });
     }
     if (this.missionsListEl) {
+      const SEG_COUNT = 12;
       this.missionsListEl.innerHTML = missions
-        .map((m) => {
-          const checkBadge = `<span class="m-check ${m.completed ? 'is-done' : ''}" aria-hidden="true">${m.completed ? '✓' : ''}</span>`;
+        .map((m, idx) => {
+          const checkBadge = `<span class="m-check ${m.completed ? 'is-done' : ''}" aria-hidden="true">${m.completed ? '✓' : String(idx + 1)}</span>`;
           const progStr = m.completed
             ? doneText
             : `${formatNum(m.progress)}/${formatNum(m.target)}${m.unit ? ' ' + m.unit : ''}`;
+          let segBarHtml = '';
+          if (!m.completed) {
+            const ratio = m.target > 0 ? Math.max(0, Math.min(1, m.progress / m.target)) : 0;
+            const filledSegs = m.progress > 0 ? Math.max(1, Math.round(ratio * SEG_COUNT)) : 0;
+            const segs = Array.from({ length: SEG_COUNT }, (_, sIdx) =>
+              `<span class="m-seg${sIdx < filledSegs ? ' is-filled' : ''}"></span>`
+            ).join('');
+            segBarHtml = `<div class="m-seg-bar" aria-hidden="true">${segs}</div>`;
+          }
           return `
             <div class="landing-mission-row ${m.completed ? 'done' : ''}">
-              <span class="m-title">${checkBadge}<span class="m-title-text">${m.shortTitle}</span></span>
-              <span class="m-prog">${progStr}</span>
+              <div class="m-row-main">
+                <span class="m-title">${checkBadge}<span class="m-title-text">${m.shortTitle}</span></span>
+                <span class="m-prog">${progStr}</span>
+              </div>
+              ${segBarHtml}
             </div>
           `.trim();
         })

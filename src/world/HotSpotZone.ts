@@ -27,6 +27,8 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'east_wave', name: '🏄 EAST BIG WAVE', x: 28.0, z: 2.2, radius: 5.5 },
     { id: 'south_pool', name: '🔥 MID-SOUTH SNAKE BOWL', x: -4.6, z: 9.8, radius: 5.5 },
     { id: 'clover_cradle', name: '🌴 NW CLOVER CRADLE', x: -7.8, z: -6.8, radius: 5.5 },
+    { id: 'pumptrack_flow', name: '⚡ PUMPTRACK FLOW', x: 0.0, z: -33.75, radius: 5.5 },
+    { id: 'mini_ramp', name: '🔥 LONG MINI-RAMP', x: 0.0, z: -54.5, radius: 5.5 },
   ],
 };
 

@@ -43,7 +43,7 @@ const EN_TRANSLATIONS = {
 
   // Landing Setup & Mode
   'landing.setup': 'SETUP',
-  'landing.skater': 'RIDER',
+  'landing.skater': 'SKATER',
   'landing.skatepark': 'SKATEPARK',
   'landing.board': 'BOARD',
   'landing.moreToCome': 'MORE TO COME!',
@@ -574,7 +574,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 
   // Landing Setup & Mode
   'landing.setup': 'SETUP',
-  'landing.skater': 'RIDER',
+  'landing.skater': 'SKATER',
   'landing.skatepark': 'SKATEPARK',
   'landing.board': 'BOARD',
   'landing.moreToCome': 'BALD MEHR!',
