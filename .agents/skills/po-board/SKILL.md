@@ -52,7 +52,10 @@ node .agents/skills/po-board/scripts/gh_board.mjs status <issue_number> "In Prog
 # Move to In Review when waiting for user concept approval ("Go") or QA check:
 node .agents/skills/po-board/scripts/gh_board.mjs status <issue_number> "In Review"
 
-# Move to Done after build verification, commit, and push to origin/main:
+# Attach visual review screenshots directly to the GitHub issue (uploads to orphan branch 'review-assets'):
+node .agents/skills/po-board/scripts/gh_board.mjs attach-review <issue_number> "<summary>" <imgPath1> [imgPath2 ...]
+
+# Move to Done after build verification, attaching review screenshots (if any), commit, and push to origin/main:
 node .agents/skills/po-board/scripts/gh_board.mjs status <issue_number> "Done"
 ```
 
@@ -62,4 +65,4 @@ node .agents/skills/po-board/scripts/gh_board.mjs status <issue_number> "Done"
 2. Launch the subagent via `invoke_subagent` with the exact `Model` chosen in Step 2 (`flash_lite`, `flash`, `pro`, or `inherit`):
    - Provide clear file paths, acceptance criteria, and instructions to run `npm run build` before finishing.
    - Instruct the worker **not** to `git push` directly so the PO can perform final acceptance review first.
-3. Once the worker completes, the PO reviews `git diff` and build/test output, commits with `Fixes #<issue_number>` (or `Refs #<issue_number>`), pushes to `origin/main`, and updates the Kanban board status to `Done`.
+3. Once the worker completes, the PO reviews `git diff` and build/test output. Whenever visual review screenshots are created for the issue, attach them directly to the GitHub issue before closing using `node .agents/skills/po-board/scripts/gh_board.mjs attach-review <issue_number> "<summary>" <img1> ...` (this uploads images to the orphan `review-assets` branch with zero impact on `main`). Then commit with `Fixes #<issue_number>` (or `Refs #<issue_number>`), push to `origin/main`, and update the Kanban board status to `Done`.

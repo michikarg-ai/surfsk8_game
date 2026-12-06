@@ -6,20 +6,44 @@
  */
 
 import { execFileSync } from 'child_process';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import path from 'path';
 
 const OWNER = 'michikarg-ai';
 const REPO = 'surfsk8_game';
 const PROJECT_NUMBER = 2;
 const PO_HEADER = '### 🧠 Product Owner (Gemini 4 Argon) — Estimation & Routing';
 
-function runGhArgs(args, input = undefined) {
+function runGhArgs(args, input = undefined, logError = false) {
   try {
     return execFileSync('gh', args, {
       encoding: 'utf8',
       input,
       stdio: ['pipe', 'pipe', 'pipe'],
+      maxBuffer: 20 * 1024 * 1024,
     }).trim();
   } catch (err) {
+    if (logError) {
+      const stderr = err?.stderr ? String(err.stderr).trim() : err?.message;
+      if (stderr) console.error(`   [gh error] ${stderr}`);
+    }
+    return null;
+  }
+}
+
+function ghApiJson(method, endpoint, payload = undefined, logError = false) {
+  const args = ['api', '--method', method, endpoint];
+  let input;
+  if (payload !== undefined) {
+    args.push('--input', '-');
+    input = JSON.stringify(payload);
+  }
+  const out = runGhArgs(args, input, logError);
+  if (out === null) return null;
+  try {
+    return out ? JSON.parse(out) : {};
+  } catch {
     return null;
   }
 }
@@ -359,6 +383,180 @@ async function cmdCreate(title, body, initialStatus = 'Backlog') {
   }
 }
 
+function ensureReviewAssetsBranch() {
+  const branch = 'review-assets';
+  const existingRef = ghApiJson('GET', `/repos/${OWNER}/${REPO}/git/ref/heads/${branch}`);
+  if (existingRef?.object?.sha) {
+    return;
+  }
+
+  console.log(`🌿 Creating orphan branch "${branch}" on ${OWNER}/${REPO}...`);
+  const readmeContent =
+    '# SRFSK8 Visual Review Assets\n\nOrphan branch holding PO visual review screenshots for GitHub issues.\n';
+  const blob = ghApiJson('POST', `/repos/${OWNER}/${REPO}/git/blobs`, {
+    content: readmeContent,
+    encoding: 'utf-8',
+  });
+  if (!blob?.sha) {
+    throw new Error('Failed to create initial blob for orphan branch review-assets.');
+  }
+
+  const tree = ghApiJson('POST', `/repos/${OWNER}/${REPO}/git/trees`, {
+    tree: [
+      {
+        path: 'README.md',
+        mode: '100644',
+        type: 'blob',
+        sha: blob.sha,
+      },
+    ],
+  });
+  if (!tree?.sha) {
+    throw new Error('Failed to create initial tree for orphan branch review-assets.');
+  }
+
+  const commit = ghApiJson('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
+    message: 'chore: initialize orphan review-assets branch',
+    tree: tree.sha,
+    parents: [],
+  });
+  if (!commit?.sha) {
+    throw new Error('Failed to create orphan commit for review-assets.');
+  }
+
+  const ref = ghApiJson('POST', `/repos/${OWNER}/${REPO}/git/refs`, {
+    ref: `refs/heads/${branch}`,
+    sha: commit.sha,
+  });
+  if (!ref?.ref) {
+    throw new Error('Failed to create refs/heads/review-assets.');
+  }
+  console.log(`✅ Created orphan branch "${branch}" (${commit.sha.slice(0, 7)})`);
+}
+
+function prepareReviewImage(imgPath) {
+  const resolved = path.resolve(imgPath);
+  if (!existsSync(resolved)) {
+    throw new Error(`Screenshot file not found: ${imgPath}`);
+  }
+
+  const maxPngBytes = 1.5 * 1024 * 1024;
+  const stats = statSync(resolved);
+  const ext = path.extname(resolved).toLowerCase();
+  const baseName = path.basename(resolved, path.extname(resolved));
+
+  let uploadPath = resolved;
+  let filename = path.basename(resolved);
+  let tempFile = null;
+
+  if (ext === '.png' && stats.size > maxPngBytes) {
+    const candidateTmp = path.join(tmpdir(), `srfsk8_review_${Date.now()}_${baseName}.jpg`);
+    try {
+      execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '86', resolved, '--out', candidateTmp], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      if (existsSync(candidateTmp)) {
+        uploadPath = candidateTmp;
+        tempFile = candidateTmp;
+        filename = `${baseName}.jpg`;
+        const jpgSize = statSync(candidateTmp).size;
+        console.log(
+          `🗜️ Compressed ${path.basename(resolved)} (${(stats.size / 1024 / 1024).toFixed(2)} MB PNG -> ${(jpgSize / 1024).toFixed(0)} KB JPEG)`
+        );
+      }
+    } catch {
+      // Fallback to original PNG if sips is unavailable or fails
+    }
+  }
+
+  const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const base64Content = readFileSync(uploadPath).toString('base64');
+
+  if (tempFile && existsSync(tempFile)) {
+    try {
+      unlinkSync(tempFile);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  return { safeFilename, base64Content };
+}
+
+async function cmdAttachReview(issueNumber, summary, imgPaths) {
+  if (!isGhAuthenticated()) {
+    console.error(`⚠️ Cannot attach review screenshots to Issue #${issueNumber}: 'gh' CLI not authenticated.`);
+    console.error(`   Run: gh auth login -s repo,project`);
+    process.exit(1);
+  }
+
+  const issueId = String(issueNumber || '').trim();
+  const cleanSummary = (summary || '').replace(/\\n/g, '\n').trim();
+  if (!issueId || !/^\d+$/.test(issueId) || !cleanSummary || !imgPaths || imgPaths.length === 0) {
+    console.error(
+      `Usage: node .agents/skills/po-board/scripts/gh_board.mjs attach-review <issueNumber> "<summary>" <imgPath1> [imgPath2 ...]`
+    );
+    process.exit(1);
+  }
+
+  // Validate all paths before mutating GitHub state
+  for (const p of imgPaths) {
+    if (!existsSync(path.resolve(p))) {
+      console.error(`❌ Screenshot file not found: ${p}`);
+      process.exit(1);
+    }
+  }
+
+  ensureReviewAssetsBranch();
+
+  const uploaded = [];
+  for (const imgPath of imgPaths) {
+    const { safeFilename, base64Content } = prepareReviewImage(imgPath);
+    const repoPath = `issue-${issueId}/${safeFilename}`;
+    const endpoint = `/repos/${OWNER}/${REPO}/contents/${repoPath}`;
+
+    let putRes = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const existing = ghApiJson('GET', `${endpoint}?ref=review-assets`);
+      const payload = {
+        message: `docs(review): attach ${safeFilename} for #${issueId}`,
+        content: base64Content,
+        branch: 'review-assets',
+      };
+      if (existing?.sha) {
+        payload.sha = existing.sha;
+      }
+
+      putRes = ghApiJson('PUT', endpoint, payload, attempt === 2);
+      if (putRes?.content?.path) break;
+    }
+    if (!putRes?.content?.path) {
+      console.error(`❌ Failed to upload ${safeFilename} to review-assets branch.`);
+      process.exit(1);
+    }
+
+    const rawUrl = `https://raw.githubusercontent.com/${OWNER}/${REPO}/review-assets/${repoPath}`;
+    uploaded.push({ safeFilename, rawUrl });
+    console.log(`📤 Uploaded ${safeFilename} -> ${rawUrl}`);
+  }
+
+  const imageBlocks = uploaded
+    .map(({ safeFilename, rawUrl }) => `**\`${safeFilename}\`**\n![${safeFilename}](${rawUrl})`)
+    .join('\n\n');
+
+  const body = `### 📸 PO Visual Review Screenshots\n\n${cleanSummary}\n\n${imageBlocks}`;
+
+  const commentOut = runGhArgs(
+    ['issue', 'comment', issueId, '--repo', `${OWNER}/${REPO}`, '--body-file', '-'],
+    body
+  );
+  if (commentOut === null) {
+    console.error(`❌ Failed to post review screenshot comment on Issue #${issueId}.`);
+    process.exit(1);
+  }
+  console.log(`✅ Attached ${uploaded.length} review screenshot(s) to Issue #${issueId}: ${commentOut}`);
+}
+
 const [, , action, ...rest] = process.argv;
 
 if (action === 'list' || !action) {
@@ -372,10 +570,14 @@ if (action === 'list' || !action) {
 } else if (action === 'estimate') {
   const [num, tokens, model, prio, notes] = rest;
   await cmdEstimate(num, tokens, model, prio, notes);
+} else if (action === 'attach-review') {
+  const [num, summary, ...imgPaths] = rest;
+  await cmdAttachReview(num, summary, imgPaths);
 } else {
   console.log(`Usage:
   node .agents/skills/po-board/scripts/gh_board.mjs list
   node .agents/skills/po-board/scripts/gh_board.mjs create "<title>" "<body>" ["<Backlog|Ready|In Progress|In Review|Done>"]
   node .agents/skills/po-board/scripts/gh_board.mjs status <issue_number> "<Backlog|Ready|In Progress|In Review|Done>"
-  node .agents/skills/po-board/scripts/gh_board.mjs estimate <issue_number> "<tokens>" "<model>" "<prio>" "<notes>"`);
+  node .agents/skills/po-board/scripts/gh_board.mjs estimate <issue_number> "<tokens>" "<model>" "<prio>" "<notes>"
+  node .agents/skills/po-board/scripts/gh_board.mjs attach-review <issue_number> "<summary>" <imgPath1> [imgPath2 ...]`);
 }

@@ -14,7 +14,7 @@ Deine Kernaufgaben als PO:
    - **WICHTIG:** Als PO schreibst du **keinen** Feature-Code selbst und machst **keine** tiefe Code-/Koordinaten-Analyse im Haupt-Agenten.
    - Du liest nur das GitHub-Issue (inkl. Bildern/Kommentaren), schätzt Aufwand & Modell, setzt den Status auf dem Board (`Ready` -> `In progress`) und delegierst Analyse + Implementierung **sofort** über `invoke_subagent` an den `dev-worker`!
 4. **Board-Status-Pflege:** Halte jedes Ticket auf dem GitHub Project Board #2 immer im korrekten Status (`Backlog` -> `Ready` -> `In Progress` -> `In Review` -> `Done`). Nutze dafür den Skill `po-board` (`.agents/skills/po-board/SKILL.md`).
-5. **PO-Abnahme & Review:** Prüfe die Ergebnisse der Worker-Agents (`npm run build`, ggf. Puppeteer-Screenshots), bevor ein Ticket auf `In Review` (falls User-Feedback/Go gefordert ist) oder `Done` gesetzt und nach `origin/main` gepusht wird.
+5. **PO-Abnahme & Review:** Prüfe die Ergebnisse der Worker-Agents (`npm run build`, ggf. Puppeteer-Screenshots), bevor ein Ticket auf `In Review` (falls User-Feedback/Go gefordert ist) oder `Done` gesetzt und nach `origin/main` gepusht wird. **Wichtig:** Sobald visuelle Review-Screenshots für ein Ticket erstellt werden, müssen diese vor dem Schließen direkt via `node .agents/skills/po-board/scripts/gh_board.mjs attach-review <id> "<summary>" <img1> ...` an das GitHub-Issue angehängt werden (Upload auf den Orphan-Branch `review-assets`, kein Bloat auf `main`).
 
 ---
 
@@ -44,5 +44,5 @@ Wähle beim Aufruf von `invoke_subagent` immer gezielt das günstigste Modell, d
 2. **Ready -> In Progress:** Bevor Code geschrieben wird, setzt der PO den Status auf `In Progress` und startet den Worker-Subagent (`dev-worker`) mit dem gewählten `Model`-Parameter.
 3. **In Progress -> In Review:**
    - Bei Konzept-Tickets (die ein explizites User-"Go" verlangen, z. B. #1): PO erstellt das Konzept, postet es und setzt das Ticket auf `In Review`.
-   - Nach Implementierung durch einen Worker: Ein `qa-reviewer` (oder der PO selbst) prüft Build & Akzeptanzkriterien.
-4. **In Review -> Done:** Nach erfolgreichem Build (`npm run build`), Test, `git commit` (mit `Fixes #<id>` oder `Refs #<id>`) und `git push origin main` wird das Ticket geschlossen bzw. auf `Done` verschoben.
+   - Nach Implementierung durch einen Worker: Ein `qa-reviewer` (oder der PO selbst) prüft Build & Akzeptanzkriterien. Falls dabei visuelle Review-Screenshots entstehen, hängt der PO sie mit `node .agents/skills/po-board/scripts/gh_board.mjs attach-review <id> "<summary>" <img1> ...` als Inline-Bilder direkt ans Issue.
+4. **In Review -> Done:** Nach erfolgreichem Build (`npm run build`), Test (inkl. ggf. angehängter Review-Screenshots via `attach-review`), `git commit` (mit `Fixes #<id>` oder `Refs #<id>`) und `git push origin main` wird das Ticket geschlossen bzw. auf `Done` verschoben.
