@@ -476,7 +476,6 @@ export class LandingPage {
         if (segs.length === SEG_COUNT) {
           segs.forEach((seg, sIdx) => {
             seg.classList.toggle('is-filled', sIdx < filled);
-            seg.classList.toggle('is-tip', sIdx === filled - 1);
           });
         }
       });
@@ -487,7 +486,7 @@ export class LandingPage {
         const color = item.color || defaultColors[idx % defaultColors.length];
         const filled = Math.max(1, Math.min(SEG_COUNT, Math.round((item.value / 100) * SEG_COUNT)));
         const segHtml = Array.from({ length: SEG_COUNT }, (_, sIdx) => {
-          const cls = sIdx < filled ? (sIdx === filled - 1 ? 'stat-micro-seg is-filled is-tip' : 'stat-micro-seg is-filled') : 'stat-micro-seg';
+          const cls = sIdx < filled ? 'stat-micro-seg is-filled' : 'stat-micro-seg';
           return `<span class="${cls}"></span>`;
         }).join('');
         return `
@@ -1081,13 +1080,26 @@ export class LandingPage {
       }
     });
 
+    const modeCardEl = this.overlayEl.querySelector('.landing-mode-cta-card');
+    if (modeCardEl) {
+      modeCardEl.addEventListener('mouseenter', () => {
+        this.activeFocusIndex = 3;
+        this.updateActiveSectionVisuals();
+      });
+      modeCardEl.addEventListener('click', () => {
+        this.activeFocusIndex = 3;
+        this.updateActiveSectionVisuals();
+      });
+    }
+
     const modeSectionEl = this.overlayEl.querySelector('.landing-mode-section');
     if (modeSectionEl) {
       modeSectionEl.addEventListener('mouseenter', () => {
         this.activeFocusIndex = 3;
         this.updateActiveSectionVisuals();
       });
-      modeSectionEl.addEventListener('click', () => {
+      modeSectionEl.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.activeFocusIndex = 3;
         this.updateActiveSectionVisuals();
       });
@@ -1132,6 +1144,7 @@ export class LandingPage {
     if (this.parkThumbView) {
       this.parkThumbView.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.setActiveCategory('skatepark');
         this.showInstagramPrompt('skatepark');
       });
     }
@@ -1162,6 +1175,8 @@ export class LandingPage {
         e.stopPropagation();
         const mode = (btn.dataset.mode || 'jam') as GameModeId;
         this.setGameMode(mode);
+        this.activeFocusIndex = 3;
+        this.updateActiveSectionVisuals();
       };
       btn.addEventListener('click', selectHandler);
       btn.addEventListener('touchend', selectHandler, { passive: false });
@@ -1665,13 +1680,13 @@ export class LandingPage {
   private updateActiveSectionVisuals(): void {
     const currentRow = LANDING_FOCUS_ROWS[this.activeFocusIndex];
 
-    SELECTOR_CATEGORIES.forEach((cat, idx) => {
+    SELECTOR_CATEGORIES.forEach((cat) => {
       const rowName: LandingFocusRow = cat === 'skatepark' ? 'park' : cat;
       const el = document.getElementById(`sel-section-${cat}`);
       const tabEl = this.overlayEl.querySelector<HTMLButtonElement>(`.landing-tab-btn[data-tab="${cat}"]`);
       const isActive = rowName === currentRow;
       if (el) {
-        el.classList.toggle('active', isActive || idx === (this.activeFocusIndex < 3 ? this.activeFocusIndex : 0));
+        el.classList.toggle('active', isActive);
         el.classList.toggle('focused-row', isActive);
       }
       if (tabEl) {
@@ -1680,9 +1695,16 @@ export class LandingPage {
       }
     });
 
+    const isModeActive = currentRow === 'mode';
+    const modeCardEl = this.overlayEl.querySelector('.landing-mode-cta-card');
+    if (modeCardEl) {
+      modeCardEl.classList.toggle('active', isModeActive);
+      modeCardEl.classList.toggle('focused-row', isModeActive);
+    }
+
     const modeEl = this.overlayEl.querySelector('.landing-mode-section');
     if (modeEl) {
-      modeEl.classList.toggle('focused-row', currentRow === 'mode');
+      modeEl.classList.toggle('focused-row', isModeActive);
     }
 
     if (this.startBtnEl) {

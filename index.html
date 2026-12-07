@@ -1370,17 +1370,17 @@
         height: 32px;
         padding: 0 14px;
         margin-left: 4px;
-        background: linear-gradient(180deg, rgba(14, 18, 30, 0.94) 0%, rgba(8, 11, 20, 0.96) 100%);
-        border: 2px solid #00f0ff;
-        box-shadow: 0 0 14px rgba(0, 240, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        background: linear-gradient(180deg, rgba(14, 18, 30, 0.86) 0%, rgba(8, 11, 20, 0.9) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
         transform: skewX(-14deg);
         transition: border-color 0.16s ease, box-shadow 0.16s ease;
         min-width: 0;
         flex-shrink: 1;
       }
       .landing-rider-rank-bar:focus-within {
-        border-color: #ffe600;
-        box-shadow: 0 0 18px rgba(255, 230, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        border-color: rgba(255, 230, 0, 0.55);
+        box-shadow: 0 0 10px rgba(255, 230, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       }
       .landing-rider-rank-inner {
         display: inline-flex;
@@ -1397,7 +1397,7 @@
         padding: 0 4px 0 0;
         background: transparent;
         border: none;
-        border-bottom: 1.5px dashed rgba(0, 240, 255, 0.45);
+        border-bottom: 1.5px dashed rgba(255, 255, 255, 0.25);
         border-radius: 0;
         box-shadow: none;
         transition: border-color 0.16s ease;
@@ -1771,15 +1771,23 @@
         display: flex;
         flex-direction: column;
         background: linear-gradient(160deg, rgba(16, 17, 26, 0.94) 0%, rgba(9, 10, 18, 0.96) 100%);
-        border: 2px solid #ff2bd6;
+        border: 2px solid rgba(255, 255, 255, 0.14);
         border-radius: 9px;
         padding: 7px 10px 9px;
         gap: 6px;
         box-shadow:
-          0 0 18px rgba(255, 43, 214, 0.3),
           0 12px 28px rgba(0, 0, 0, 0.72),
           inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
         overflow: visible;
+      }
+      .landing-mode-cta-card.active,
+      .landing-mode-cta-card.focused-row {
+        border-color: #ff2bd6;
+        box-shadow:
+          0 0 18px rgba(255, 43, 214, 0.38),
+          0 12px 28px rgba(0, 0, 0, 0.72),
+          inset 0 1px 0 rgba(255, 255, 255, 0.14);
       }
       .landing-mode-cta-card::before {
         content: '';
@@ -1875,36 +1883,30 @@
         background:
           radial-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1.2px) 0 0 / 6px 6px,
           linear-gradient(155deg, rgba(16, 19, 30, 0.94) 0%, rgba(10, 12, 20, 0.96) 100%);
-        border: 2px solid #00f0ff;
+        border: 2px solid rgba(255, 255, 255, 0.14);
         box-shadow:
-          0 0 15px rgba(0, 240, 255, 0.25),
           0 10px 24px rgba(0, 0, 0, 0.68),
-          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+          inset 0 1px 0 rgba(255, 255, 255, 0.08);
         border-radius: 9px;
         padding: 6px 10px 8px;
         transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
         overflow: hidden;
       }
-      .sel-section.focused-row,
-      .sel-section:hover {
-        border-color: #6df7ff;
+      .sel-section.active,
+      .sel-section.focused-row {
+        border-color: #00f0ff;
         box-shadow:
-          0 0 22px rgba(0, 240, 255, 0.48),
+          0 0 20px rgba(0, 240, 255, 0.42),
           0 12px 26px rgba(0, 0, 0, 0.72),
           inset 0 1px 0 rgba(255, 255, 255, 0.16);
       }
-      #sel-section-skatepark {
-        border-color: rgba(255, 255, 255, 0.28);
-        box-shadow:
-          0 10px 24px rgba(0, 0, 0, 0.7),
-          inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      }
-      #sel-section-skatepark.focused-row,
-      #sel-section-skatepark:hover {
+      #sel-section-skatepark.active,
+      #sel-section-skatepark.focused-row {
         border-color: #ffe600;
         box-shadow:
           0 0 20px rgba(255, 230, 0, 0.36),
-          0 12px 26px rgba(0, 0, 0, 0.74);
+          0 12px 26px rgba(0, 0, 0, 0.74),
+          inset 0 1px 0 rgba(255, 255, 255, 0.14);
       }
       /* 90s Vans Checkerboard strips on top-right & bottom-left of Skatepark card */
       .zine-checker-tr,
@@ -1940,7 +1942,6 @@
       }
       .landing-mode-section.focused-row {
         box-shadow: none;
-        filter: drop-shadow(0 0 8px rgba(255, 43, 214, 0.45));
       }
       .landing-mode-section .section-title {
         font-size: 12px;
@@ -2090,7 +2091,8 @@
         color: #ffe600;
         text-shadow: 2px 2px 0 #ef4444, 0 4px 12px rgba(0, 0, 0, 0.85);
       }
-      .sel-section.is-santa {
+      .sel-section.is-santa.active,
+      .sel-section.is-santa.focused-row {
         border-color: #ef4444;
         box-shadow: 0 0 18px rgba(239, 68, 68, 0.42), 0 10px 24px rgba(0, 0, 0, 0.72);
       }
@@ -2154,10 +2156,6 @@
       .stat-micro-seg.is-filled {
         background: var(--stat-color, #00f0ff);
         box-shadow: 0 0 6px color-mix(in srgb, var(--stat-color, #00f0ff) 65%, transparent);
-      }
-      .stat-micro-seg.is-filled.is-tip {
-        background: #ff2bd6;
-        box-shadow: 0 0 7px rgba(255, 43, 214, 0.78);
       }
 
       /* Tilted Off-White Polaroid Frame around 16:9 Park Thumbnail */
@@ -2909,7 +2907,7 @@
           height: 26px;
           padding: 0 8px;
           margin-left: 0;
-          border-width: 1.5px;
+          border-width: 1px;
         }
         .landing-rider-rank-inner {
           gap: 4px;
