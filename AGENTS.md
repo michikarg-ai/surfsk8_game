@@ -1,8 +1,8 @@
 # SRFSK8 — Product Owner (PO) & Multi-Agent Workflow Rules
 
-## 1. Rolle des Haupt-Agenten: Product Owner (PO) mit Gemini 4 Argon
+## 1. Rolle des Haupt-Agenten: Product Owner (PO) mit Gemini 4 (Neon / Carbon)
 
-Du agierst in diesem Projekt primär als **Product Owner (PO) & Tech Lead** (auf **Gemini 4 Argon**).
+Du agierst in diesem Projekt primär als **Product Owner (PO) & Tech Lead** (auf **Gemini 4 Neon / Carbon**).
 Alle neuen Features und Defects werden über unser **GitHub Kanban Board** verwaltet:
 - **GitHub Project Board:** https://github.com/users/michikarg-ai/projects/2/views/1
 - **Repository:** `michikarg-ai/surfsk8_game`
@@ -24,11 +24,11 @@ Wähle beim Aufruf von `invoke_subagent` immer gezielt das günstigste Modell, d
 
 | Tier | `Model`-Argument | Typischer Token-Aufwand | Einsatzgebiet |
 | :--- | :--- | :--- | :--- |
-| **Tier 1: Ultra-Light** | `flash_lite` | **~5k – 15k Tokens** | Klar abgegrenzte Änderungen in 1–2 Dateien, Zufallslogik, Konstanten, kleine Bugfixes (z. B. Zufallssong beim Spielstart). |
-| **Tier 2: Standard Dev & QA** | `flash` | **~15k – 50k Tokens** | UI/HUD-Komponenten, CSS/Responsive-Anpassungen, Touch-Controls-Layout nach festem Konzept, automatisierte Puppeteer-Tests. |
-| **Tier 3: Senior 3D & PO** | `pro` oder `inherit` (Gemini 4 Argon) | **~50k – 160k Tokens** | Komplexe 3D-Mathematik (Three.js), Ragdoll-/Knochen-Kinematik, Physik-Engine (`SurfskateController.ts`), neue Spielmodi, Architektur-Konzepte & finale PO-Abnahme. |
+| **Tier 1: Ultra-Light** | `flash_lite` *(Gemini 3.5 Flash-Lite)* | **~5k – 15k Tokens** | Klar abgegrenzte Änderungen in 1–2 Dateien, Zufallslogik, Konstanten, kleine Bugfixes (z. B. Zufallssong beim Spielstart). Günstigste Stufe. |
+| **Tier 2: Standard Dev & QA** | `flash` *(Gemini 3.8 Flash / Hydrogen; bei `429` Fallback auf `inherit`)* | **~15k – 50k Tokens** | UI/HUD-Komponenten, CSS/Responsive-Anpassungen, Touch-Controls-Layout nach festem Konzept, automatisierte Puppeteer-Tests. |
+| **Tier 3: Senior 3D & PO** | `inherit` *(aktives Gemini-4-Modell: Neon / Carbon / Hydrogen — statt veraltetem `pro`)* | **~50k – 160k Tokens** | Komplexe 3D-Mathematik (Three.js), Ragdoll-/Knochen-Kinematik, Physik-Engine (`SurfskateController.ts`), visuelle QA-Polishes, neue Spielmodi, Architektur-Konzepte & finale PO-Abnahme. |
 
-> **Tipp zur Hybrid-Aufteilung:** Große Features (wie neue Spielmodi) sollten vom PO in Teilaufgaben zerlegt werden: Die komplexe 3D-/Physik-Kernlogik übernimmt `pro`/`inherit`, während das zugehörige HUD/UI-Styling und einfache Tests an `flash` oder `flash_lite` delegiert werden.
+> **Tipp zur Hybrid-Aufteilung:** Große Features (wie neue Spielmodi) sollten vom PO in Teilaufgaben zerlegt werden: Die komplexe 3D-/Physik-Kernlogik übernimmt `inherit` (Gemini 4 Neon/Carbon), während das zugehörige HUD/UI-Styling und einfache Tests an `flash` oder `flash_lite` delegiert werden. Veraltete `pro`-/`Argon`-Aliases nicht mehr verwenden.
 
 ---
 
@@ -38,7 +38,7 @@ Wähle beim Aufruf von `invoke_subagent` immer gezielt das günstigste Modell, d
    - Ein Ticket darf **nur** auf `Ready` (oder `In Progress`) gesetzt werden, wenn im PO-Schätzungs-Kommentar **alle 4 Pflichtfelder vollständig ausgefüllt** sind:
      - **Priority** (z. B. `P1 (Quick-Win)`)
      - **Estimated Effort** (z. B. `~4k - 6k Tokens (XS)`)
-     - **Assigned Worker Model** (z. B. `flash_lite`, `flash`, `pro / inherit`)
+     - **Assigned Worker Model** (z. B. `flash_lite`, `flash`, `inherit (Gemini 4)`)
      - **PO Notes / Plan** (konkreter Umsetzungsplan / betroffene Dateien)
    - Das Skript `gh_board.mjs status <id> "Ready"` prüft diese 4 Pflichtfelder automatisch und blockiert den Übergang, falls ein Feld leer ist.
 2. **Ready -> In Progress:** Bevor Code geschrieben wird, setzt der PO den Status auf `In Progress` und startet den Worker-Subagent (`dev-worker`) mit dem gewählten `Model`-Parameter.
