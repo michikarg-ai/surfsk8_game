@@ -230,19 +230,28 @@ const SWALLOWTAIL_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
   [-0.356, 0.0000],
 ];
 
-const PINTAIL_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
-  [-0.027, 0.1318],
-  [-0.082, 0.1254],
-  [-0.135, 0.1176],
-  [-0.186, 0.1088],
-  [-0.233, 0.0988],
-  [-0.277, 0.0878],
-  [-0.316, 0.0758],
-  [-0.349, 0.0630],
-  [-0.377, 0.0494],
-  [-0.398, 0.0348],
-  [-0.414, 0.0205],
-  [-0.425, 0.0000],
+const PINTAIL_HALF_OUTLINE: ReadonlyArray<[number, number]> = [
+  // Sleek 35" surfskate pintail (~3.6:1 length-to-width): gently tapered surf nose,
+  // slightly wider over the front surf-truck, flowing along slender rails into a classic pintail.
+  [0.422, 0.0000],
+  [0.416, 0.0222],
+  [0.403, 0.0425],
+  [0.379, 0.0629],
+  [0.344, 0.0826],
+  [0.300, 0.1005],
+  [0.250, 0.1134],
+  [0.191, 0.1208],
+  [0.124, 0.1233],
+  [0.053, 0.1227],
+  [-0.024, 0.1193],
+  [-0.100, 0.1128],
+  [-0.176, 0.1023],
+  [-0.250, 0.0875],
+  [-0.318, 0.0678],
+  [-0.371, 0.0462],
+  [-0.404, 0.0284],
+  [-0.422, 0.0142],
+  [-0.428, 0.0000],
 ];
 
 const POOL_SQUASH_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
@@ -262,17 +271,17 @@ const POOL_SQUASH_AFT_SAMPLES: ReadonlyArray<[number, number]> = [
   [-0.425, 0.0000],
 ];
 
-function getAftSamples(tailShape: SurfBoardTailShape): ReadonlyArray<[number, number]> {
+function getHalfOutline(tailShape: SurfBoardTailShape): ReadonlyArray<[number, number]> {
   switch (tailShape) {
-    case 'swallowtail':
-      return SWALLOWTAIL_AFT_SAMPLES;
     case 'pintail':
-      return PINTAIL_AFT_SAMPLES;
+      return PINTAIL_HALF_OUTLINE;
+    case 'swallowtail':
+      return [...IN_GAME_DECK_NOSE_CHEST_SAMPLES, ...SWALLOWTAIL_AFT_SAMPLES];
     case 'pool_squash':
-      return POOL_SQUASH_AFT_SAMPLES;
+      return [...IN_GAME_DECK_NOSE_CHEST_SAMPLES, ...POOL_SQUASH_AFT_SAMPLES];
     case 'squash':
     default:
-      return SQUASH_TAIL_SAMPLES;
+      return [...IN_GAME_DECK_NOSE_CHEST_SAMPLES, ...SQUASH_TAIL_SAMPLES];
   }
 }
 
@@ -335,7 +344,7 @@ export function buildSurfBoardSvgGeometry(board: SurfBoardSpec): SurfBoardSvgGeo
   const sx = board.deckScale.x;
   const sz = board.deckScale.z;
 
-  const halfOutline = [...IN_GAME_DECK_NOSE_CHEST_SAMPLES, ...getAftSamples(board.tailShape)];
+  const halfOutline = getHalfOutline(board.tailShape);
 
   const buildPath = (insetX: number, insetZ: number): string => {
     // Top rail: nose tip -> tail tip
@@ -367,7 +376,7 @@ export function buildSurfBoardSvgGeometry(board: SurfBoardSpec): SurfBoardSvgGeo
   };
 
   const noseZ = halfOutline[0][0] * sz;
-  const tailZ = -0.425 * sz;
+  const tailZ = Math.min(...halfOutline.map(([z]) => z)) * sz;
   const maxHalfW = Math.max(...halfOutline.map(([, w]) => w)) * sx;
 
   // Match SkaterVisuals.ts: FrontTruckPivot at +0.25*sz (axle -0.030m aft), RearTruckPivot at -0.25*sz

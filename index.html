@@ -2534,50 +2534,6 @@
         left: -13px;
         transform: rotate(36deg);
       }
-      /* Cheeky Original Rights-Safe 90s B&W Advisory Corner Sticker */
-      .zine-advisory-sticker {
-        position: absolute;
-        right: -7px;
-        bottom: -11px;
-        transform: rotate(-6deg);
-        background: #0a0a0d;
-        border: 1.5px solid #f8fafc;
-        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75), 0 0 0 1px #0a0a0d;
-        padding: 1.5px 2px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        line-height: 1;
-        pointer-events: none;
-        z-index: 5;
-      }
-      .zine-adv-top {
-        font-family: var(--font-hud);
-        font-size: 6.5px;
-        font-weight: 900;
-        letter-spacing: 0.14em;
-        color: #ffffff;
-        padding: 1px 4px;
-      }
-      .zine-adv-mid {
-        font-family: var(--font-hud);
-        font-size: 9px;
-        font-weight: 900;
-        letter-spacing: 0.08em;
-        color: #0a0a0d;
-        background: #ffffff;
-        width: 100%;
-        text-align: center;
-        padding: 1px 4px;
-      }
-      .zine-adv-bot {
-        font-family: var(--font-hud);
-        font-size: 6px;
-        font-weight: 900;
-        letter-spacing: 0.1em;
-        color: #ffffff;
-        padding: 1px 4px;
-      }
       .landing-missions-counter {
         font-family: var(--font-hud);
         font-size: 11.5px;
@@ -2594,7 +2550,7 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
-        padding-right: 10px;
+        padding-right: 2px;
       }
       .landing-mission-row {
         display: flex;
@@ -3153,11 +3109,6 @@
           width: 38px;
           height: 11px;
         }
-        .zine-advisory-sticker {
-          transform: rotate(-6deg) scale(0.8);
-          right: -6px;
-          bottom: -8px;
-        }
         .landing-progression-box .section-title {
           font-size: 10.5px;
         }
@@ -3167,7 +3118,7 @@
         }
         .landing-missions-list {
           gap: 3px;
-          padding-right: 4px;
+          padding-right: 0;
         }
         .landing-mission-row {
           font-size: 9.5px;
@@ -3242,10 +3193,10 @@
             linear-gradient(180deg, rgba(6, 9, 15, 0.68) 0%, transparent 22%);
         }
         .landing-top-bar {
-          padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left));
+          padding: max(3px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left));
         }
         .landing-title {
-          font-size: 21px;
+          font-size: 20px;
         }
         .landing-title-pink {
           -webkit-text-stroke: 3px #0b090f;
@@ -3258,7 +3209,7 @@
           display: none;
         }
         .landing-rider-rank-bar {
-          height: 24px;
+          height: 23px;
           padding: 0 8px;
         }
         .landing-rider-input {
@@ -3271,8 +3222,8 @@
         .landing-aux-pill {
           padding: 0 6px;
           font-size: 9.5px;
-          min-width: 26px;
-          height: 26px;
+          min-width: 25px;
+          height: 25px;
           border-radius: 6px;
         }
         .landing-aux-pill .aux-text {
@@ -3306,21 +3257,21 @@
           position: absolute;
           left: max(8px, env(safe-area-inset-left));
           right: auto;
-          top: max(32px, calc(env(safe-area-inset-top) + 29px));
-          bottom: max(6px, env(safe-area-inset-bottom));
-          width: 376px;
+          top: max(29px, calc(env(safe-area-inset-top) + 27px));
+          bottom: max(4px, env(safe-area-inset-bottom));
+          width: 392px;
           max-width: 47vw;
           margin: 0;
           padding: 0;
-          max-height: calc(var(--app-height, 100dvh) - max(38px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 34px)));
+          max-height: calc(var(--app-height, 100dvh) - max(33px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 31px)));
         }
         .landing-panel-scroll {
           padding: 0;
-          gap: 4px;
+          gap: 3px;
           justify-content: flex-start;
         }
         .landing-panel-section {
-          gap: 3px;
+          gap: 2px;
         }
         .step-badge {
           width: 14px;
@@ -3328,82 +3279,103 @@
           font-size: 9px;
         }
         .section-title {
-          font-size: 11px;
+          font-size: 10.5px;
         }
         .landing-kbd-hint {
           display: none;
         }
         .landing-setup-stack {
-          gap: 4px;
-        }
-        .landing-rider-deck-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 4px;
+          gap: 3px;
+          align-items: stretch;
+        }
+        #sel-section-skater {
+          grid-column: 1 / -1;
+        }
+        .landing-rider-deck-grid {
+          display: contents;
         }
         .sel-section {
-          padding: 3.5px 6px 4.5px;
-          gap: 2px;
+          padding: 3px 6px 3.5px;
+          gap: 1.5px;
           border-radius: 7px;
         }
+        .zine-checker-tr,
+        .zine-checker-bl {
+          width: 50px;
+          height: 6px;
+          background-size: 6px 6px;
+        }
+        #sel-section-skatepark .sel-index-chip {
+          margin-right: 48px;
+        }
+        #sel-section-skatepark .sel-picker {
+          flex: 1;
+        }
         .sel-row-label {
-          font-size: 8.5px;
+          font-size: 8px;
         }
         .sel-region-chip,
         .sel-index-chip {
-          font-size: 8.5px;
+          font-size: 8px;
         }
         .park-polaroid-frame {
-          max-width: 102px;
-          padding: 2px 2px 2.5px;
-          gap: 1.5px;
+          max-width: 90px;
+          padding: 2px 2px 2px;
+          gap: 1px;
         }
         .park-polaroid-caption {
-          padding: 1px 4px;
+          padding: 1px 3px;
         }
         #sel-section-skatepark .sel-subtitle {
-          font-size: 9.5px;
+          font-size: 8.5px;
         }
         .board-sunset-ribbon {
           width: calc(100% + 12px);
           margin: 0 -6px;
-          padding: 0 4px;
+          padding: 0 5px;
+          gap: 3px;
         }
         .board-sunset-ribbon::before {
-          height: 12px;
+          height: 13px;
         }
         .board-slot-wrap {
           max-width: 100%;
-          height: 28px;
+          height: 30px;
         }
         .board-icon-svg {
-          max-height: 26px;
+          max-height: 29px;
         }
         .sel-player-name {
-          font-size: 15px;
+          font-size: 14px;
           text-shadow: 1.5px 1.5px 0 #ff2bd6, 0 2px 6px rgba(0, 0, 0, 0.85);
         }
         .sel-player-name.is-santa {
           font-size: 11px;
         }
         .sel-subtitle {
-          font-size: 11px;
+          font-size: 10px;
         }
         .board-tagline {
           display: none;
         }
         .board-lock-pill {
-          font-size: 8px;
-          padding: 1px 5px;
+          font-size: 7.5px;
+          padding: 1px 4px;
         }
         .sel-stats {
           gap: 4px;
+          padding-top: 1px;
+        }
+        .stat-micro {
+          gap: 1.5px;
         }
         .stat-micro-label {
           font-size: 7px;
         }
         .stat-micro-val {
-          font-size: 8.5px;
+          font-size: 8px;
         }
         .stat-micro-track {
           height: 4px;
@@ -3411,62 +3383,68 @@
         }
         .sel-arrow {
           width: 20px;
-          height: 22px;
-          font-size: 11.5px;
+          height: 20px;
+          font-size: 11px;
           border-radius: 5px;
         }
         #sel-section-skatepark .sel-arrow {
-          width: 22px;
-          height: 28px;
+          width: 20px;
+          height: 26px;
         }
         .landing-mode-cta-card {
-          padding: 4px 6px 5px;
-          gap: 3px;
+          padding: 3.5px 6px 4px;
+          gap: 2.5px;
           border-radius: 7px;
         }
+        .landing-mode-section {
+          gap: 2px;
+        }
+        .landing-mode-section .section-title {
+          font-size: 10px;
+        }
         .mode-pill-btn {
-          padding: 4px 2px;
-          font-size: 9.5px;
+          padding: 3.5px 2px;
+          font-size: 9px;
           border-radius: 5px;
         }
         .landing-mode-desc {
-          font-size: 9px;
-          padding: 2px 5px;
-          min-height: 15px;
+          display: block;
+          font-size: 8.5px;
+          line-height: 1.15;
+          padding: 1.5px 5px;
+          min-height: 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         #landing-start-btn {
-          height: 36px;
-          min-height: 36px;
+          height: 34px;
+          min-height: 34px;
         }
         .start-btn-label {
-          font-size: 17px;
+          font-size: 16px;
         }
         .start-btn-sub {
           display: none;
         }
         .start-btn-shaka-sticker {
-          width: 24px;
-          height: 26px;
+          width: 22px;
+          height: 24px;
           left: -4px;
           bottom: -4px;
         }
         .landing-progression-box {
           position: absolute;
           right: max(8px, env(safe-area-inset-right));
-          top: max(32px, calc(env(safe-area-inset-top) + 29px));
+          top: max(29px, calc(env(safe-area-inset-top) + 27px));
           width: 198px;
-          padding: 5px 8px 7px;
+          padding: 5px 8px 6px;
           gap: 2.5px;
           border-radius: 6px;
         }
         .zine-tape-strip {
           width: 36px;
           height: 10px;
-        }
-        .zine-advisory-sticker {
-          transform: rotate(-6deg) scale(0.75);
-          right: -5px;
-          bottom: -8px;
         }
         .landing-progression-box .section-title {
           font-size: 10px;
@@ -3477,6 +3455,7 @@
         }
         .landing-missions-list {
           gap: 2px;
+          padding-right: 0;
         }
         .landing-mission-row {
           font-size: 9px;
@@ -3499,21 +3478,21 @@
          ------------------------------------------------------------- */
       @media (max-height: 430px) and (orientation: landscape), (pointer: coarse) and (orientation: landscape) and (max-height: 430px) {
         .landing-top-bar {
-          padding: max(3px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
+          padding: max(2px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 1px max(10px, env(safe-area-inset-left));
         }
         .landing-title {
-          font-size: 19px;
+          font-size: 18px;
         }
         .landing-rider-rank-bar {
-          height: 22px;
+          height: 21px;
         }
         .landing-rank-badge {
           font-size: 9px;
         }
         .landing-aux-pill {
           padding: 0 5px;
-          min-width: 24px;
-          height: 24px;
+          min-width: 22px;
+          height: 22px;
         }
         .landing-settings-popover {
           top: calc(100% + 4px);
@@ -3527,38 +3506,53 @@
           font-size: 11.5px;
         }
         .landing-control-panel {
-          top: max(29px, calc(env(safe-area-inset-top) + 27px));
-          bottom: max(5px, env(safe-area-inset-bottom));
-          max-height: calc(var(--app-height, 100dvh) - max(34px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 32px)));
+          top: max(26px, calc(env(safe-area-inset-top) + 25px));
+          bottom: max(4px, env(safe-area-inset-bottom));
+          max-height: calc(var(--app-height, 100dvh) - max(30px, calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 29px)));
         }
         .landing-panel-scroll {
-          gap: 3.5px;
+          gap: 3px;
         }
         .landing-setup-stack {
-          gap: 3.5px;
+          gap: 3px;
+        }
+        .sel-section {
+          padding: 2.5px 6px 3px;
+          gap: 1px;
         }
         .park-polaroid-frame {
-          max-width: 92px;
+          max-width: 80px;
         }
         .board-slot-wrap {
-          height: 24px;
+          height: 27px;
         }
         .board-icon-svg {
-          max-height: 22px;
+          max-height: 26px;
+        }
+        .stat-micro-track {
+          height: 3.5px;
+        }
+        .landing-mode-cta-card {
+          padding: 3px 6px 3.5px;
+          gap: 2px;
+        }
+        .mode-pill-btn {
+          padding: 3px 2px;
+          font-size: 8.5px;
         }
         #landing-start-btn {
-          height: 34px;
-          min-height: 34px;
+          height: 32px;
+          min-height: 32px;
         }
         .start-btn-icon {
           font-size: 14px;
         }
         .start-btn-label {
-          font-size: 15.5px;
+          font-size: 15px;
         }
         .landing-progression-box {
-          top: max(29px, calc(env(safe-area-inset-top) + 27px));
-          padding: 4px 7px 6px;
+          top: max(26px, calc(env(safe-area-inset-top) + 25px));
+          padding: 4px 7px 5px;
         }
       }
 
@@ -7524,11 +7518,6 @@
           </div>
           <div class="landing-missions-list" id="landing-missions-list">
             <!-- Dynamically populated by LandingPage.updateProgressionDisplay -->
-          </div>
-          <div class="zine-advisory-sticker" aria-hidden="true">
-            <span class="zine-adv-top">SKATE</span>
-            <span class="zine-adv-mid">ADVISORY</span>
-            <span class="zine-adv-bot">PURE FLOW</span>
           </div>
         </div>
 
