@@ -1023,22 +1023,22 @@ def generate_palm_textures():
     n_mid = periodic_fbm(bh, bw, base_freq=24, octaves=4, seed=701)
     n_fine = periodic_fbm(bh, bw, base_freq=96, octaves=3, seed=705)
 
-    # Lower/mid horizontal growth rings (~48 weathered ring scars along trunk)
-    ring_phase = bv * 48.0 + 0.35 * n_macro + 0.14 * np.sin(bu * math.tau * 2.0) + 0.08 * n_mid
+    # Lower/mid horizontal growth rings (~68 weathered ring scars along trunk so 22-28m palms stay crisp)
+    ring_phase = bv * 68.0 + 0.35 * n_macro + 0.14 * np.sin(bu * math.tau * 2.0) + 0.08 * n_mid
     ring_frac = np.mod(ring_phase, 1.0)
     rings = np.sin(ring_phase * math.tau)
     ring_scar = np.exp(-((ring_frac - 0.5) / 0.13) ** 2)
     ring_lip = np.exp(-((ring_frac - 0.36) / 0.10) ** 2)
 
-    # Vertical fibrous bark cracks (stronger near flared root base bv < 0.18)
-    root_mask = 1.0 - smoothstep5((bv - 0.03) / 0.14)
+    # Vertical fibrous bark cracks (stronger near flared root base bv < 0.13)
+    root_mask = 1.0 - smoothstep5((bv - 0.025) / 0.10)
     fibers = np.sin(bu * math.tau * 44.0 + 2.8 * n_mid + 0.8 * n_fine)
     root_fissures = np.clip(-np.sin(bu * math.tau * 28.0 + 3.2 * n_macro), 0.0, 1.0) * root_mask
 
-    # Upper trunk criss-crossed diamond leaf-base scars (bv in 0.74..1.00 right below petticoat)
-    diamond_mask = smoothstep5((bv - 0.74) / 0.08)
-    d1 = np.abs(np.mod(bu * 9.0 + bv * 36.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
-    d2 = np.abs(np.mod(bu * 9.0 - bv * 36.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    # Upper trunk criss-crossed diamond leaf-base scars (bv in 0.78..1.00 right below petticoat)
+    diamond_mask = smoothstep5((bv - 0.78) / 0.07)
+    d1 = np.abs(np.mod(bu * 9.0 + bv * 48.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    d2 = np.abs(np.mod(bu * 9.0 - bv * 48.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
     diamond_ridge = np.exp(-((np.minimum(d1, d2)) / 0.22) ** 2)
     diamond_pocket = np.clip(np.minimum(d1, d2) - 0.35, 0.0, 0.65)
 
@@ -1051,7 +1051,7 @@ def generate_palm_textures():
 
     # Authentic California sun-bleached silvery-tan / weathered driftwood-grey bark (NOT black-brown)
     sun_bleach = 0.05 * np.sin(bu * math.tau + 0.4) + 0.04 * n_macro
-    sand_dust = np.exp(-(bv / 0.055) ** 2)
+    sand_dust = np.exp(-(bv / 0.042) ** 2)
     crevice = np.clip(0.55 * ring_scar * (1.0 - 0.6 * diamond_mask) + 0.50 * diamond_pocket * diamond_mask + 0.55 * root_fissures, 0.0, 1.0)
 
     bark_r = 0.68 + sun_bleach + 0.04 * ring_lip + 0.03 * fibers + 0.04 * diamond_ridge * diamond_mask - 0.17 * crevice + 0.09 * sand_dust
@@ -2390,9 +2390,10 @@ def _palm_fan_r_env(theta_rad):
 def build_california_palms(bark_mat, thatch_mat, frond_mat):
     """
     Builds 22 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta),
-    heights 11.8m to 18.2m, clustered naturally outside the [-34, 34] x [-66, 24] skatepark bounds:
+    heights 12.2m to 28.4m (multi-story SoCal skyscraper silhouettes paired with medium
+    companion palms for natural scale contrast), clustered outside the [-34, 34] x [-66, 24] skatepark bounds:
       1. `Pacifica_Palm_Trunks`: Elephant-foot root-flared tapering ringed/diamond-scarred trunks
-      2. `Pacifica_Palm_Thatch`: Tall shaggy multi-tiered dried-frond petticoat beards (1.55m-2.77m)
+      2. `Pacifica_Palm_Thatch`: Tall shaggy multi-tiered dried-frond petticoat beards (1.60m-3.10m)
       3. `Pacifica_Palm_Fronds`: 44 golden-angle phyllotactic 3D cupped, pleated & weeping palmate
          fronds per palm in 4 botanical tiers with linear->sRGB COLOR_0 tier tinting and
          glTF TEXCOORD_0.y (1.0 at trunk petiole -> 0.72 at hastula -> 0.0 at tip).
@@ -2400,35 +2401,35 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
     # (tx, tz, height, lean_x, lean_z, s_curve_x, yaw_rad)
     palm_specs = [
         # NW Boardwalk Grove behind Mini-Ramp (3)
-        (-38.0, -68.2, 16.6, 1.8, 0.9, -0.4, 0.4),
+        (-38.0, -68.2, 26.4, 2.9, 1.4, -0.75, 0.4),
         (-35.8, -70.6, 12.8, 0.8, 1.2, 0.3, 1.5),
-        (-40.2, -64.8, 14.5, 1.5, 0.4, -0.3, 2.7),
+        (-40.2, -64.8, 21.8, 2.3, 0.7, -0.55, 2.7),
         # North Boardwalk West Pair behind Mini-Ramp (2)
-        (-19.5, -70.4, 15.8, -0.9, 1.3, 0.4, 1.1),
+        (-19.5, -70.4, 25.6, -1.7, 2.0, 0.75, 1.1),
         (-16.4, -71.8, 12.2, 0.7, 1.0, -0.2, 2.9),
         # North-Center Pair behind Mini-Ramp (2)
-        (2.0, -70.8, 16.8, -1.2, 1.1, 0.4, 0.8),
+        (2.0, -70.8, 27.2, -2.1, 1.8, 0.8, 0.8),
         (-1.4, -72.2, 13.2, 0.6, 1.2, -0.3, 3.6),
         # NE Boardwalk Grove behind Mini-Ramp (3)
-        (37.4, -68.0, 17.6, -1.2, 0.8, 0.4, 2.2),
+        (37.4, -68.0, 28.4, -2.2, 1.5, 0.85, 2.2),
         (40.0, -65.4, 14.0, -0.9, 0.7, -0.3, 4.1),
-        (20.5, -70.6, 13.4, -1.0, 1.1, 0.2, 0.5),
+        (20.5, -70.6, 22.4, -1.8, 1.7, 0.55, 0.5),
         # East Pumptrack Flank (1, well north of Taco Truck at (37.8, -24.5) and East Bench at (35.2, -35.5))
-        (39.2, -41.5, 15.4, -1.5, 0.6, 0.3, 1.3),
+        (39.2, -41.5, 24.2, -2.6, 1.1, 0.65, 1.3),
         # West Pumptrack Flank (1)
-        (-38.8, -36.5, 15.2, 1.6, 0.7, -0.3, 2.4),
+        (-38.8, -36.5, 23.8, 2.6, 1.2, -0.65, 2.4),
         # East Beach Grove (4)
-        (38.6, -11.5, 15.6, -1.7, 0.8, 0.4, 1.9),
+        (38.6, -11.5, 25.4, -2.9, 1.3, 0.75, 1.9),
         (40.4, -8.4, 12.6, -1.0, -0.4, -0.2, 3.3),
-        (38.8, 7.6, 16.4, -1.8, 0.9, 0.4, 0.7),
+        (38.8, 7.6, 26.8, -3.1, 1.5, 0.8, 0.7),
         (37.4, 20.5, 13.8, -1.3, 1.1, -0.3, 2.5),
         # West Beach Grove (4)
-        (-38.8, -10.5, 15.2, 1.6, 0.7, -0.4, 1.4),
+        (-38.8, -10.5, 24.6, 2.7, 1.2, -0.75, 1.4),
         (-40.6, -6.5, 12.4, 1.0, 0.9, 0.3, 4.5),
-        (-38.5, 8.2, 16.8, 1.9, 0.6, -0.5, 0.9),
+        (-38.5, 8.2, 27.6, 3.2, 1.2, -0.85, 0.9),
         (-40.8, 16.5, 13.0, 1.2, -0.5, 0.3, 3.1),
         # Far SW Coastal Pair behind Lifeguard Tower (2)
-        (-43.5, 25.0, 16.0, 1.5, 0.8, -0.4, 2.0),
+        (-43.5, 25.0, 25.8, 2.7, 1.4, -0.75, 2.0),
         (-41.6, 28.4, 12.8, 1.1, 0.5, 0.3, 0.6),
     ]
 
@@ -2460,11 +2461,12 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
 
     for idx, (tx, tz, height, lean_x, lean_z, s_cx, yaw) in enumerate(palm_specs):
         base_y = float(evaluate_surface_height(tx, tz)) - 0.28
-        segs = 20
+        segs = 28 if height >= 20.0 else 20
         rings = 12
         ring_verts = []
         t_samples = [(s / segs) ** 1.35 for s in range(segs + 1)]
         flare_scale = 0.96 + 0.14 * (0.5 + 0.5 * math.sin(idx * 4.3 + 0.7))
+        taper_factor = 0.306 + 0.085 * min(1.0, max(0.0, (height - 15.0) / 13.0))
 
         def trunk_pt(t_val):
             cx = tx + lean_x * (t_val ** 1.65) + s_cx * math.sin(t_val * math.pi)
@@ -2475,9 +2477,9 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
         for s, t in enumerate(t_samples):
             p = trunk_pt(t)
             h_m = t * height
-            # Classic Washingtonia elephant-foot root flare (0.42-0.50m at sand -> 0.24m by 1.8m -> 0.17m at crown)
+            # Classic Washingtonia elephant-foot root flare (0.42-0.50m at sand -> slender 0.15-0.17m at crown)
             flare = 0.285 * flare_scale * math.exp(-h_m / 0.66)
-            slender = 0.245 * (1.0 - 0.306 * t)
+            slender = 0.245 * (1.0 - taper_factor * t)
             rad = (slender + flare) * (1.0 + 0.022 * math.sin(h_m * 8.5 + idx))
             ring = []
             for k in range(rings):
@@ -2502,8 +2504,8 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
         crown_pos = trunk_pt(1.0)
         crown_tan = (trunk_pt(1.0) - trunk_pt(0.84)).normalized()
 
-        # --- Tall Shaggy Multi-Tiered Dried-Frond Petticoat Skirt (1.55m - 2.77m) ---
-        skirt_h = 1.55 + (height - 11.8) * 0.19
+        # --- Tall Shaggy Multi-Tiered Dried-Frond Petticoat Skirt (1.60m - 3.10m) ---
+        skirt_h = min(3.10, 1.55 + (height - 11.8) * 0.11)
         skirt_layers = 6
         n_sk = 14
         for sl in range(skirt_layers):
@@ -2545,7 +2547,7 @@ def build_california_palms(bark_mat, thatch_mat, frond_mat):
 
         # --- Lush 42-Frond Golden-Angle Washingtonia Crown in 4 Anatomical Tiers ---
         # Airy coastal starburst silhouette (~4.6m - 5.5m wide) with long 1.0m-1.58m petioles & 1.6m-2.2m cupped blades
-        crown_scale = 0.96 + 0.14 * (0.5 + 0.5 * math.cos(idx * 2.9 + 0.3))
+        crown_scale = (0.96 + 0.14 * (0.5 + 0.5 * math.cos(idx * 2.9 + 0.3))) * (0.96 if height >= 20.0 else 1.0)
         # (count, pitch_min_deg, pitch_max_deg, pet_min, pet_max, blade_len_min, blade_len_max, droop_min, droop_max, z_hi, z_lo, base_lin_rgb)
         tier_specs = [
             # Tier 1 (8): Upright young spears in bright sunlit olive-chartreuse
