@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { ManeuverEvent } from '../physics/SurfskateController';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export type TacoQuestPhase = 'available' | 'active' | 'completed' | 'failed' | 'cooldown';
 
@@ -125,6 +128,83 @@ const TRIGGER_RADIUS = 5.8;
 
 const CONFETTI_COUNT = 78;
 
+// MakeHuman (`models/skater.glb`) bind-pose metrics & upright standing neutral offsets
+const MH_BASE_SOLE_Y = 0.162;
+const MH_BASE_HEIGHT_M = 1.8009;
+const CHEF_TARGET_HEIGHT_M = 1.66;
+const CHEF_BASE_POS_X = -0.55;
+const CHEF_BASE_POS_Y = 0.21;
+const CHEF_BASE_POS_Z = 0.78;
+const MH_BASE_SKIN_HEX = 0xcf8e64;
+
+const LEG_REST_THIGH_RX = 0.06;
+const LEG_REST_THIGH_RZ = 0.10;
+const LEG_REST_CALF_RX = -0.08;
+const LEG_REST_CALF_RZ = 0.04;
+const LEG_REST_FOOT_RX = 0.02;
+const LEG_REST_FOOT_RZ = 0.14;
+
+const ARM_REST_UPPER_RX = 0.04;
+const ARM_REST_UPPER_RZ = 0.64;
+const ARM_REST_LOWER_RX = 0.34;
+const ARM_REST_LOWER_RY = 0.44;
+const ARM_REST_LOWER_RZ = 0.20;
+
+const SKATEBOARD_NODE_NAMES = new Set([
+  'BoardGroup',
+  'DeckMesh',
+  'FrontTruckPivot',
+  'RearTruckPivot',
+  'FrontAxle',
+  'RearAxle',
+  'FrontBushing',
+  'FrontSurfAdapterArm',
+]);
+
+function isSkateboardNode(name: string): boolean {
+  return (
+    SKATEBOARD_NODE_NAMES.has(name) ||
+    name.startsWith('FrontWheel_') ||
+    name.startsWith('RearWheel_')
+  );
+}
+
+interface MakeHumanBoneCtrl {
+  bone: THREE.Bone;
+  restQuat: THREE.Quaternion;
+  ax: THREE.Vector3;
+  ay: THREE.Vector3;
+  az: THREE.Vector3;
+}
+
+interface ChefSkeletonRig {
+  pelvis: MakeHumanBoneCtrl;
+  spine1: MakeHumanBoneCtrl;
+  spine2: MakeHumanBoneCtrl;
+  neck: MakeHumanBoneCtrl;
+  head: MakeHumanBoneCtrl;
+  thighL: MakeHumanBoneCtrl;
+  calfL: MakeHumanBoneCtrl;
+  footL: MakeHumanBoneCtrl;
+  thighR: MakeHumanBoneCtrl;
+  calfR: MakeHumanBoneCtrl;
+  footR: MakeHumanBoneCtrl;
+  upperarmL: MakeHumanBoneCtrl;
+  lowerarmL: MakeHumanBoneCtrl;
+  handL: MakeHumanBoneCtrl | null;
+  upperarmR: MakeHumanBoneCtrl;
+  lowerarmR: MakeHumanBoneCtrl;
+  handR: MakeHumanBoneCtrl | null;
+  pelvisRestPos: THREE.Vector3;
+  pelvisUpLocal: THREE.Vector3;
+}
+
+interface ChefFingerBone {
+  bone: THREE.Bone;
+  restQuat: THREE.Quaternion;
+  isThumb: boolean;
+}
+
 function truckLocalToWorld(lx: number, ly: number, lz: number, baseY: number, out: THREE.Vector3): THREE.Vector3 {
   out.set(
     TRUCK_X + lx * TRUCK_COS + lz * TRUCK_SIN,
@@ -149,11 +229,22 @@ export class PacificTacoChefQuest {
   private readonly root: THREE.Group;
   private readonly truckAnchor: THREE.Group;
   private readonly chefGroup: THREE.Group;
-  private readonly chefHeadGroup: THREE.Group;
-  private readonly leftArmPivot: THREE.Group;
-  private readonly rightArmPivot: THREE.Group;
-  private readonly spatulaGroup: THREE.Group;
   private readonly interiorLight: THREE.PointLight;
+
+  // Lazy-loaded MakeHuman 3D rig state for Chef Mateo
+  private chefModelHolder: THREE.Group | null = null;
+  private chefSkeleton: ChefSkeletonRig | null = null;
+  private chefLeftFingers: ChefFingerBone[] = [];
+  private spatulaGroup: THREE.Group | null = null;
+  private chefClonedSkins: THREE.Skeleton[] = [];
+  private chefModelLoading = false;
+  private chefModelLoaded = false;
+  private chefLoadToken = 0;
+
+  // Smooth animation blend states
+  private headYawCurrent = 0;
+  private waveBlend = 0;
+  private cheerBlend = 0;
 
   private readonly beaconSprite: THREE.Sprite;
   private readonly beaconTexAvailable: THREE.CanvasTexture;
@@ -201,6 +292,9 @@ export class PacificTacoChefQuest {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpQuatA = new THREE.Quaternion();
+  private readonly tmpQuatB = new THREE.Quaternion();
+  private readonly tmpLocalX = new THREE.Vector3(1, 0, 0);
   private readonly tmpEuler = new THREE.Euler();
   private readonly tmpScale = new THREE.Vector3(1, 1, 1);
 
@@ -226,22 +320,17 @@ export class PacificTacoChefQuest {
     this.truckAnchor.rotation.y = TRUCK_ROT_Y;
     this.root.add(this.truckAnchor);
 
-    // 1. Warm interior window light so Chef Mateo is brightly & invitingly lit
-    this.interiorLight = new THREE.PointLight(0xffe0a3, 3.6, 7.0, 1.4);
-    this.interiorLight.position.set(-0.55, 1.92, 1.38);
+    // 1. Warm interior window light so MakeHuman Chef Mateo is naturally & invitingly lit
+    this.interiorLight = new THREE.PointLight(0xffe6b8, 2.7, 6.5, 1.4);
+    this.interiorLight.position.set(-0.55, 2.04, 1.34);
     this.truckAnchor.add(this.interiorLight);
 
-    // 2. Build stylized articulated 3D Chef Mateo inside the open serving window
-    const chefParts = this.buildChefMateo();
-    this.chefGroup = chefParts.chefGroup;
-    this.chefHeadGroup = chefParts.headGroup;
-    this.leftArmPivot = chefParts.leftArmPivot;
-    this.rightArmPivot = chefParts.rightArmPivot;
-    this.spatulaGroup = chefParts.spatulaGroup;
-    // Standing right at the open serving window (counter top ly = 1.41, awning lip ly = 1.92)
-    // Positioned at ly = 0.75 so his head, shades, mustache, red bandana & chef toque frame cleanly below the awning!
-    this.chefGroup.scale.setScalar(1.02);
-    this.chefGroup.position.set(-0.55, 0.75, 0.92);
+    // 2. Anchor group for the lazy-loaded MakeHuman 3D Chef Mateo inside the open serving window
+    this.chefGroup = new THREE.Group();
+    this.chefGroup.name = 'Chef_Mateo';
+    // Counter top ly = 1.41, top window jamb ly = 2.22, awning valance lip ly = 1.92 @ z = 2.00
+    // Standing at ly = 0.28 with 1.75m human height frames his apron bib, chest, arms, head & chef toque cleanly!
+    this.chefGroup.position.set(CHEF_BASE_POS_X, CHEF_BASE_POS_Y, CHEF_BASE_POS_Z);
     this.truckAnchor.add(this.chefGroup);
 
     // 3. Diegetic floating quest beacon above the Taco Truck serving window
@@ -321,105 +410,546 @@ export class PacificTacoChefQuest {
     return mat;
   }
 
-  private buildChefMateo(): {
-    chefGroup: THREE.Group;
-    headGroup: THREE.Group;
-    leftArmPivot: THREE.Group;
-    rightArmPivot: THREE.Group;
-    spatulaGroup: THREE.Group;
-  } {
-    const chefGroup = new THREE.Group();
-    chefGroup.name = 'Chef_Mateo';
+  public isChefModelLoaded(): boolean {
+    return this.chefModelLoaded;
+  }
 
-    // Materials with subtle warm emissive fill so Chef Mateo reads crisply inside the window
-    const skinMat = this.trackMat(
+  private async loadMakeHumanChef(): Promise<void> {
+    if (this.chefModelLoaded || this.chefModelLoading || this.disposed) return;
+    const token = ++this.chefLoadToken;
+    this.chefModelLoading = true;
+
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(resolveAssetUrl('models/skater.glb'));
+
+      if (this.disposed || token !== this.chefLoadToken) {
+        this.disposeObjectHierarchy(gltf.scene);
+        return;
+      }
+
+      const baseScene = gltf.scene;
+      baseScene.position.set(0, 0, 0);
+      baseScene.rotation.set(0, 0, 0);
+      baseScene.scale.set(1, 1, 1);
+
+      // Strip skateboard meshes immediately from the loaded GLB
+      const toRemove: THREE.Object3D[] = [];
+      baseScene.traverse((child) => {
+        if (isSkateboardNode(child.name)) {
+          toRemove.push(child);
+        }
+      });
+      for (const obj of toRemove) {
+        obj.removeFromParent();
+        this.disposeObjectHierarchy(obj);
+      }
+
+      baseScene.updateMatrixWorld(true);
+      this.instantiateMakeHumanChef(baseScene);
+
+      // Dispose the temporary uncloned baseScene hierarchy (cloned model owns its own materials & skeleton)
+      this.disposeObjectHierarchy(baseScene);
+
+      this.chefModelLoaded = true;
+      // Apply initial standing chef pose immediately
+      this.updateChefAnimation(0.016, this.triggerWorldPos);
+    } catch (err) {
+      console.warn('[PacificTacoChefQuest] Failed to load MakeHuman Chef GLB:', err);
+    } finally {
+      if (token === this.chefLoadToken) {
+        this.chefModelLoading = false;
+      }
+    }
+  }
+
+  private instantiateMakeHumanChef(baseScene: THREE.Object3D): void {
+    const modelRoot = SkeletonUtils.clone(baseScene);
+    const heightScale = CHEF_TARGET_HEIGHT_M / MH_BASE_HEIGHT_M;
+
+    // Build in a detached identity holder so precomputed bone axes & prop mounts
+    // are strictly in chef-local space (+X left, +Y up, +Z forward out the window).
+    const holder = new THREE.Group();
+    holder.name = 'Chef_Mateo_MakeHuman';
+
+    // Bind-pose MakeHuman faces -X with soles at y = 0.162; rotate +PI/2 so he faces +Z
+    modelRoot.rotation.set(0, Math.PI / 2, 0);
+    modelRoot.scale.setScalar(heightScale);
+    modelRoot.position.set(0, -MH_BASE_SOLE_Y * heightScale, 0);
+    holder.add(modelRoot);
+
+    const bonesByName: Record<string, THREE.Bone> = {};
+    modelRoot.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          const skinned = mesh as THREE.SkinnedMesh;
+          skinned.frustumCulled = false;
+          if (skinned.skeleton) {
+            this.chefClonedSkins.push(skinned.skeleton);
+          }
+        }
+        this.customizeChefMesh(mesh);
+      } else if ((child as THREE.Bone).isBone) {
+        const bone = child as THREE.Bone;
+        bonesByName[bone.name] = bone;
+      }
+    });
+
+    holder.updateMatrixWorld(true);
+
+    const makeCtrl = (name: string): MakeHumanBoneCtrl | null => {
+      const bone = bonesByName[name];
+      if (!bone) return null;
+      bone.getWorldQuaternion(this.tmpQuatA);
+      this.tmpQuatB.copy(this.tmpQuatA).invert();
+      return {
+        bone,
+        restQuat: bone.quaternion.clone(),
+        ax: new THREE.Vector3(1, 0, 0).applyQuaternion(this.tmpQuatB).normalize(),
+        ay: new THREE.Vector3(0, 1, 0).applyQuaternion(this.tmpQuatB).normalize(),
+        az: new THREE.Vector3(0, 0, 1).applyQuaternion(this.tmpQuatB).normalize(),
+      };
+    };
+
+    const pelvis = makeCtrl('pelvis');
+    const spine1 = makeCtrl('spine_01');
+    const spine2 = makeCtrl('spine_02');
+    const neck = makeCtrl('neck_01');
+    const head = makeCtrl('head');
+    const thighL = makeCtrl('thigh_l');
+    const calfL = makeCtrl('calf_l');
+    const footL = makeCtrl('foot_l');
+    const thighR = makeCtrl('thigh_r');
+    const calfR = makeCtrl('calf_r');
+    const footR = makeCtrl('foot_r');
+    const upperarmL = makeCtrl('upperarm_l');
+    const lowerarmL = makeCtrl('lowerarm_l');
+    const handL = makeCtrl('hand_l');
+    const upperarmR = makeCtrl('upperarm_r');
+    const lowerarmR = makeCtrl('lowerarm_r');
+    const handR = makeCtrl('hand_r');
+
+    if (
+      pelvis &&
+      spine1 &&
+      spine2 &&
+      neck &&
+      head &&
+      thighL &&
+      calfL &&
+      footL &&
+      thighR &&
+      calfR &&
+      footR &&
+      upperarmL &&
+      lowerarmL &&
+      upperarmR &&
+      lowerarmR
+    ) {
+      const pelvisUpLocal = new THREE.Vector3(0, 1, 0);
+      if (pelvis.bone.parent) {
+        pelvis.bone.parent.getWorldQuaternion(this.tmpQuatA);
+        this.tmpQuatA.invert();
+        pelvisUpLocal.applyQuaternion(this.tmpQuatA).normalize();
+      }
+
+      this.chefSkeleton = {
+        pelvis,
+        spine1,
+        spine2,
+        neck,
+        head,
+        thighL,
+        calfL,
+        footL,
+        thighR,
+        calfR,
+        footR,
+        upperarmL,
+        lowerarmL,
+        handL,
+        upperarmR,
+        lowerarmR,
+        handR,
+        pelvisRestPos: pelvis.bone.position.clone(),
+        pelvisUpLocal,
+      };
+
+      // Attach sculpted taqueria chef accessories cleanly to the MakeHuman skeleton bones
+      this.attachChefHeadAccessories(head.bone);
+      if (handR) {
+        this.attachChefSpatula(handR.bone, bonesByName);
+      }
+
+      // Collect left-hand fingers for open wave / fist-pump cheer
+      this.chefLeftFingers = [];
+      if (handL) {
+        handL.bone.traverse((child) => {
+          if (child === handL.bone || !(child as THREE.Bone).isBone) return;
+          const n = child.name;
+          if (
+            n.startsWith('thumb_') ||
+            n.startsWith('index_') ||
+            n.startsWith('middle_') ||
+            n.startsWith('ring_') ||
+            n.startsWith('pinky_')
+          ) {
+            this.chefLeftFingers.push({
+              bone: child as THREE.Bone,
+              restQuat: child.quaternion.clone(),
+              isThumb: n.startsWith('thumb_'),
+            });
+          }
+        });
+      }
+    }
+
+    this.chefModelHolder = holder;
+    this.chefGroup.add(holder);
+  }
+
+  private customizeChefMesh(mesh: THREE.Mesh): void {
+    // Hide winter beanie, skate hoodie collar, and shoes (lower body stands behind solid truck wall)
+    if (
+      mesh.name === 'SkaterBeanie' ||
+      mesh.name === 'SkaterBeanieCuff' ||
+      mesh.name === 'SkaterHood' ||
+      mesh.name.toLowerCase().includes('shoe')
+    ) {
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
+    if (
+      mesh.name === 'Skater_eyebrow001' ||
+      mesh.name === 'Skater_eyelashes01' ||
+      mesh.name === 'Skater_low-poly'
+    ) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+
+    if (!mesh.material) return;
+    const isArray = Array.isArray(mesh.material);
+    const srcMats: THREE.Material[] = isArray
+      ? (mesh.material as THREE.Material[])
+      : [mesh.material as THREE.Material];
+    const clonedMats = srcMats.map((m) => {
+      const c = m.clone();
+      this.ownedMaterials.push(c);
+      return c;
+    });
+    mesh.material = isArray ? clonedMats : clonedMats[0];
+
+    const chefSkinTint = 0xe8bfa0;
+
+    for (const rawMat of clonedMats) {
+      const mat = rawMat as THREE.MeshStandardMaterial;
+      if (!mat) continue;
+
+      if (mat.name === 'Human.body') {
+        mat.color.setHex(chefSkinTint);
+        mat.roughness = 0.68;
+        mat.metalness = 0.02;
+        mat.emissive.setHex(0x28160b);
+        mat.emissiveIntensity = 0.14;
+        // Clip lower legs/feet inside solid truck wall so ankles never peek beneath the chassis
+        mat.customProgramCacheKey = () => 'PacificTacoChefBodyClip_v1';
+        mat.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>\nvarying float vChefBodyRestY;\n`)
+            .replace('#include <begin_vertex>', `#include <begin_vertex>\nvChefBodyRestY = position.y;\n`);
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\nvarying float vChefBodyRestY;\n`)
+            .replace('#include <map_fragment>', `#include <map_fragment>\nif (vChefBodyRestY < 0.88) discard;\n`);
+        };
+        mat.needsUpdate = true;
+      } else if (mat.name === 'Human.male_casualsuit02') {
+        this.applyChefOutfitShader(mat, chefSkinTint);
+        mat.roughness = 0.80;
+        mat.metalness = 0.02;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'Human.shoes06') {
+        mat.color.setHex(0x1f2329);
+        mat.roughness = 0.76;
+        mat.needsUpdate = true;
+      } else if (mat.name === 'SkaterShoeSole' || mat.name === 'SkaterShoeFoxing') {
+        mat.color.setHex(0x2c3038);
+        mat.roughness = 0.8;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  private applyChefOutfitShader(mat: THREE.MeshStandardMaterial, skinTintHex: number): void {
+    const shirtCol = new THREE.Color(0x1f252f); // Crisp charcoal taqueria chef tee
+    const apronCol = new THREE.Color(0xf6f3ea); // Crisp white taqueria apron bib
+    const trimCol = new THREE.Color(0xdc2626); // Chili-red taqueria pocket & cuff accent
+    const goldCol = new THREE.Color(0xf59e0b); // Fiesta gold piping
+    const skinCol = new THREE.Color(MH_BASE_SKIN_HEX).multiply(new THREE.Color(skinTintHex));
+
+    mat.customProgramCacheKey = () => 'PacificTacoChefOutfit_v2';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uShirtColor = { value: shirtCol };
+      shader.uniforms.uApronColor = { value: apronCol };
+      shader.uniforms.uTrimColor = { value: trimCol };
+      shader.uniforms.uGoldColor = { value: goldCol };
+      shader.uniforms.uSkinColor = { value: skinCol };
+
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vChefRestPos;\n`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvChefRestPos = position;\n`);
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vChefRestPos;
+uniform vec3 uShirtColor;
+uniform vec3 uApronColor;
+uniform vec3 uTrimColor;
+uniform vec3 uGoldColor;
+uniform vec3 uSkinColor;
+`
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+// Clip lower legs inside solid truck wall so pants/ankles never peek beneath the chassis
+if (vChefRestPos.y < 0.88) discard;
+
+float fabricLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+// Suppress source Munich chest emblem while keeping natural cloth fold shading
+float chestLogoDist = length(vec2(vChefRestPos.z, vChefRestPos.y - 1.38));
+float inChestLogo = step(vChefRestPos.x, -0.04) * (1.0 - smoothstep(0.09, 0.14, chestLogoDist));
+float cleanLuma = mix(min(fabricLuma, 0.21), 0.165, inChestLogo);
+float fabricShade = clamp(0.86 + (cleanLuma - 0.15) * 0.95, 0.76, 1.06);
+float skinShade = mix(1.0, fabricShade, 0.10);
+
+vec3 clothCol = uShirtColor;
+
+// Short-sleeve chef tee exposing MakeHuman forearms + subtle red sleeve hem
+float sleeveCutoff = 0.285;
+float isArmSkin = step(1.24, vChefRestPos.y) * smoothstep(sleeveCutoff - 0.012, sleeveCutoff + 0.012, abs(vChefRestPos.z));
+float sleeveHem = step(1.24, vChefRestPos.y) * (1.0 - smoothstep(0.007, 0.018, abs(abs(vChefRestPos.z) - (sleeveCutoff - 0.014))));
+clothCol = mix(clothCol, uTrimColor, sleeveHem * 0.78);
+
+// Crisp White Taqueria Apron Bib + Shoulder Straps + Red Chest Pocket (bind-pose front is -X!)
+float isFront = smoothstep(0.02, -0.03, vChefRestPos.x);
+float bibWidth = mix(0.155, 0.125, smoothstep(1.18, 1.53, vChefRestPos.y));
+float inBib = isFront
+  * (1.0 - smoothstep(bibWidth - 0.008, bibWidth + 0.008, abs(vChefRestPos.z)))
+  * (1.0 - smoothstep(1.52, 1.535, vChefRestPos.y))
+  * smoothstep(0.95, 0.98, vChefRestPos.y);
+// Twin white apron straps going up to the collar
+float inStrap = isFront
+  * smoothstep(1.51, 1.525, vChefRestPos.y)
+  * (1.0 - smoothstep(1.63, 1.65, vChefRestPos.y))
+  * (1.0 - smoothstep(0.014, 0.022, abs(abs(vChefRestPos.z) - 0.095)));
+float apronMask = clamp(max(inBib, inStrap), 0.0, 1.0);
+clothCol = mix(clothCol, uApronColor, apronMask);
+
+// Red taqueria bib top border & chest pocket with fiesta gold trim
+float bibTopEdge = inBib * (1.0 - smoothstep(0.008, 0.016, abs(vChefRestPos.y - 1.515)));
+float inPocket = inBib
+  * (1.0 - smoothstep(0.062, 0.070, abs(vChefRestPos.z)))
+  * smoothstep(1.31, 1.32, vChefRestPos.y)
+  * (1.0 - smoothstep(1.385, 1.395, vChefRestPos.y));
+float pocketTop = inBib
+  * (1.0 - smoothstep(0.062, 0.070, abs(vChefRestPos.z)))
+  * (1.0 - smoothstep(0.006, 0.012, abs(vChefRestPos.y - 1.390)));
+clothCol = mix(clothCol, uTrimColor, clamp(max(bibTopEdge * 0.85, inPocket), 0.0, 1.0));
+clothCol = mix(clothCol, uGoldColor, pocketTop * 0.92);
+
+// Clean crew-neck opening matching natural MakeHuman skin tone
+float neckDist = length(vec2(vChefRestPos.z / 0.078, (vChefRestPos.y - 1.645) / 0.062));
+float isNeckSkin = (1.0 - smoothstep(0.76, 0.94, neckDist)) * smoothstep(0.01, -0.04, vChefRestPos.x);
+float skinMask = clamp(max(isArmSkin, isNeckSkin), 0.0, 1.0);
+
+vec3 finalFabric = clothCol * fabricShade;
+vec3 finalSkin = uSkinColor * skinShade;
+diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
+`
+        );
+    };
+  }
+
+  private attachChefHeadAccessories(headBone: THREE.Bone): void {
+    const hairMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd59666,
-        roughness: 0.62,
-        metalness: 0.02,
-        emissive: 0x3a2010,
-        emissiveIntensity: 0.22,
-      })
-    );
-    const shirtMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x1f2530,
+        color: 0x1e1510,
         roughness: 0.78,
-        metalness: 0.04,
-        emissive: 0x10131a,
-        emissiveIntensity: 0.18,
-      })
-    );
-    const apronMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfbf9f3,
-        roughness: 0.68,
         metalness: 0.02,
-        emissive: 0x4b463d,
-        emissiveIntensity: 0.2,
       })
     );
     const bandanaMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xdc2626,
-        roughness: 0.56,
-        metalness: 0.04,
-        emissive: 0x5c1111,
-        emissiveIntensity: 0.25,
+        roughness: 0.58,
+        metalness: 0.03,
       })
     );
     const chefHatMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.55,
+        color: 0xfbfaf6,
+        roughness: 0.64,
         metalness: 0.02,
-        emissive: 0x5a564f,
-        emissiveIntensity: 0.22,
-      })
-    );
-    const hairMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x221610,
-        roughness: 0.75,
-        metalness: 0.04,
       })
     );
     const shadesLensMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x0b1018,
-        roughness: 0.14,
-        metalness: 0.72,
+        color: 0x0a0e16,
+        roughness: 0.12,
+        metalness: 0.78,
       })
     );
     const shadesFrameMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xd97706,
-        roughness: 0.3,
-        metalness: 0.75,
+        roughness: 0.28,
+        metalness: 0.76,
       })
     );
+
+    // 1. Short dark hair snugly hugging crown/temples/nape underneath the bandana (no bald scalp, no puffy sides)
+    const hairCrown = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.110, 16, 12)),
+      hairMat
+    );
+    hairCrown.position.set(0, 0.064, -0.016);
+    hairCrown.scale.set(0.86, 0.88, 0.96);
+    headBone.add(hairCrown);
+
+    // 2. Cool retro aviator/wayfarer sunglasses tightly fitted to MakeHuman eyes (y=0.026, z=0.107)
+    const glassesGroup = new THREE.Group();
+    glassesGroup.position.set(0, 0.026, 0.107);
+    headBone.add(glassesGroup);
+
+    const lensGeo = this.trackGeo(new THREE.BoxGeometry(0.044, 0.025, 0.007));
+    const rimGeo = this.trackGeo(new THREE.BoxGeometry(0.049, 0.030, 0.005));
+    const bridgeGeo = this.trackGeo(new THREE.BoxGeometry(0.020, 0.006, 0.007));
+    const armGeo = this.trackGeo(new THREE.BoxGeometry(0.005, 0.005, 0.090));
+
+    for (const side of [-1, 1]) {
+      const lens = new THREE.Mesh(lensGeo, shadesLensMat);
+      lens.position.set(side * 0.027, 0, 0.0015);
+      glassesGroup.add(lens);
+
+      const rim = new THREE.Mesh(rimGeo, shadesFrameMat);
+      rim.position.set(side * 0.027, 0, -0.0005);
+      glassesGroup.add(rim);
+
+      const arm = new THREE.Mesh(armGeo, shadesFrameMat);
+      arm.position.set(side * 0.052, 0.006, -0.045);
+      glassesGroup.add(arm);
+    }
+    const bridge = new THREE.Mesh(bridgeGeo, shadesFrameMat);
+    bridge.position.set(0, 0.007, 0.001);
+    glassesGroup.add(bridge);
+
+    // 3. Classic sculpted handlebar mustache aligned tightly to the MakeHuman upper lip
+    const stacheCenter = new THREE.Mesh(
+      this.trackGeo(new THREE.CapsuleGeometry(0.0065, 0.016, 6, 8)),
+      hairMat
+    );
+    stacheCenter.position.set(0, -0.018, 0.111);
+    stacheCenter.rotation.z = Math.PI * 0.5;
+    headBone.add(stacheCenter);
+
+    const stacheGeo = this.trackGeo(new THREE.CapsuleGeometry(0.0065, 0.022, 6, 10));
+    for (const side of [-1, 1]) {
+      const stache = new THREE.Mesh(stacheGeo, hairMat);
+      stache.position.set(side * 0.016, -0.021, 0.109);
+      stache.rotation.z = side * -1.32;
+      stache.rotation.y = side * -0.22;
+      headBone.add(stache);
+    }
+
+    // 4. Red Bandana Headband wrapping cleanly around forehead + back knot tails
+    const bandanaBand = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.105, 0.103, 0.044, 18)),
+      bandanaMat
+    );
+    bandanaBand.position.set(0, 0.086, -0.006);
+    bandanaBand.scale.set(0.96, 1.0, 1.07);
+    bandanaBand.rotation.x = -0.08;
+    headBone.add(bandanaBand);
+
+    const knot = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.018, 8, 8)),
+      bandanaMat
+    );
+    knot.position.set(0, 0.078, -0.118);
+    headBone.add(knot);
+
+    const tailGeo = this.trackGeo(new THREE.ConeGeometry(0.015, 0.075, 8));
+    for (const side of [-1, 1]) {
+      const tail = new THREE.Mesh(tailGeo, bandanaMat);
+      tail.position.set(side * 0.022, 0.048, -0.125);
+      tail.rotation.x = -2.55;
+      tail.rotation.z = side * 0.34;
+      headBone.add(tail);
+    }
+
+    // 5. Crisp White Pleated Chef Toque sitting snugly right above the red bandana
+    const toqueGroup = new THREE.Group();
+    toqueGroup.position.set(0, 0.104, -0.008);
+    toqueGroup.rotation.x = -0.08;
+    headBone.add(toqueGroup);
+
+    const hatBand = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.098, 0.096, 0.046, 18)),
+      chefHatMat
+    );
+    hatBand.position.set(0, 0.022, 0);
+    hatBand.scale.set(0.96, 1.0, 1.04);
+    toqueGroup.add(hatBand);
+
+    const hatCrownCore = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.102, 16, 12)),
+      chefHatMat
+    );
+    hatCrownCore.position.set(0, 0.076, 0);
+    hatCrownCore.scale.set(1.06, 0.68, 1.08);
+    toqueGroup.add(hatCrownCore);
+
+    const pleatGeo = this.trackGeo(new THREE.SphereGeometry(0.056, 10, 8));
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.25;
+      const puff = new THREE.Mesh(pleatGeo, chefHatMat);
+      puff.position.set(Math.cos(ang) * 0.062, 0.068, Math.sin(ang) * 0.064);
+      puff.scale.set(1.0, 0.85, 1.0);
+      toqueGroup.add(puff);
+    }
+  }
+
+  private attachChefSpatula(handRBone: THREE.Bone, bonesByName: Record<string, THREE.Bone>): void {
     const steelMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xe2e8f0,
         roughness: 0.22,
         metalness: 0.88,
-        emissive: 0x2a3441,
-        emissiveIntensity: 0.18,
       })
     );
     const woodMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x8b4513,
-        roughness: 0.75,
+        color: 0x7c3f18,
+        roughness: 0.72,
         metalness: 0.05,
       })
     );
     const tacoShellMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xf2b949,
-        roughness: 0.62,
-        emissive: 0x452d06,
-        emissiveIntensity: 0.2,
+        roughness: 0.60,
+        metalness: 0.02,
       })
     );
     const tacoLettuceMat = this.trackMat(
@@ -428,196 +958,146 @@ export class PacificTacoChefQuest {
         roughness: 0.68,
       })
     );
+    const tacoSalsaMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        roughness: 0.52,
+      })
+    );
 
-    // Torso (dark tee)
-    const torso = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.18, 0.21, 0.54, 14)), shirtMat);
-    torso.position.set(0, 0.42, 0);
-    chefGroup.add(torso);
-
-    // Broad shoulders cap
-    const shoulders = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.11, 0.28, 6, 12)), shirtMat);
-    shoulders.rotation.z = Math.PI * 0.5;
-    shoulders.position.set(0, 0.64, 0);
-    chefGroup.add(shoulders);
-
-    // Crisp White Taqueria Apron front bib & waist skirt
-    const apronBib = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.28, 0.34, 0.05)), apronMat);
-    apronBib.position.set(0, 0.50, 0.175);
-    chefGroup.add(apronBib);
-
-    const apronWaist = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.215, 0.23, 0.26, 14, 1, false, -Math.PI * 0.45, Math.PI * 0.9)), apronMat);
-    apronWaist.position.set(0, 0.24, 0.01);
-    chefGroup.add(apronWaist);
-
-    // Red pocket stripe on apron
-    const apronPocket = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.16, 0.075, 0.02)), bandanaMat);
-    apronPocket.position.set(0, 0.42, 0.202);
-    chefGroup.add(apronPocket);
-
-    // Apron neck strap
-    const neckStrap = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.105, 0.014, 8, 16, Math.PI)), apronMat);
-    neckStrap.position.set(0, 0.67, 0.04);
-    neckStrap.rotation.x = Math.PI * 0.38;
-    chefGroup.add(neckStrap);
-
-    // Neck
-    const neck = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.068, 0.076, 0.11, 12)), skinMat);
-    neck.position.set(0, 0.72, 0.01);
-    chefGroup.add(neck);
-
-    // Head Group (rotates smoothly to track skater)
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 0.86, 0.02);
-    chefGroup.add(headGroup);
-
-    // Head sphere
-    const headMesh = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.145, 16, 14)), skinMat);
-    headMesh.scale.set(0.95, 1.05, 0.96);
-    headGroup.add(headMesh);
-
-    // Nose
-    const nose = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.028, 10, 8)), skinMat);
-    nose.position.set(0, -0.01, 0.142);
-    nose.scale.set(0.9, 1.0, 1.2);
-    headGroup.add(nose);
-
-    // Ears
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.032, 8, 8)), skinMat);
-      ear.position.set(side * 0.135, -0.005, 0.0);
-      ear.scale.set(0.55, 1.0, 0.8);
-      headGroup.add(ear);
+    // Compute exact palm center in hand_r local space from wrist -> middle knuckle
+    const wristWorld = new THREE.Vector3();
+    const knuckleWorld = new THREE.Vector3();
+    handRBone.getWorldPosition(wristWorld);
+    const middleKnuckle = bonesByName['middle_01_r'];
+    let palmLocal = new THREE.Vector3(0, 0.06, 0);
+    if (middleKnuckle) {
+      middleKnuckle.getWorldPosition(knuckleWorld);
+      const palmWorld = wristWorld.clone().lerp(knuckleWorld, 0.72);
+      palmLocal = handRBone.worldToLocal(palmWorld);
     }
 
-    // Classic thick handlebar mustache
-    for (const side of [-1, 1]) {
-      const stache = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.019, 0.055, 6, 10)), hairMat);
-      stache.position.set(side * 0.038, -0.046, 0.132);
-      stache.rotation.z = side * -1.18;
-      stache.rotation.y = side * -0.22;
-      headGroup.add(stache);
-    }
+    // Align mount upright in chef local space at bind pose, then move cleanly with hand_r
+    handRBone.getWorldQuaternion(this.tmpQuatA);
+    const handMount = new THREE.Group();
+    handMount.name = 'Chef_SpatulaHandMount';
+    handMount.position.copy(palmLocal);
+    handMount.quaternion.copy(this.tmpQuatA).invert();
+    handRBone.add(handMount);
 
-    // Friendly white smile line under mustache
-    const smile = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.06, 0.014, 0.015)), chefHatMat);
-    smile.position.set(0, -0.072, 0.128);
-    headGroup.add(smile);
-
-    // Cool retro sunglasses
-    for (const side of [-1, 1]) {
-      const lens = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.068, 0.044, 0.02)), shadesLensMat);
-      lens.position.set(side * 0.046, 0.026, 0.134);
-      headGroup.add(lens);
-      const rim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.076, 0.052, 0.014)), shadesFrameMat);
-      rim.position.set(side * 0.046, 0.026, 0.129);
-      headGroup.add(rim);
-    }
-    const bridge = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.035, 0.014, 0.016)), shadesFrameMat);
-    bridge.position.set(0, 0.032, 0.136);
-    headGroup.add(bridge);
-
-    // Bright Red Bandana wrap around forehead + back knot tails
-    const bandanaBand = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.15, 0.146, 0.065, 16)), bandanaMat);
-    bandanaBand.position.set(0, 0.085, 0.0);
-    headGroup.add(bandanaBand);
-
-    for (const side of [-1, 1]) {
-      const tail = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.025, 0.11, 8)), bandanaMat);
-      tail.position.set(side * 0.035, 0.055, -0.155);
-      tail.rotation.x = -2.45;
-      tail.rotation.z = side * 0.35;
-      headGroup.add(tail);
-    }
-
-    // Crisp White Chef Cap / Toque sitting above the red bandana
-    const hatBase = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.135, 0.13, 0.07, 14)), chefHatMat);
-    hatBase.position.set(0, 0.14, 0);
-    headGroup.add(hatBase);
-
-    const hatPuffCenter = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.13, 14, 12)), chefHatMat);
-    hatPuffCenter.position.set(0, 0.215, 0);
-    hatPuffCenter.scale.set(1.12, 0.72, 1.08);
-    headGroup.add(hatPuffCenter);
-
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2 + 0.4;
-      const puff = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.072, 10, 8)), chefHatMat);
-      puff.position.set(Math.cos(ang) * 0.085, 0.205, Math.sin(ang) * 0.075);
-      headGroup.add(puff);
-    }
-
-    // Articulated Left Arm (waves to approaching skaters & pumps on cheer)
-    const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(0.24, 0.64, 0.02);
-    chefGroup.add(leftArmPivot);
-
-    const leftSleeve = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.055, 0.13, 6, 10)), shirtMat);
-    leftSleeve.position.set(0.02, -0.07, 0.03);
-    leftSleeve.rotation.x = -0.35;
-    leftArmPivot.add(leftSleeve);
-
-    const leftForearm = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.044, 0.18, 6, 10)), skinMat);
-    leftForearm.position.set(0.03, -0.20, 0.12);
-    leftForearm.rotation.x = -0.85;
-    leftArmPivot.add(leftForearm);
-
-    const leftHand = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.048, 10, 8)), skinMat);
-    leftHand.position.set(0.03, -0.28, 0.22);
-    leftArmPivot.add(leftHand);
-
-    // Articulated Right Arm (holds metallic spatula + sizzling golden street taco!)
-    const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(-0.24, 0.64, 0.02);
-    chefGroup.add(rightArmPivot);
-
-    const rightSleeve = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.055, 0.13, 6, 10)), shirtMat);
-    rightSleeve.position.set(-0.02, -0.07, 0.04);
-    rightSleeve.rotation.x = -0.45;
-    rightArmPivot.add(rightSleeve);
-
-    const rightForearm = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.044, 0.18, 6, 10)), skinMat);
-    rightForearm.position.set(-0.02, -0.18, 0.16);
-    rightForearm.rotation.x = -1.1;
-    rightArmPivot.add(rightForearm);
-
-    const rightHand = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.048, 10, 8)), skinMat);
-    rightHand.position.set(-0.02, -0.22, 0.28);
-    rightArmPivot.add(rightHand);
-
-    // Metallic Spatula + Golden Street Taco held in Right Hand
     const spatulaGroup = new THREE.Group();
-    spatulaGroup.position.set(-0.02, -0.22, 0.28);
-    rightArmPivot.add(spatulaGroup);
+    spatulaGroup.name = 'Chef_SpatulaGroup';
+    handMount.add(spatulaGroup);
+    this.spatulaGroup = spatulaGroup;
 
-    const handle = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.015, 0.017, 0.14, 8)), woodMat);
+    // Wooden handle gripped in palm
+    const handle = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.013, 0.015, 0.13, 10)),
+      woodMat
+    );
     handle.rotation.x = Math.PI * 0.5;
-    handle.position.set(0, 0, 0.05);
+    handle.position.set(0, 0, 0.03);
     spatulaGroup.add(handle);
 
-    const shaft = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.018, 0.008, 0.14)), steelMat);
-    shaft.position.set(0, 0.01, 0.17);
-    shaft.rotation.x = -0.12;
+    // Sleek stainless steel shaft & offset slotted turner blade
+    const shaft = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.016, 0.006, 0.13)),
+      steelMat
+    );
+    shaft.position.set(0, 0.008, 0.145);
+    shaft.rotation.x = -0.10;
     spatulaGroup.add(shaft);
 
-    const blade = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.008, 0.15)), steelMat);
-    blade.position.set(0, 0.02, 0.29);
+    const blade = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.095, 0.006, 0.135)),
+      steelMat
+    );
+    blade.position.set(0, 0.016, 0.255);
     spatulaGroup.add(blade);
 
-    // Mini crispy golden taco resting on the spatula blade
+    // Crispy golden street taco resting cleanly on the spatula blade
     const miniTaco = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.036, 12, 1, false, 0, Math.PI)),
+      this.trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.034, 14, 1, false, 0, Math.PI)),
       tacoShellMat
     );
     miniTaco.rotation.z = Math.PI * 0.5;
     miniTaco.rotation.y = Math.PI * 0.5;
-    miniTaco.position.set(0, 0.04, 0.30);
+    miniTaco.position.set(0, 0.032, 0.262);
     spatulaGroup.add(miniTaco);
 
-    const miniLettuce = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.08, 0.02, 0.026)), tacoLettuceMat);
-    miniLettuce.position.set(0, 0.072, 0.30);
+    const miniLettuce = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.072, 0.018, 0.024)),
+      tacoLettuceMat
+    );
+    miniLettuce.position.set(0, 0.062, 0.262);
     spatulaGroup.add(miniLettuce);
 
-    return { chefGroup, headGroup, leftArmPivot, rightArmPivot, spatulaGroup };
+    const miniSalsa = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.013, 8, 8)),
+      tacoSalsaMat
+    );
+    miniSalsa.position.set(0.012, 0.072, 0.265);
+    miniSalsa.scale.set(1.5, 0.65, 0.9);
+    spatulaGroup.add(miniSalsa);
+
+    // Curl right-hand fingers cleanly around the wooden spatula handle
+    handRBone.traverse((f) => {
+      if (f !== handRBone && (f as THREE.Bone).isBone) {
+        const isThumb = f.name.startsWith('thumb_');
+        f.rotateX(isThumb ? 0.35 : 0.72);
+      }
+    });
+  }
+
+  private applyBoneAngles(ctrl: MakeHumanBoneCtrl, rx: number, ry: number, rz: number): void {
+    const q = ctrl.bone.quaternion;
+    q.copy(ctrl.restQuat);
+    if (rx !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.ax, rx);
+      q.multiply(this.tmpQuatA);
+    }
+    if (ry !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.ay, ry);
+      q.multiply(this.tmpQuatA);
+    }
+    if (rz !== 0) {
+      this.tmpQuatA.setFromAxisAngle(ctrl.az, rz);
+      q.multiply(this.tmpQuatA);
+    }
+  }
+
+  private disposeObjectHierarchy(root: THREE.Object3D): void {
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+    const texs = new Set<THREE.Texture>();
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        if (mesh.geometry) geos.add(mesh.geometry);
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          (mesh as THREE.SkinnedMesh).skeleton?.dispose();
+        }
+        const meshMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of meshMats) {
+          if (!m) continue;
+          mats.add(m);
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.map) texs.add(std.map);
+          if (std.normalMap) texs.add(std.normalMap);
+          if (std.roughnessMap) texs.add(std.roughnessMap);
+          if (std.metalnessMap) texs.add(std.metalnessMap);
+          if (std.aoMap) texs.add(std.aoMap);
+          if (std.emissiveMap) texs.add(std.emissiveMap);
+          if (std.alphaMap) texs.add(std.alphaMap);
+          if (std.lightMap) texs.add(std.lightMap);
+        }
+      }
+    });
+
+    for (const geo of geos) geo.dispose();
+    for (const tex of texs) tex.dispose();
+    for (const mat of mats) mat.dispose();
   }
 
   private createBeaconTexture(mode: 'available' | 'active' | 'complete'): THREE.CanvasTexture {
@@ -782,6 +1262,9 @@ export class PacificTacoChefQuest {
       this.trySyncTruckHeightFromScene();
       this.syncAnchorPositions();
       this.resetInternalState(false);
+      if (!this.chefModelLoaded && !this.chefModelLoading) {
+        void this.loadMakeHumanChef();
+      }
     }
   }
 
@@ -1059,12 +1542,65 @@ export class PacificTacoChefQuest {
   }
 
   private updateChefAnimation(dt: number, skaterPos: THREE.Vector3): void {
+    const sk = this.chefSkeleton;
+    if (!sk) return;
+
     const t = this.animTime;
     const dx = skaterPos.x - this.windowWorldPos.x;
     const dz = skaterPos.z - this.windowWorldPos.z;
     const dist = Math.hypot(dx, dz);
 
-    // Head subtly tracks the skater within +-42 deg
+    // 1. Smoothly blend cheer & approach-wave states
+    const isCheering = this.cheerTimer > 0;
+    if (isCheering) {
+      this.cheerTimer = Math.max(0, this.cheerTimer - dt);
+    }
+    const targetCheer = isCheering ? 1 : 0;
+    this.cheerBlend += (targetCheer - this.cheerBlend) * Math.min(1, dt * 8.0);
+
+    const wantsWave = !isCheering && dist < 17 && this.phase === 'available';
+    const targetWave = wantsWave ? 1 : 0;
+    this.waveBlend += (targetWave - this.waveBlend) * Math.min(1, dt * 6.0);
+
+    const cheer = this.cheerBlend;
+    const wave = this.waveBlend * (1 - cheer);
+
+    // 2. Natural upright standing legs behind the serving counter
+    this.applyBoneAngles(sk.thighL, LEG_REST_THIGH_RX, 0, -LEG_REST_THIGH_RZ - 0.02);
+    this.applyBoneAngles(sk.calfL, LEG_REST_CALF_RX, 0, -LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footL, LEG_REST_FOOT_RX, 0, LEG_REST_FOOT_RZ);
+    this.applyBoneAngles(sk.thighR, LEG_REST_THIGH_RX, 0, LEG_REST_THIGH_RZ + 0.02);
+    this.applyBoneAngles(sk.calfR, LEG_REST_CALF_RX, 0, LEG_REST_CALF_RZ);
+    this.applyBoneAngles(sk.footR, LEG_REST_FOOT_RX, 0, -LEG_REST_FOOT_RZ);
+
+    // 3. Breathing / energetic torso sway & upbeat cheer bounce
+    const energy = this.phase === 'active' ? 1.35 : 1.0;
+    const breath = Math.sin(t * 2.4 * energy);
+    const sway = Math.sin(t * 1.3 * energy);
+    const cheerBounce = Math.abs(Math.sin(t * 8.5));
+
+    const pelvisBob = breath * 0.008 * (1 - cheer) + cheerBounce * 0.045 * cheer;
+    sk.pelvis.bone.position
+      .copy(sk.pelvisRestPos)
+      .addScaledVector(sk.pelvisUpLocal, pelvisBob);
+    this.applyBoneAngles(
+      sk.pelvis,
+      0,
+      sway * 0.025 * (1 - cheer) + Math.sin(t * 4.25) * 0.05 * cheer,
+      sway * 0.018 * (1 - cheer) + Math.sin(t * 8.5) * 0.03 * cheer
+    );
+
+    const torsoRx = THREE.MathUtils.lerp(
+      0.03 + 0.015 * breath,
+      -0.05 + Math.sin(t * 8.5) * 0.04,
+      cheer
+    );
+    const torsoRy = THREE.MathUtils.lerp(sway * 0.035, Math.sin(t * 4.25) * 0.06, cheer);
+    const torsoRz = THREE.MathUtils.lerp(sway * 0.02, Math.sin(t * 8.5) * 0.04, cheer);
+    this.applyBoneAngles(sk.spine1, torsoRx * 0.55, torsoRy * 0.5, torsoRz * 0.55);
+    this.applyBoneAngles(sk.spine2, torsoRx * 0.45, torsoRy * 0.5, torsoRz * 0.45);
+
+    // 4. Head & neck smoothly track skater within +-42 deg
     let targetHeadYaw = 0;
     if (dist < 28) {
       const worldAngleToSkater = Math.atan2(dx, dz);
@@ -1073,43 +1609,120 @@ export class PacificTacoChefQuest {
       while (relAngle < -Math.PI) relAngle += Math.PI * 2;
       targetHeadYaw = THREE.MathUtils.clamp(relAngle, -0.72, 0.72);
     }
-    this.chefHeadGroup.rotation.y += (targetHeadYaw - this.chefHeadGroup.rotation.y) * Math.min(1, dt * 6.0);
+    this.headYawCurrent += (targetHeadYaw - this.headYawCurrent) * Math.min(1, dt * 6.0);
+    const headPitch = THREE.MathUtils.lerp(
+      0.04 + Math.sin(t * 1.9) * 0.025,
+      -0.06 + Math.sin(t * 11.0) * 0.05,
+      cheer
+    );
+    this.applyBoneAngles(sk.neck, headPitch * 0.4, this.headYawCurrent * 0.4, 0);
+    this.applyBoneAngles(sk.head, headPitch * 0.6, this.headYawCurrent * 0.6, 0);
 
-    if (this.cheerTimer > 0) {
-      this.cheerTimer = Math.max(0, this.cheerTimer - dt);
-      // Enthusiastic two-arm fist-pump & jump cheer!
-      const jump = Math.abs(Math.sin(t * 9.5)) * 0.09;
-      this.chefGroup.position.y = 0.75 + jump;
-      this.chefGroup.rotation.z = Math.sin(t * 9.5) * 0.08;
-      this.chefHeadGroup.rotation.x = -0.06 + Math.sin(t * 14) * 0.06;
+    // 5. Right Arm (holds metallic spatula + golden taco proudly above stainless serving counter; pumps on cheer)
+    const flipWave = Math.sin(t * 3.2 * energy);
+    const idleUpperRRx = -0.82 + flipWave * 0.06;
+    const idleUpperRRy = -0.18;
+    const idleUpperRRz = 0.14;
+    const idleLowerRRx = -0.92 - flipWave * 0.10;
+    const idleLowerRRy = -0.32;
+    const idleLowerRRz = -0.22;
 
-      const pumpL = -2.15 + Math.sin(t * 13.0) * 0.32;
-      const pumpR = -2.15 + Math.sin(t * 13.0 + 0.9) * 0.32;
-      this.leftArmPivot.rotation.set(pumpL, 0, 0.32);
-      this.rightArmPivot.rotation.set(pumpR, 0, -0.32);
-      this.spatulaGroup.rotation.set(Math.sin(t * 16.0) * 0.35, 0, 0);
-      return;
+    const cheerPumpR = 0.5 + 0.5 * Math.cos(t * 10.5 + 0.45);
+    const cheerUpperRRx = -0.32;
+    const cheerUpperRRy = 0.22;
+    const cheerUpperRRz = -THREE.MathUtils.lerp(0.42, 0.82, cheerPumpR);
+    const cheerLowerRRx = THREE.MathUtils.lerp(-0.96, -0.52, cheerPumpR);
+    const cheerLowerRRy = -ARM_REST_LOWER_RY * 0.5;
+    const cheerLowerRRz = -ARM_REST_LOWER_RZ * 0.4;
+
+    this.applyBoneAngles(
+      sk.upperarmR,
+      THREE.MathUtils.lerp(idleUpperRRx, cheerUpperRRx, cheer),
+      THREE.MathUtils.lerp(idleUpperRRy, cheerUpperRRy, cheer),
+      THREE.MathUtils.lerp(idleUpperRRz, cheerUpperRRz, cheer)
+    );
+    this.applyBoneAngles(
+      sk.lowerarmR,
+      THREE.MathUtils.lerp(idleLowerRRx, cheerLowerRRx, cheer),
+      THREE.MathUtils.lerp(idleLowerRRy, cheerLowerRRy, cheer),
+      THREE.MathUtils.lerp(idleLowerRRz, cheerLowerRRz, cheer)
+    );
+    if (sk.handR) {
+      this.applyBoneAngles(
+        sk.handR,
+        THREE.MathUtils.lerp(0.24 + Math.max(0, flipWave) * 0.12, Math.sin(t * 12) * 0.18, cheer),
+        0,
+        THREE.MathUtils.lerp(-0.55, 0, cheer)
+      );
     }
 
-    // Idle / Approach / Active animation
-    const energy = this.phase === 'active' ? 1.45 : 1.0;
-    this.chefGroup.position.y = 0.75 + Math.sin(t * 2.8 * energy) * 0.022;
-    this.chefGroup.rotation.z = Math.sin(t * 1.4 * energy) * 0.032;
-    this.chefHeadGroup.rotation.x = Math.sin(t * 2.1) * 0.04;
+    // 6. Left Arm (relaxed above-counter stance -> friendly high wave when skater approaches -> fist-pump on cheer)
+    const activeBounce = this.phase === 'active' ? Math.sin(t * 4.2) * 0.10 : Math.sin(t * 2.0) * 0.03;
+    const idleUpperLRx = -0.68 + activeBounce;
+    const idleUpperLRy = 0.16;
+    const idleUpperLRz = -0.22;
+    const idleLowerLRx = -0.82 + activeBounce * 0.6;
+    const idleLowerLRy = ARM_REST_LOWER_RY * 0.6;
+    const idleLowerLRz = ARM_REST_LOWER_RZ * 0.7;
 
-    // Right arm holds the metallic spatula & golden taco cleanly above the stainless counter
-    const flipWave = Math.sin(t * 3.6 * energy);
-    this.rightArmPivot.rotation.set(-1.05 + flipWave * 0.16, 0, -0.10);
-    this.spatulaGroup.rotation.set(0.32 + Math.max(0, flipWave) * 0.32, 0, Math.sin(t * 2.4) * 0.08);
+    const waveOsc = Math.sin(t * 7.2);
+    const waveUpperLRx = -0.42;
+    const waveUpperLRy = -0.18;
+    const waveUpperLRz = 0.52 + waveOsc * 0.08;
+    const waveLowerLRx = -0.92;
+    const waveLowerLRy = 0.15;
+    const waveLowerLRz = 0.22 + waveOsc * 0.34;
 
-    // Left arm waves warmly toward skater when approaching & quest is available
-    if (dist < 17 && this.phase === 'available') {
-      const wave = Math.sin(t * 7.8) * 0.34;
-      this.leftArmPivot.rotation.set(-2.15, 0, 0.35 + wave);
-    } else if (this.phase === 'active') {
-      this.leftArmPivot.rotation.set(-0.45 + Math.sin(t * 4.5) * 0.18, 0, 0.15);
-    } else {
-      this.leftArmPivot.rotation.set(-0.12 + Math.sin(t * 2.0) * 0.06, 0, 0.08);
+    const cheerPumpL = 0.5 + 0.5 * Math.cos(t * 10.5);
+    const cheerUpperLRx = -0.32;
+    const cheerUpperLRy = -0.22;
+    const cheerUpperLRz = THREE.MathUtils.lerp(0.42, 0.82, cheerPumpL);
+    const cheerLowerLRx = THREE.MathUtils.lerp(-0.96, -0.52, cheerPumpL);
+    const cheerLowerLRy = ARM_REST_LOWER_RY * 0.5;
+    const cheerLowerLRz = ARM_REST_LOWER_RZ * 0.4;
+
+    const baseUpperLRx = THREE.MathUtils.lerp(idleUpperLRx, waveUpperLRx, wave);
+    const baseUpperLRy = THREE.MathUtils.lerp(idleUpperLRy, waveUpperLRy, wave);
+    const baseUpperLRz = THREE.MathUtils.lerp(idleUpperLRz, waveUpperLRz, wave);
+    const baseLowerLRx = THREE.MathUtils.lerp(idleLowerLRx, waveLowerLRx, wave);
+    const baseLowerLRy = THREE.MathUtils.lerp(idleLowerLRy, waveLowerLRy, wave);
+    const baseLowerLRz = THREE.MathUtils.lerp(idleLowerLRz, waveLowerLRz, wave);
+
+    this.applyBoneAngles(
+      sk.upperarmL,
+      THREE.MathUtils.lerp(baseUpperLRx, cheerUpperLRx, cheer),
+      THREE.MathUtils.lerp(baseUpperLRy, cheerUpperLRy, cheer),
+      THREE.MathUtils.lerp(baseUpperLRz, cheerUpperLRz, cheer)
+    );
+    this.applyBoneAngles(
+      sk.lowerarmL,
+      THREE.MathUtils.lerp(baseLowerLRx, cheerLowerLRx, cheer),
+      THREE.MathUtils.lerp(baseLowerLRy, cheerLowerLRy, cheer),
+      THREE.MathUtils.lerp(baseLowerLRz, cheerLowerLRz, cheer)
+    );
+
+    // Left hand fingers: open friendly palm during wave, pumped fist during cheer
+    if (this.chefLeftFingers.length > 0) {
+      for (let i = 0; i < this.chefLeftFingers.length; i++) {
+        const fb = this.chefLeftFingers[i];
+        const idleCurl = fb.isThumb ? 0.12 : 0.22;
+        const waveCurl = fb.isThumb ? -0.05 : -0.06;
+        const cheerCurl = fb.isThumb ? 0.45 : 0.85;
+        const baseCurl = THREE.MathUtils.lerp(idleCurl, waveCurl, wave);
+        const angle = THREE.MathUtils.lerp(baseCurl, cheerCurl, cheer);
+        fb.bone.quaternion.copy(fb.restQuat);
+        this.tmpQuatB.setFromAxisAngle(this.tmpLocalX, angle);
+        fb.bone.quaternion.multiply(this.tmpQuatB);
+      }
+    }
+
+    // Subtle secondary taco-sizzle wobble on spatula blade
+    if (this.spatulaGroup) {
+      this.spatulaGroup.rotation.set(
+        THREE.MathUtils.lerp(0.08 + Math.max(0, flipWave) * 0.14, Math.sin(t * 14) * 0.16, cheer),
+        0,
+        Math.sin(t * 2.4) * 0.05
+      );
     }
   }
 
@@ -1216,7 +1829,23 @@ export class PacificTacoChefQuest {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.chefLoadToken++;
     this.scene.remove(this.root);
+
+    for (const skin of this.chefClonedSkins) {
+      skin.dispose();
+    }
+    this.chefClonedSkins.length = 0;
+
+    if (this.chefModelHolder) {
+      this.chefModelHolder.removeFromParent();
+      this.disposeObjectHierarchy(this.chefModelHolder);
+      this.chefModelHolder = null;
+    }
+    this.chefSkeleton = null;
+    this.chefLeftFingers = [];
+    this.spatulaGroup = null;
+
     for (const geo of this.ownedGeometries) geo.dispose();
     for (const mat of this.ownedMaterials) mat.dispose();
     for (const tex of this.ownedTextures) tex.dispose();
