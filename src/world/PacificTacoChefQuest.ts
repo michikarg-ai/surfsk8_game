@@ -818,13 +818,13 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       })
     );
 
-    // 1. Short dark hair snugly hugging crown/temples/nape underneath the bandana (no bald scalp, no puffy sides)
+    // 1. Short dark hair snugly hugging temples/nape underneath the bandana (no bald scalp, no puffy sides)
     const hairCrown = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.110, 16, 12)),
+      this.trackGeo(new THREE.SphereGeometry(0.108, 16, 12)),
       hairMat
     );
-    hairCrown.position.set(0, 0.064, -0.016);
-    hairCrown.scale.set(0.86, 0.88, 0.96);
+    hairCrown.position.set(0, 0.056, -0.018);
+    hairCrown.scale.set(0.84, 0.84, 0.94);
     headBone.add(hairCrown);
 
     // 2. Cool retro aviator/wayfarer sunglasses tightly fitted to MakeHuman eyes (y=0.026, z=0.107)
@@ -872,59 +872,59 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       headBone.add(stache);
     }
 
-    // 4. Red Bandana Headband wrapping cleanly around forehead + back knot tails
+    // 4. Red Bandana Headband wrapping firmly OVER the upper forehead (front Z ~ +0.125 > forehead +0.114)
     const bandanaBand = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.105, 0.103, 0.044, 18)),
+      this.trackGeo(new THREE.CylinderGeometry(0.114, 0.112, 0.044, 24)),
       bandanaMat
     );
-    bandanaBand.position.set(0, 0.086, -0.006);
-    bandanaBand.scale.set(0.96, 1.0, 1.07);
-    bandanaBand.rotation.x = -0.08;
+    bandanaBand.position.set(0, 0.082, 0.004);
+    bandanaBand.scale.set(0.95, 1.0, 1.08);
+    bandanaBand.rotation.x = -0.04;
     headBone.add(bandanaBand);
 
     const knot = new THREE.Mesh(
       this.trackGeo(new THREE.SphereGeometry(0.018, 8, 8)),
       bandanaMat
     );
-    knot.position.set(0, 0.078, -0.118);
+    knot.position.set(0, 0.076, -0.118);
     headBone.add(knot);
 
     const tailGeo = this.trackGeo(new THREE.ConeGeometry(0.015, 0.075, 8));
     for (const side of [-1, 1]) {
       const tail = new THREE.Mesh(tailGeo, bandanaMat);
-      tail.position.set(side * 0.022, 0.048, -0.125);
+      tail.position.set(side * 0.022, 0.046, -0.126);
       tail.rotation.x = -2.55;
       tail.rotation.z = side * 0.34;
       headBone.add(tail);
     }
 
-    // 5. Crisp White Pleated Chef Toque sitting snugly right above the red bandana
+    // 5. Crisp White Pleated Chef Toque rising cleanly ABOVE the red bandana (zero forehead clipping)
     const toqueGroup = new THREE.Group();
-    toqueGroup.position.set(0, 0.104, -0.008);
-    toqueGroup.rotation.x = -0.08;
+    toqueGroup.position.set(0, 0.098, 0.003);
+    toqueGroup.rotation.x = -0.04;
     headBone.add(toqueGroup);
 
     const hatBand = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.098, 0.096, 0.046, 18)),
+      this.trackGeo(new THREE.CylinderGeometry(0.110, 0.108, 0.048, 24)),
       chefHatMat
     );
-    hatBand.position.set(0, 0.022, 0);
-    hatBand.scale.set(0.96, 1.0, 1.04);
+    hatBand.position.set(0, 0.024, 0);
+    hatBand.scale.set(0.94, 1.0, 1.07);
     toqueGroup.add(hatBand);
 
     const hatCrownCore = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.102, 16, 12)),
+      this.trackGeo(new THREE.SphereGeometry(0.108, 18, 14)),
       chefHatMat
     );
-    hatCrownCore.position.set(0, 0.076, 0);
+    hatCrownCore.position.set(0, 0.078, 0);
     hatCrownCore.scale.set(1.06, 0.68, 1.08);
     toqueGroup.add(hatCrownCore);
 
-    const pleatGeo = this.trackGeo(new THREE.SphereGeometry(0.056, 10, 8));
+    const pleatGeo = this.trackGeo(new THREE.SphereGeometry(0.058, 12, 10));
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + 0.25;
       const puff = new THREE.Mesh(pleatGeo, chefHatMat);
-      puff.position.set(Math.cos(ang) * 0.062, 0.068, Math.sin(ang) * 0.064);
+      puff.position.set(Math.cos(ang) * 0.066, 0.070, Math.sin(ang) * 0.068);
       puff.scale.set(1.0, 0.85, 1.0);
       toqueGroup.add(puff);
     }
