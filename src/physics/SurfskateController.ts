@@ -2553,12 +2553,35 @@ export class SurfskateController {
     if (this.park.getParkId() !== 'im_gefilde') {
       const bounds = this.park.getBounds();
       if (bounds) {
-        // Pacifica's LiDAR grid includes a 2.0m perimeter sand apron; keep skater inside concrete [-26, 26] x [-19, 19]
-        const margin = this.park.getParkId() === 'pacifica_bowl' ? 2.0 : 0.9;
+        const isPacifica = this.park.getParkId() === 'pacifica_bowl';
+        // Pacifica's LiDAR grid includes a 2.0m perimeter sand apron; keep skater inside concrete [-32, 32] x [-64, 22]
+        // EXCEPT in the East Plaza Taco Truck bay (z in [-31.5, -17.5]), where the skater can ride smoothly
+        // into & around the golden trigger ring (33.42, -24.44) right up to Chef Mateo's serving counter!
+        const margin = isPacifica ? 2.0 : 0.9;
         const minX = bounds.xMin + margin;
-        const maxX = bounds.xMax - margin;
+        const baseMaxX = bounds.xMax - margin;
         const minZ = bounds.zMin + margin;
         const maxZ = bounds.zMax - margin;
+
+        let maxX = baseMaxX;
+        if (isPacifica) {
+          // Smoothly open the East Plaza bay in front of Pacifica_TacoTruck (37.8, -24.5)
+          const z = this.position.z;
+          let bayBlend = 0;
+          if (z > -31.5 && z < -17.5) {
+            if (z < -28.5) {
+              const t = (z - -31.5) / 3.0;
+              bayBlend = t * t * (3 - 2 * t);
+            } else if (z > -20.5) {
+              const t = (-17.5 - z) / 3.0;
+              bayBlend = t * t * (3 - 2 * t);
+            } else {
+              bayBlend = 1.0;
+            }
+          }
+          maxX = baseMaxX + 3.85 * bayBlend; // 32.0 -> 35.85 in front of Taco Truck serving counter
+        }
+
         let hit = false;
         if (this.position.x < minX) {
           this.position.x = minX;
@@ -2580,6 +2603,64 @@ export class SurfskateController {
           if (!this.isGrounded && this.velocity.z > 0) this.velocity.z = 0;
           hit = true;
         }
+
+        // Solid OBB collision against Pacifica_TacoTruck body (37.8, -24.5, rotY = -82 deg)
+        // so the skater can ride right up to the serving counter without clipping into the truck.
+        if (isPacifica) {
+          const truckX = 37.8;
+          const truckZ = -24.5;
+          const rotY = -82.0 * (Math.PI / 180);
+          const cosR = Math.cos(rotY);
+          const sinR = Math.sin(rotY);
+          const dx = this.position.x - truckX;
+          const dz = this.position.z - truckZ;
+          // Inverse rotation from world (dx, dz) into truck-local (lx, lz)
+          const lx = dx * cosR - dz * sinR;
+          const lz = dx * sinR + dz * cosR;
+          // Truck body spans lx in [-3.20, 3.25], lz in [-1.25, 1.58] (counter outer edge).
+          // Pad by ~0.55m skater radius -> serving-window front stops at lz = 2.15 (world x ~ 35.59).
+          const minLx = -3.75;
+          const maxLx = 3.80;
+          const minLz = -1.80;
+          const maxLz = 2.15;
+          if (lx > minLx && lx < maxLx && lz > minLz && lz < maxLz) {
+            const penNegX = lx - minLx;
+            const penPosX = maxLx - lx;
+            const penNegZ = lz - minLz;
+            const penPosZ = maxLz - lz;
+            const minPen = Math.min(penNegX, penPosX, penNegZ, penPosZ);
+            let nextLx = lx;
+            let nextLz = lz;
+            let locNx = 0;
+            let locNz = 0;
+            if (minPen === penPosZ) {
+              nextLz = maxLz;
+              locNz = 1;
+            } else if (minPen === penNegZ) {
+              nextLz = minLz;
+              locNz = -1;
+            } else if (minPen === penNegX) {
+              nextLx = minLx;
+              locNx = -1;
+            } else {
+              nextLx = maxLx;
+              locNx = 1;
+            }
+            this.position.x = truckX + nextLx * cosR + nextLz * sinR;
+            this.position.z = truckZ - nextLx * sinR + nextLz * cosR;
+            const worldNx = locNx * cosR + locNz * sinR;
+            const worldNz = -locNx * sinR + locNz * cosR;
+            if (!this.isGrounded) {
+              const vDotN = this.velocity.x * worldNx + this.velocity.z * worldNz;
+              if (vDotN < 0) {
+                this.velocity.x -= vDotN * worldNx;
+                this.velocity.z -= vDotN * worldNz;
+              }
+            }
+            hit = true;
+          }
+        }
+
         if (hit) {
           const inwardAngle = Math.atan2(this.position.x, this.position.z);
           const diff = this.normalizeAngleDiff(inwardAngle - this.heading);
