@@ -224,6 +224,7 @@ class SurfskateMunichGame {
     this.beachLife = new PacificBeachLife(this.scene);
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.tacoChefQuest = new PacificTacoChefQuest(this.scene, this.parkSurface);
+    this.hud.setOnChefBriefingAccept(() => this.acceptTacoChefBriefing());
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
       this.parkSurface,
@@ -681,6 +682,15 @@ class SurfskateMunichGame {
           return;
         }
 
+        if (this.tacoChefQuest.isBriefingActive()) {
+          if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape') {
+            e.preventDefault();
+            this.keys.delete(code);
+            this.acceptTacoChefBriefing();
+            return;
+          }
+        }
+
         if (code === 'Escape') {
           const helpModal = document.getElementById('help-modal');
           if (helpModal && !helpModal.classList.contains('hidden')) {
@@ -1078,6 +1088,10 @@ class SurfskateMunichGame {
     this.touchControls.setVisible(false);
     this.hud.updateCrewInteract(false, 'sepp', false);
     this.hud.hideCrewDialogue();
+    if (this.tacoChefQuest.isBriefingActive()) {
+      this.tacoChefQuest.resetSession();
+      this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
+    }
     this.audio.stopSurfskateAudio();
     this.audio.pause();
     this.audio.playGarageMusic();
@@ -1089,6 +1103,13 @@ class SurfskateMunichGame {
     this.syncProgressionUI();
     this.syncHUDButtons();
     this.landingPage.show();
+  }
+
+  private acceptTacoChefBriefing(): void {
+    if (!this.tacoChefQuest.acceptBriefing(this.hud.totalScore)) return;
+    this.audio.playManeuverChime();
+    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
+    this.focusGameSurface(false);
   }
 
   public cycleGraphicsQuality(): void {
@@ -1643,7 +1664,9 @@ class SurfskateMunichGame {
     const prevSkaterX = this.controller.position.x;
     const prevSkaterZ = this.controller.position.z;
 
+    const isChefBriefingPaused = this.tacoChefQuest.isBriefingActive();
     const input = this.buildInputState(timeSec);
+    if (!isChefBriefingPaused) {
     this.controller.update(dt, input, (ev) => {
       this.tutorial.notifyManeuver(ev);
       const effectiveEv =
@@ -1713,6 +1736,7 @@ class SurfskateMunichGame {
         this.tryTriggerPacificaTileSlash(activeParkId);
       }
     });
+    }
     if (this.controller.pumpEventSeq !== this.lastPumpEventSeq) {
       this.lastPumpEventSeq = this.controller.pumpEventSeq;
       this.audio.playPumpWhoosh(
@@ -1943,6 +1967,10 @@ class SurfskateMunichGame {
       this.controller.isBailing,
       this.hud.totalScore
     );
+    if (tacoEvents.justOpenedBriefing) {
+      this.audio.playTacoOrderBell();
+      this.keys.clear();
+    }
     if (tacoEvents.justStarted) {
       this.audio.playTacoOrderBell();
       this.hud.showTrickBanner(
@@ -1974,7 +2002,7 @@ class SurfskateMunichGame {
     this.worldScene.updateLensFlare(this.surfCamera.camera, realDt, timeSec, this.parkSurface);
     const prevActiveComboScore = this.hud.activeComboBase * this.hud.comboMultiplier;
     const prevHudTotalScore = this.hud.totalScore;
-    this.hud.update(dt, this.controller);
+    this.hud.update(isChefBriefingPaused ? 0 : dt, this.controller);
     if (
       isPacifica &&
       isGameplayActive &&

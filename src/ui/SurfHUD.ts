@@ -125,6 +125,12 @@ export class SurfHUD {
   private tacoQuestTimerEl: HTMLElement | null = null;
   private tacoQuestSubtitleEl: HTMLElement | null = null;
   private tacoQuestListEl: HTMLElement | null = null;
+  private chefBriefingEl: HTMLElement | null = null;
+  private chefBriefingOrderEl: HTMLElement | null = null;
+  private chefBriefingTextEl: HTMLElement | null = null;
+  private chefBriefingBtnEl: HTMLButtonElement | null = null;
+  private onChefBriefingAcceptCallback: (() => void) | null = null;
+  private lastChefBriefingKey = '';
   private lastTacoQuestKey = 'hidden';
   private wantedBustedFillEl: HTMLElement | null = null;
   private lastCrewInteract?: { canInteract: boolean; npcId: CrewNpcId; isTouch: boolean };
@@ -305,6 +311,17 @@ export class SurfHUD {
     this.tacoQuestTimerEl = document.getElementById('hud-taco-quest-timer');
     this.tacoQuestSubtitleEl = document.getElementById('hud-taco-quest-subtitle');
     this.tacoQuestListEl = document.getElementById('hud-taco-quest-list');
+    this.chefBriefingEl = document.getElementById('hud-chef-briefing');
+    this.chefBriefingOrderEl = document.getElementById('hud-chef-briefing-order');
+    this.chefBriefingTextEl = document.getElementById('hud-chef-briefing-text');
+    this.chefBriefingBtnEl = document.getElementById('hud-chef-briefing-btn') as HTMLButtonElement | null;
+    if (this.chefBriefingBtnEl) {
+      this.chefBriefingBtnEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onChefBriefingAcceptCallback?.();
+      });
+    }
     this.summaryModalEl = document.getElementById('session-summary-modal');
     this.summaryPlayerInputEl = document.getElementById('summary-player-name') as HTMLInputElement | null;
     this.summarySubmitBtnEl = document.getElementById('summary-submit-score') as HTMLButtonElement | null;
@@ -1648,6 +1665,10 @@ export class SurfHUD {
       this.tacoQuestCardEl.classList.remove('completed', 'failed');
       this.lastTacoQuestKey = 'hidden';
     }
+    if (this.chefBriefingEl) {
+      this.chefBriefingEl.classList.remove('visible');
+    }
+    this.lastChefBriefingKey = '';
     this.scoreEl.textContent = '0';
     this.bestComboEl.textContent = '0';
     if (this.scoreScaleTimeout !== null) {
@@ -1863,7 +1884,31 @@ export class SurfHUD {
     }
   }
 
+  public setOnChefBriefingAccept(cb: () => void): void {
+    this.onChefBriefingAcceptCallback = cb;
+  }
+
   public updateTacoQuestStatus(state: TacoQuestHUDState): void {
+    // 1. Chef Mateo Mission Briefing Speech Bubble (Issue #106)
+    if (this.chefBriefingEl && this.chefBriefingOrderEl && this.chefBriefingTextEl) {
+      const briefKey = state.isBriefingOpen
+        ? `open|${state.challengeName}|${state.briefingQuote}`
+        : 'closed';
+      if (briefKey !== this.lastChefBriefingKey) {
+        this.lastChefBriefingKey = briefKey;
+        this.chefBriefingEl.classList.toggle('visible', state.isBriefingOpen);
+        if (state.isBriefingOpen) {
+          this.chefBriefingOrderEl.textContent = state.challengeName;
+          const highlighted = state.briefingQuote.replace(
+            /(1×[^&!.,]+|2×[^&!.,]+|1,000\+ PTS|30 seconds|\+2,500 PTS|Flow Boost)/g,
+            '<strong>$1</strong>'
+          );
+          this.chefBriefingTextEl.innerHTML = highlighted;
+          this.clearActiveHint();
+        }
+      }
+    }
+
     if (
       !this.tacoQuestCardEl ||
       !this.tacoQuestTitleEl ||

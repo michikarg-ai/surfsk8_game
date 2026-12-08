@@ -5,7 +5,7 @@ import { ParkSurface } from '../physics/ParkSurface';
 import { ManeuverEvent } from '../physics/SurfskateController';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
-export type TacoQuestPhase = 'available' | 'active' | 'completed' | 'failed' | 'cooldown';
+export type TacoQuestPhase = 'available' | 'briefing' | 'active' | 'completed' | 'failed' | 'cooldown';
 
 export type TacoObjectiveKind =
   | 'snap_or_carve'
@@ -27,15 +27,19 @@ export interface TacoObjectiveView {
 
 export interface TacoQuestHUDState {
   visible: boolean;
+  isBriefingOpen: boolean;
+  briefingQuote: string;
   phase: TacoQuestPhase;
   challengeName: string;
   timeRemainingSec: number;
   durationSec: number;
   objectives: TacoObjectiveView[];
   rewardPts: number;
+  flowBoost: number;
 }
 
 export interface TacoQuestFrameEvents {
+  justOpenedBriefing: boolean;
   justStarted: boolean;
   startedChallengeName: string;
   startedSummary: string;
@@ -57,6 +61,7 @@ interface TacoChallengeDef {
   id: string;
   name: string;
   bannerSummary: string;
+  briefingQuote: string;
   objectives: TacoObjectiveDef[];
 }
 
@@ -72,6 +77,8 @@ const CHALLENGES: TacoChallengeDef[] = [
     id: 'bowl_classic',
     name: 'BOWL CLASSIC',
     bannerSummary: 'SNAP + POOL TRANSFER (30s)',
+    briefingQuote:
+      "Yo Shredder! Land 1× Snap / Carve & 1× Pool Transfer / Air in 30 seconds and I'll hook you up with +2,500 PTS & a Flow Boost!",
     objectives: [
       { id: 'snap1', kind: 'snap_or_carve', label: '1× Snap / Carve', target: 1 },
       { id: 'xfer1', kind: 'pool_transfer_or_air', label: '1× Pool Transfer / Air', target: 1 },
@@ -81,6 +88,8 @@ const CHALLENGES: TacoChallengeDef[] = [
     id: 'spicy_flow',
     name: 'SPICY FLOW ORDER',
     bannerSummary: '2× SNAPS + AIR (30s)',
+    briefingQuote:
+      'Spicy order up! Pull off 2× Snaps / Carves & 1× Air / Ollie in 30 seconds and claim +2,500 PTS & a Flow Boost!',
     objectives: [
       { id: 'snap2', kind: 'snap_or_carve', label: '2× Snaps / Carves', target: 2 },
       { id: 'air1', kind: 'air_or_ollie', label: '1× Air / Ollie', target: 1 },
@@ -90,6 +99,8 @@ const CHALLENGES: TacoChallengeDef[] = [
     id: 'house_special',
     name: 'PACIFICA HOUSE SPECIAL',
     bannerSummary: 'TILE SLASH + 1,000 PTS (30s)',
+    briefingQuote:
+      'House Special time! Hit 1× Tile Slash / Lip Trick & score 1,000+ PTS in 30 seconds to earn +2,500 PTS & a Flow Boost!',
     objectives: [
       { id: 'tile1', kind: 'tile_slash_or_lip', label: '1× Tile Slash / Lip Trick', target: 1 },
       { id: 'pts1k', kind: 'score_pts', label: 'Score 1,000+ PTS', target: 1000 },
@@ -99,6 +110,8 @@ const CHALLENGES: TacoChallengeDef[] = [
     id: 'sunset_carne',
     name: 'SUNSET CARNE ASADA',
     bannerSummary: '2× PUMPS + SURF TRICK (30s)',
+    briefingQuote:
+      'Fresh off the grill! Chain 2× Bowl Pumps & 1× Any Surf Trick in 30 seconds and I’ll serve you +2,500 PTS & a Flow Boost!',
     objectives: [
       { id: 'pump2', kind: 'pump', label: '2× Bowl Pumps', target: 2 },
       { id: 'trick1', kind: 'any_trick', label: '1× Any Surf Trick', target: 1 },
@@ -299,6 +312,7 @@ export class PacificTacoChefQuest {
   private readonly tmpScale = new THREE.Vector3(1, 1, 1);
 
   private readonly frameEvents: TacoQuestFrameEvents = {
+    justOpenedBriefing: false,
     justStarted: false,
     startedChallengeName: '',
     startedSummary: '',
@@ -1291,6 +1305,35 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.beaconSprite.visible = true;
   }
 
+  public openBriefing(currentTotalScore: number): void {
+    const def = CHALLENGES[this.challengeIdx % CHALLENGES.length];
+    this.phase = 'briefing';
+    this.timeRemaining = QUEST_DURATION_SEC;
+    this.phaseTimer = 0;
+    this.questStartScore = currentTotalScore;
+    this.latestTotalScore = currentTotalScore;
+    this.objectives = def.objectives.map((o) => ({
+      def: o,
+      current: 0,
+      completed: false,
+      flashTimer: 0,
+    }));
+    this.beaconMat.map = this.beaconTexAvailable;
+    this.beaconMat.needsUpdate = true;
+    this.beaconSprite.visible = true;
+  }
+
+  public isBriefingActive(): boolean {
+    return this.enabled && this.phase === 'briefing';
+  }
+
+  /** Accepts Chef Mateo's speech-bubble briefing and starts the live 30s countdown. */
+  public acceptBriefing(currentTotalScore: number): boolean {
+    if (!this.enabled || this.phase !== 'briefing') return false;
+    this.startChallenge(currentTotalScore);
+    return true;
+  }
+
   public startChallenge(currentTotalScore: number): void {
     const def = CHALLENGES[this.challengeIdx % CHALLENGES.length];
     this.phase = 'active';
@@ -1307,6 +1350,12 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.beaconMat.map = this.beaconTexActive;
     this.beaconMat.needsUpdate = true;
     this.beaconSprite.visible = true;
+  }
+
+  /** Programmatic briefing helper (useful for QA / debug hooks). */
+  public forceOpenBriefingForTest(currentTotalScore: number): void {
+    if (!this.enabled) return;
+    this.openBriefing(currentTotalScore);
   }
 
   /** Programmatic trigger helper (useful for QA / debug hooks). */
@@ -1458,6 +1507,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     currentTotalScore: number
   ): TacoQuestFrameEvents {
     // Reset per-frame event flags
+    this.frameEvents.justOpenedBriefing = false;
     this.frameEvents.justStarted = false;
     this.frameEvents.startedChallengeName = '';
     this.frameEvents.startedSummary = '';
@@ -1482,12 +1532,15 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
 
       if (this.phase === 'available') {
         if (!isBailing && distToTrigger <= TRIGGER_RADIUS) {
-          this.startChallenge(currentTotalScore);
+          this.openBriefing(currentTotalScore);
           const def = CHALLENGES[this.challengeIdx % CHALLENGES.length];
-          this.frameEvents.justStarted = true;
+          this.frameEvents.justOpenedBriefing = true;
           this.frameEvents.startedChallengeName = def.name;
           this.frameEvents.startedSummary = def.bannerSummary;
         }
+      } else if (this.phase === 'briefing') {
+        // Hold the 30.0s countdown paused while the player reads Chef Mateo's speech bubble!
+        this.timeRemaining = QUEST_DURATION_SEC;
       } else if (this.phase === 'active') {
         this.timeRemaining = Math.max(0, this.timeRemaining - dt);
         for (const obj of this.objectives) {
@@ -1558,7 +1611,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     const targetCheer = isCheering ? 1 : 0;
     this.cheerBlend += (targetCheer - this.cheerBlend) * Math.min(1, dt * 8.0);
 
-    const wantsWave = !isCheering && dist < 17 && this.phase === 'available';
+    const wantsWave = !isCheering && dist < 17 && (this.phase === 'available' || this.phase === 'briefing');
     const targetWave = wantsWave ? 1 : 0;
     this.waveBlend += (targetWave - this.waveBlend) * Math.min(1, dt * 6.0);
 
@@ -1736,7 +1789,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       this.beaconSprite.scale.set(scale, scale, 1.0);
     }
 
-    if (this.phase === 'available') {
+    if (this.phase === 'available' || this.phase === 'briefing') {
       this.triggerRingGroup.visible = true;
       const ringScale = 0.96 + pulse * 0.08;
       this.triggerRingGroup.scale.set(ringScale, 1, ringScale);
@@ -1799,9 +1852,12 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     const visible =
       this.enabled &&
       (this.phase === 'active' || this.phase === 'completed' || this.phase === 'failed');
+    const isBriefingOpen = this.enabled && this.phase === 'briefing';
 
     return {
       visible,
+      isBriefingOpen,
+      briefingQuote: def.briefingQuote,
       phase: this.phase,
       challengeName: def.name,
       timeRemainingSec: this.timeRemaining,
@@ -1815,6 +1871,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
         justCompleted: o.flashTimer > 0,
       })),
       rewardPts: QUEST_REWARD_PTS,
+      flowBoost: QUEST_FLOW_BOOST,
     };
   }
 
