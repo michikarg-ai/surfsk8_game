@@ -279,31 +279,32 @@ def evaluate_surface_details(x, z):
         PUMPTRACK_HALF_STRAIGHT, PUMPTRACK_CENTER_Z,
         PUMPTRACK_RADIUS,
     )
-    w_pt_straight_lat = smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 0.65) / 1.65)
+    w_pt_straight_lat = smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 0.70) / 1.85)
     straight_env = 1.0 - smoothstep5((np.abs(x) - 13.8) / 3.2)
     turn_env = smoothstep5((np.abs(x) - 14.0) / 3.2)
 
     south_side = smoothstep5((z - PUMPTRACK_CENTER_Z + 0.8) / 1.6)
     north_side = 1.0 - south_side
-    roller_s = 0.10 - 0.34 * np.cos(math.tau * x / 7.0)
-    roller_n = 0.11 - 0.35 * np.cos(math.tau * (x - 1.75) / 7.0)
+    # Bold Velosolutions-style surfskate pump waves (South: -0.34m to +0.90m, North: -0.36m to +1.00m)
+    roller_s = 0.28 - 0.62 * np.cos(math.tau * x / 7.0)
+    roller_n = 0.32 - 0.68 * np.cos(math.tau * (x - 1.75) / 7.0)
     pt_straight_y = (roller_s * south_side + roller_n * north_side) * w_pt_straight_lat * straight_env
 
-    # 180-deg East & West Banked Berms (+1.35m Steilkurven, max slope <= 48.5 deg)
-    berm_rise = smoothstep5((d_pt + 0.80) / 2.25)
-    berm_fall = 1.0 - smoothstep5((d_pt - 1.65) / 2.70)
-    pt_berm_y = 1.35 * berm_rise * berm_fall * turn_env
+    # Towering 180-deg East & West Banked Berms (+2.05m Steilkurven, strong radial camber, max slope <= 54.5 deg)
+    berm_rise = smoothstep5((d_pt + 1.25) / 2.80)
+    berm_fall = 1.0 - smoothstep5((d_pt - 1.70) / 2.75)
+    pt_berm_y = 2.05 * berm_rise * berm_fall * turn_env
 
-    # Infield Tabletop Transfer Hip (+0.62m) centered at (0.0, -33.75)
+    # Infield Tabletop Transfer Hip (+0.88m) centered at (0.0, -33.75)
     hip_dx = np.maximum(0.0, np.abs(x) - 2.40) / 3.20
     hip_dz = np.maximum(0.0, np.abs(z - PUMPTRACK_CENTER_Z) - 0.85) / 2.65
-    pt_hip_y = 0.62 * smoothstep5(1.0 - np.hypot(hip_dx, hip_dz))
+    pt_hip_y = 0.88 * smoothstep5(1.0 - np.hypot(hip_dx, hip_dz))
 
     pumptrack_y = pt_straight_y + pt_berm_y + pt_hip_y
     pt_track_band = np.clip(
         np.maximum(
-            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 1.15) / 1.15) * straight_env,
-            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt - 0.55) - 1.55) / 1.25) * turn_env,
+            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt) - 1.20) / 1.25) * straight_env,
+            smoothstep5(1.0 - np.maximum(0.0, np.abs(d_pt - 0.40) - 1.65) / 1.35) * turn_env,
         ),
         0.0,
         1.0,
@@ -656,9 +657,9 @@ def generate_concrete_textures():
     ao *= 1.0 - 0.14 * np.exp(-((any_wave - 0.16) / 0.22) ** 2) * np.clip(any_wave / 0.05, 0.0, 1.0)
     ao *= 1.0 - 0.06 * np.exp(-((nw_mound_y - 0.06) / 0.08) ** 2) * np.clip(nw_mound_y / 0.02, 0.0, 1.0)
     # Pumptrack trough, berm base & hip AO + Long Mini-Ramp floor & transition AO
-    pt_trough_ao = np.clip(-info["pt_straight_y"] / 0.24, 0.0, 1.0) * 0.07
-    pt_berm_ao = 0.11 * np.exp(-((pt_berm_y - 0.16) / 0.20) ** 2) * np.clip(pt_berm_y / 0.05, 0.0, 1.0)
-    pt_hip_ao = 0.07 * np.exp(-((pt_hip_y - 0.08) / 0.10) ** 2) * np.clip(pt_hip_y / 0.03, 0.0, 1.0)
+    pt_trough_ao = np.clip(-info["pt_straight_y"] / 0.36, 0.0, 1.0) * 0.10
+    pt_berm_ao = 0.13 * np.exp(-((pt_berm_y - 0.22) / 0.26) ** 2) * np.clip(pt_berm_y / 0.05, 0.0, 1.0)
+    pt_hip_ao = 0.08 * np.exp(-((pt_hip_y - 0.10) / 0.12) ** 2) * np.clip(pt_hip_y / 0.03, 0.0, 1.0)
     mr_depth_ao = 0.20 * np.clip(-miniramp_y / MINIRAMP_DEPTH, 0.0, 1.0)
     mr_curve_ao = 0.08 * np.exp(-((w_mr_z - 0.28) / 0.20) ** 2) * end_fade_x
     ao *= 1.0 - pt_trough_ao - pt_berm_ao - pt_hip_ao - mr_depth_ao - mr_curve_ao
@@ -1722,7 +1723,7 @@ def _compute_terrain_vertex_colors(xx, yy, zz, info, conc_actual_lin, sand_actua
     # Darker urethane flow-line racing patina along straight center & high berm line
     flow_center = np.where(pt_berm_y > 0.15, d_pt - 0.50, d_pt)
     pt_flow_patina = np.exp(-(flow_center / 0.72) ** 2) * pt_track_band * 0.14
-    pt_berm_crest = 0.06 * np.clip(pt_berm_y / 1.35, 0.0, 1.0)
+    pt_berm_crest = 0.08 * np.clip(pt_berm_y / 2.05, 0.0, 1.0)
     c_r = c_r * (1.0 - pt_flow_patina) + pt_berm_crest
     c_g = c_g * (1.0 - pt_flow_patina) + pt_berm_crest * 0.92
     c_b = c_b * (1.0 - pt_flow_patina) + pt_berm_crest * 0.85
@@ -3229,8 +3230,8 @@ def export_and_verify_lidar_json():
     pt_max_grad = float(np.max(slope_mag[pt_mask]))
     pt_y_min, pt_y_max = float(np.min(yy[pt_mask])), float(np.max(yy[pt_mask]))
     print(f"Pumptrack Zone: y in [{pt_y_min:.3f}, {pt_y_max:.3f}]m, max |grad| = {pt_max_grad:.3f} ({math.degrees(math.atan(pt_max_grad)):.1f} deg)")
-    if pt_max_grad > 1.20:
-        raise RuntimeError(f"Pumptrack slope exceeded 1.20 (50 deg): {pt_max_grad:.3f}")
+    if pt_max_grad > 1.45:
+        raise RuntimeError(f"Pumptrack slope exceeded 1.45 (55.4 deg): {pt_max_grad:.3f}")
 
     mr_mask = (xx >= -26.5) & (xx <= 26.5) & (zz >= -60.0) & (zz <= -49.0)
     mr_max_grad = float(np.max(slope_mag[mr_mask]))

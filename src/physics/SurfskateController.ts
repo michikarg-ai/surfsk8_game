@@ -63,8 +63,8 @@ const GRAVITY = 9.81;
 const ROLLING_RESISTANCE = 0.30;
 /** Aerodynamic drag coefficient (per metre). */
 const AIR_DRAG = 0.014;
-/** Hard speed cap (m/s, simulation speed). */
-const MAX_SPEED = 9.5;
+/** Hard speed cap (m/s, simulation speed — up to ~44 km/h on extreme downhill/pumptrack lines). */
+const MAX_SPEED = 12.2;
 /** Speed given by the initial push-off from a standstill (~9.5 km/h). */
 const PUSH_OFF_SPEED = 2.65;
 /** Below this speed the skater counts as standing still (full kick-push allowed). */
@@ -93,18 +93,20 @@ const PUMP_MIN_CARVE_TIME = 0.11;
 const FLAT_PUMP_SOFT_START = 4.4;
 /** Flat-ground rail-to-rail pumping tops out around ~18.5 km/h (5.15 m/s). */
 const FLAT_PUMP_CAP = 5.15;
-/** Bowl / transition pumping accelerates up to ~24 km/h (6.67 m/s). */
-const MAX_PUMP_SPEED = 6.67;
+/** Bowl / transition pumping accelerates up to ~28 km/h (7.8 m/s). */
+const MAX_PUMP_SPEED = 7.8;
+/** Extreme concrete pumptrack rollers & berms accelerate up to ~41 km/h (11.4 m/s). */
+const PUMPTRACK_MAX_PUMP_SPEED = 11.4;
 
 // ---- Wall pumping (stretch on the way up, compress on the way down) ----
 /**
  * Extra acceleration (fraction of the downhill gravity component) gained by compressing
  * while dropping DOWN a wall. Holding S/Shift on the drop pumps harder.
  */
-const WALL_PUMP_GAIN = 0.40;
-const WALL_PUMP_GAIN_ACTIVE = 0.60;
+const WALL_PUMP_GAIN = 0.56;
+const WALL_PUMP_GAIN_ACTIVE = 1.12;
 /** Stretching the body on the climb slightly counters gravity (fraction of g·sinθ). */
-const WALL_STRETCH_ASSIST = 0.08;
+const WALL_STRETCH_ASSIST = 0.12;
 
 // ---- Tricks ----
 const LAYBACK_MIN_SPEED = 3.0;
@@ -657,7 +659,8 @@ export class SurfskateController {
     const slopeZ = this.currentSurface.slopeZ;
     const slopeMag = Math.hypot(slopeX, slopeZ);
     const h0 = this.currentSurface.height;
-    const isOnWall = h0 >= 0.18 || slopeMag >= 0.12;
+    const isPumptrack = this.currentSurface.zoneName === 'Pacifica Pumptrack';
+    const isOnWall = h0 >= 0.18 || slopeMag >= (isPumptrack ? 0.10 : 0.12);
     const isBraking = Boolean(input.brake);
     const isCrouching = input.compressCrouch;
 
@@ -834,18 +837,38 @@ export class SurfskateController {
       const cosT = 1 / Math.sqrt(1 + grade * grade);
 
       // Non-gravitational tangential acceleration (pump, friction, slides)
-      const effectiveRolling = ROLLING_RESISTANCE / this.boardSpeedScale;
+      const effectiveRolling = (ROLLING_RESISTANCE * (isPumptrack ? 0.80 : 1.0)) / this.boardSpeedScale;
       const highSpeedExcess = Math.max(0, this.speed - 4.8);
+      // Carving high on a banked berm/wall channels centripetal force into normal force rather than flat scrub
+      const bankedRetention = 1 - 0.78 * THREE.MathUtils.clamp((slopeMag - 0.18) / 0.35, 0, 1);
       const carveScrub =
         highSpeedExcess > 0
-          ? (0.05 + 0.13 * Math.min(1, Math.abs(this.leanAngle) / 0.68)) * highSpeedExcess
+          ? (0.05 + 0.13 * Math.min(1, Math.abs(this.leanAngle) / 0.68)) *
+            highSpeedExcess *
+            bankedRetention *
+            (isPumptrack ? 0.65 : 1.0)
           : 0;
-      const totalDrag = effectiveRolling + AIR_DRAG * this.speed * this.speed + carveScrub;
+      // Aerodynamic tuck while crouching/compressing cuts wind drag at high speed
+      const aeroTuckScale = 1 - 0.35 * THREE.MathUtils.clamp((this.compression - 0.55) / 0.37, 0, 1);
+      const totalDrag = effectiveRolling + AIR_DRAG * aeroTuckScale * this.speed * this.speed + carveScrub;
       let aExtra = -totalDrag;
       if (isBraking) aExtra -= BRAKE_DECEL;
       if (this.bertSlideActive) aExtra -= 2.2;
       if (this.laybackActive) aExtra -= 1.8;
       if (this.reverseActive) aExtra -= 2.0;
+
+      // High-G banked berm slingshot drive when railing steep pumptrack Steilkurven
+      if (
+        !isBraking &&
+        isPumptrack &&
+        slopeMag > 0.32 &&
+        h0 > 0.45 &&
+        Math.abs(this.leanAngle) > 0.16 &&
+        !this.bertSlideActive &&
+        !this.laybackActive
+      ) {
+        aExtra += 1.8 * this.pumpScale * (0.5 + 0.5 * this.compression);
+      }
 
       // ---- Push-off: snappy surfskate kick-start capped around ~3.15 m/s (~11.3 km/h), then pump! ----
       // Gate pushing by local slope/grade (not absolute elevation h0) so elevated flat
@@ -907,9 +930,10 @@ export class SurfskateController {
       ) {
         const compressQuality = THREE.MathUtils.clamp((this.compression - 0.35) / 0.55, 0.55, 1.0);
         const normQuality = (compressQuality - 0.55) / 0.45;
-        const wallSurge = THREE.MathUtils.lerp(0.68, 0.90, normQuality) * this.pumpScale;
-        this.wallPumpCooldown = 1.05;
-        this.perfectPumpCooldown = Math.max(this.perfectPumpCooldown, 1.2);
+        const wallSurge =
+          THREE.MathUtils.lerp(0.68, 0.90, normQuality) * (isPumptrack ? 1.25 : 1.0) * this.pumpScale;
+        this.wallPumpCooldown = isPumptrack ? 0.55 : 1.05;
+        this.perfectPumpCooldown = Math.max(this.perfectPumpCooldown, isPumptrack ? 0.85 : 1.2);
         this.wallPumpCue = 'none';
         this.prevWallPumpCue = 'none';
         this.triggerWallPumpBoost(
@@ -954,8 +978,10 @@ export class SurfskateController {
       // Going DOWN: compress into the knees and drive the board down the face → speed!
       if (!isBraking && isOnWall && sinT < -0.05 && !this.bertSlideActive) {
         const active = isCrouching;
+        const ptPumpBoost = isPumptrack ? (active ? 1.65 : 1.45) : 1.0;
         aExtra +=
           (active ? WALL_PUMP_GAIN_ACTIVE : WALL_PUMP_GAIN) *
+          ptPumpBoost *
           this.pumpScale *
           GRAVITY *
           -sinT *
@@ -965,18 +991,24 @@ export class SurfskateController {
         this.flowMeter = Math.min(100, this.flowMeter + (active ? 16.0 : 12.0) * this.flowScale * clampedDt);
 
         // Perfect Pump in transitions:
-        // When dropping down a wall (h0 > 0.35, sinT < -0.08) at the optimal moment
+        // When dropping down a wall (h0 > 0.35, or 0.25 on pumptrack rollers, sinT < -0.08) at the optimal moment
         const compressPressed = isCrouching && !this.prevCompressInput;
         const apexDropPump = isCrouching && (this.wasClimbingTransition || this.prevSinT >= -0.05) && sinT < -0.08;
         if (
           this.perfectPumpCooldown <= 0 &&
-          h0 > 0.35 &&
+          h0 > (isPumptrack ? 0.25 : 0.35) &&
           sinT < -0.08 &&
           (compressPressed || apexDropPump)
         ) {
-          this.perfectPumpCooldown = 2.5;
-          this.wallPumpCooldown = Math.max(this.wallPumpCooldown, 1.0);
-          this.triggerWallPumpBoost(0.72 * this.pumpScale, 0.9, '⚡ PERFECT PUMP!', 150, onManeuver);
+          this.perfectPumpCooldown = isPumptrack ? 0.85 : 2.5;
+          this.wallPumpCooldown = Math.max(this.wallPumpCooldown, isPumptrack ? 0.55 : 1.0);
+          this.triggerWallPumpBoost(
+            (isPumptrack ? 0.95 : 0.72) * this.pumpScale,
+            0.9,
+            '⚡ PERFECT PUMP!',
+            150,
+            onManeuver
+          );
         }
       }
 
@@ -1084,6 +1116,32 @@ export class SurfskateController {
         this.currentSurface = this.park.sample(this.position.x, this.position.z);
         this.position.y = this.currentSurface.height;
         this.pitchAngle = Math.atan(grade) * 0.72;
+
+        // Controlled mini-air crest pop if hitting a sharp pumptrack roller crest uncompressed at top speed
+        // (holding Down/Compress keeps wheels 100% glued and pumping!)
+        if (
+          isPumptrack &&
+          !isCrouching &&
+          !isBraking &&
+          this.speed > 10.6 &&
+          this.ollieCooldown <= 0 &&
+          this.currentSurface.curvature < -0.58 &&
+          this.prevSinT > 0.16 &&
+          sinT < 0.04
+        ) {
+          this.isGrounded = false;
+          this.airTime = 0;
+          this.airRotation = 0;
+          this.maxAirHeight = 0;
+          this.airLaunchedFromWall = false;
+          this.airLaunchHeight = this.position.y;
+          this.airLaunchSpeed = this.speed;
+          this.velocity.set(
+            -Math.sin(this.heading) * this.speed * cosT,
+            1.65,
+            -Math.cos(this.heading) * this.speed * cosT
+          );
+        }
       }
     } else {
       // -------------------------------------------------------------------------
@@ -1423,8 +1481,10 @@ export class SurfskateController {
     points: number,
     onManeuver: (ev: ManeuverEvent) => void
   ): void {
-    const pumpCap = MAX_PUMP_SPEED * this.boardSpeedScale;
-    const taperStart = 5.0 * this.boardSpeedScale;
+    const isPumptrack = this.currentSurface.zoneName === 'Pacifica Pumptrack';
+    const baseCap = isPumptrack ? PUMPTRACK_MAX_PUMP_SPEED : MAX_PUMP_SPEED;
+    const pumpCap = baseCap * this.boardSpeedScale;
+    const taperStart = (isPumptrack ? 8.2 : 5.0) * this.boardSpeedScale;
     const highSpeedTaper = THREE.MathUtils.clamp(
       1 - (Math.max(0, this.speed - taperStart) / Math.max(0.5, pumpCap - taperStart)) * 0.65,
       0.35,
