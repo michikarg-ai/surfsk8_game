@@ -224,7 +224,9 @@ export class SkaterVisuals {
   private trailPositions: Float32Array;
   private trailColors: Float32Array;
   private readonly maxTrailSegments = 90;
-  private trailHead = 0;
+  private readonly maxTrailJumpDist = 2.75;
+  private trailSegmentCount = 0;
+  private readonly lastTrailPos = new THREE.Vector3();
 
   // Soft contact ambient-occlusion shadow directly beneath the surfskate deck
   private contactShadowMesh: THREE.Mesh;
@@ -244,11 +246,28 @@ export class SkaterVisuals {
 
   public setQuality(quality: 'high' | 'medium' | 'low'): void {
     this.currentQuality = quality;
-    if (quality === 'low') {
-      this.trailMesh.visible = false;
-    } else {
-      this.trailMesh.visible = true;
+    this.trailMesh.visible = quality !== 'low' && this.trailSegmentCount >= 2;
+  }
+
+  /**
+   * Clears all carve trail vertices and hides the ribbon until at least two valid
+   * consecutive samples are recorded (prevents lines shooting to origin or across parks).
+   */
+  public resetTrail(): void {
+    this.trailSegmentCount = 0;
+    this.trailPositions.fill(0);
+    for (let i = 0; i < this.maxTrailSegments * 2; i++) {
+      this.trailColors[i * 3] = 0.11;
+      this.trailColors[i * 3 + 1] = 0.12;
+      this.trailColors[i * 3 + 2] = 0.14;
     }
+    const tGeo = this.trailMesh.geometry;
+    tGeo.setDrawRange(0, 0);
+    tGeo.attributes.position.needsUpdate = true;
+    tGeo.attributes.color.needsUpdate = true;
+    const trailMat = this.trailMesh.material as THREE.MeshBasicMaterial;
+    trailMat.opacity = 0.35;
+    this.trailMesh.visible = false;
   }
 
   constructor(scene: THREE.Scene) {
@@ -355,15 +374,17 @@ export class SkaterVisuals {
     tGeo.setIndex(indices);
     tGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPositions, 3));
     tGeo.setAttribute('color', new THREE.BufferAttribute(this.trailColors, 3));
+    tGeo.setDrawRange(0, 0);
     const tMat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.35,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.trailMesh = new THREE.Mesh(tGeo, tMat);
     this.trailMesh.frustumCulled = false;
+    this.trailMesh.visible = false;
     scene.add(this.trailMesh);
   }
 
@@ -2221,8 +2242,33 @@ export class SkaterVisuals {
       }
     }
 
+    // Reset carve trail when bailing so post-bail recovery never bridges across the park
+    if (ctrl.isBailing) {
+      if (this.trailSegmentCount > 0) {
+        this.resetTrail();
+      }
+      return;
+    }
+
     // Update carve ribbon trail when grounded and moving
     if (ctrl.isGrounded && ctrl.speed > 1.2) {
+      // Teleport / big-jump guard: break the ribbon instead of connecting distant points
+      const maxJumpDistSq = this.maxTrailJumpDist * this.maxTrailJumpDist;
+      if (
+        this.trailSegmentCount > 0 &&
+        ctrl.position.distanceToSquared(this.lastTrailPos) > maxJumpDistSq
+      ) {
+        this.resetTrail();
+      }
+
+      // Skip zero-delta frames once a first sample is already anchored
+      if (
+        this.trailSegmentCount > 0 &&
+        ctrl.position.distanceToSquared(this.lastTrailPos) < 1e-6
+      ) {
+        return;
+      }
+
       const halfW = 0.095 + Math.abs(ctrl.leanAngle) * 0.08;
       const lift = this.tmpTrailLift.copy(up).multiplyScalar(0.025);
       const pL = this.tmpTrailL.copy(ctrl.position).addScaledVector(right, -halfW).add(lift);
@@ -2332,8 +2378,9 @@ export class SkaterVisuals {
             : 0.42 + 0.20 * driftBlend;
       trailMat.opacity = THREE.MathUtils.lerp(trailMat.opacity, targetOpacity, Math.min(1, 8.0 * dt));
 
-      // Shift trail vertices and colors down
-      for (let i = this.maxTrailSegments - 1; i > 0; i--) {
+      // Shift only active trail vertices and colors down (never uninitialized slots)
+      const shiftEnd = Math.min(this.trailSegmentCount, this.maxTrailSegments - 1);
+      for (let i = shiftEnd; i > 0; i--) {
         const dst = i * 6;
         const src = (i - 1) * 6;
         for (let k = 0; k < 6; k++) {
@@ -2355,12 +2402,23 @@ export class SkaterVisuals {
       this.trailColors[4] = rG;
       this.trailColors[5] = rB;
 
-      this.trailHead++;
-      this.trailMesh.geometry.attributes.position.needsUpdate = true;
-      this.trailMesh.geometry.attributes.color.needsUpdate = true;
+      this.lastTrailPos.copy(ctrl.position);
+      this.trailSegmentCount = Math.min(this.trailSegmentCount + 1, this.maxTrailSegments);
+
+      const tGeo = this.trailMesh.geometry;
+      if (this.trailSegmentCount >= 2) {
+        tGeo.setDrawRange(0, (this.trailSegmentCount - 1) * 6);
+        this.trailMesh.visible = this.currentQuality !== 'low';
+      } else {
+        tGeo.setDrawRange(0, 0);
+        this.trailMesh.visible = false;
+      }
+      tGeo.attributes.position.needsUpdate = true;
+      tGeo.attributes.color.needsUpdate = true;
     } else {
       const trailMat = this.trailMesh.material as THREE.MeshBasicMaterial;
       trailMat.opacity = THREE.MathUtils.lerp(trailMat.opacity, 0.35, Math.min(1, 4.0 * dt));
+      this.trailMesh.visible = this.currentQuality !== 'low' && this.trailSegmentCount >= 2;
     }
   }
 

@@ -406,6 +406,7 @@ class SurfskateMunichGame {
       bustedProgress: 0,
     });
     this.controller.resetToSpawn();
+    this.skaterVisuals.resetTrail();
     this.surfCamera.reset(this.controller);
     this.syncHUDButtons();
   }
@@ -432,6 +433,7 @@ class SurfskateMunichGame {
       console.error('Error loading GLB/LiDAR assets:', err);
       if (token === this.parkSwitchToken) {
         this.controller.resetToSpawn();
+        this.skaterVisuals.resetTrail();
         this.surfCamera.reset(this.controller);
       }
     }
@@ -1102,6 +1104,7 @@ class SurfskateMunichGame {
     this.progression.recordSessionScore(this.hud.totalScore);
     this.syncProgressionUI();
     this.syncHUDButtons();
+    this.skaterVisuals.resetTrail();
     this.landingPage.show();
   }
 
@@ -1159,6 +1162,7 @@ class SurfskateMunichGame {
     this.progression.recordSessionScore(this.hud.totalScore);
     this.progression.resetSessionCounters();
     this.controller.resetToSpawn();
+    this.skaterVisuals.resetTrail();
     this.lastPumpEventSeq = this.controller.pumpEventSeq;
     this.surfCamera.reset(this.controller);
     this.hud.resetSession();

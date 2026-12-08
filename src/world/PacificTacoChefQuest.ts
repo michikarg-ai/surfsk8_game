@@ -137,7 +137,7 @@ const TRUCK_SIN = Math.sin(TRUCK_ROT_Y);
 // Ground trigger ring center in truck-local space (on skateable East Plaza apron):
 const TRIGGER_LOCAL_X = -0.55;
 const TRIGGER_LOCAL_Z = 4.35;
-const TRIGGER_RADIUS = 2.42;
+const TRIGGER_RADIUS = 1.5;
 
 const CONFETTI_COUNT = 78;
 
@@ -1173,7 +1173,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     const group = new THREE.Group();
     group.name = 'Pacifica_TacoTriggerZone';
 
-    const outerGeo = this.trackGeo(new THREE.RingGeometry(2.15, 2.42, 48));
+    const outerGeo = this.trackGeo(new THREE.RingGeometry(1.18, 1.50, 48));
     outerGeo.rotateX(-Math.PI * 0.5);
     const outerMat = this.trackMat(
       new THREE.MeshBasicMaterial({
@@ -1187,7 +1187,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     const outerMesh = new THREE.Mesh(outerGeo, outerMat);
     group.add(outerMesh);
 
-    const innerGeo = this.trackGeo(new THREE.RingGeometry(1.55, 1.72, 48));
+    const innerGeo = this.trackGeo(new THREE.RingGeometry(0.85, 1.00, 48));
     innerGeo.rotateX(-Math.PI * 0.5);
     const innerMat = this.trackMat(
       new THREE.MeshBasicMaterial({
@@ -1202,7 +1202,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     innerMesh.position.y = 0.005;
     group.add(innerMesh);
 
-    const fillGeo = this.trackGeo(new THREE.CircleGeometry(2.15, 48));
+    const fillGeo = this.trackGeo(new THREE.CircleGeometry(1.18, 48));
     fillGeo.rotateX(-Math.PI * 0.5);
     const fillMat = this.trackMat(
       new THREE.MeshBasicMaterial({
