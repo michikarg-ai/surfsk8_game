@@ -137,7 +137,7 @@ const TRUCK_SIN = Math.sin(TRUCK_ROT_Y);
 // Ground trigger ring center in truck-local space (on skateable East Plaza apron):
 const TRIGGER_LOCAL_X = -0.55;
 const TRIGGER_LOCAL_Z = 4.35;
-const TRIGGER_RADIUS = 1.5;
+const TRIGGER_RADIUS = 0.85;
 
 const CONFETTI_COUNT = 78;
 
@@ -1526,7 +1526,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
         }
       } else if (this.phase === 'briefing') {
         // If player walks out of the trigger circle while reading briefing, reset back to available so speech bubble closes cleanly!
-        if (distToTrigger > TRIGGER_RADIUS * 1.15) {
+        if (distToTrigger > 1.55) {
           this.resetInternalState(false);
         } else {
           // Hold the 30.0s countdown paused while the player reads Chef Mateo's speech bubble!
