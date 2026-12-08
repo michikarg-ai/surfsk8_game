@@ -5370,6 +5370,7 @@
       body.tutorial-focus-mode #hud-snap-banner,
       body.tutorial-focus-mode #hud-coach-hint,
       body.tutorial-focus-mode #hud-wanted-bar,
+      body.tutorial-focus-mode #hud-taco-quest-card,
       body.tutorial-focus-mode #hud-crew-interact,
       body.tutorial-focus-mode #hud-crew-dialogue,
       body.tutorial-focus-mode #hud-mission-toast,
@@ -6036,6 +6037,143 @@
         transition: width 0.08s linear;
       }
 
+      /* ---------- Issue #99: Pacifica Taco Truck "Chef's Special" Live Quest HUD ---------- */
+      .hud-taco-quest-card {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 218px;
+        max-width: 256px;
+        padding: 8px 11px 9px;
+        background: linear-gradient(155deg, rgba(22, 16, 12, 0.92), rgba(14, 15, 20, 0.90));
+        border: 1.5px solid rgba(251, 191, 36, 0.82);
+        border-radius: 10px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 14px rgba(245, 158, 11, 0.22);
+        pointer-events: none;
+        backdrop-filter: blur(6px);
+        transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.25s ease;
+      }
+      .hud-taco-quest-card.hidden {
+        display: none !important;
+      }
+      .hud-taco-quest-card.completed {
+        border-color: rgba(74, 222, 128, 0.95);
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 18px rgba(34, 197, 94, 0.42);
+      }
+      .hud-taco-quest-card.failed {
+        border-color: rgba(248, 113, 113, 0.72);
+        opacity: 0.85;
+      }
+      .taco-quest-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .taco-quest-title {
+        font-family: var(--font-hud);
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #facc15;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .taco-quest-timer {
+        font-family: var(--font-hud);
+        font-size: 13.5px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+        color: #fef3c7;
+        background: rgba(245, 158, 11, 0.2);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        border-radius: 5px;
+        padding: 1px 6px;
+        line-height: 1.25;
+      }
+      .taco-quest-timer.urgent {
+        color: #fecaca;
+        background: rgba(239, 68, 68, 0.34);
+        border-color: rgba(248, 113, 113, 0.9);
+        animation: tacoTimerPulse 0.45s ease-in-out infinite alternate;
+      }
+      .taco-quest-timer.done {
+        color: #bbf7d0;
+        background: rgba(34, 197, 94, 0.28);
+        border-color: rgba(74, 222, 128, 0.85);
+      }
+      @keyframes tacoTimerPulse {
+        0% { transform: scale(1); }
+        100% { transform: scale(1.06); }
+      }
+      .taco-quest-subtitle {
+        font-family: var(--font-hud);
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.07em;
+        color: #fb923c;
+        text-transform: uppercase;
+        line-height: 1.15;
+      }
+      .hud-taco-quest-card.completed .taco-quest-subtitle {
+        color: #4ade80;
+      }
+      .taco-quest-list {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin-top: 2px;
+      }
+      .taco-quest-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #f1f5f9;
+        line-height: 1.25;
+        padding: 2px 5px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.04);
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .taco-quest-row.done {
+        color: #86efac;
+        background: rgba(34, 197, 94, 0.14);
+      }
+      .taco-quest-row.flash {
+        background: rgba(74, 222, 128, 0.36);
+        color: #ffffff;
+      }
+      .taco-quest-check {
+        font-size: 12.5px;
+        font-weight: 900;
+        color: #fbbf24;
+        width: 14px;
+        text-align: center;
+        flex-shrink: 0;
+      }
+      .taco-quest-row.done .taco-quest-check {
+        color: #4ade80;
+      }
+      .taco-quest-label {
+        flex: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .taco-quest-prog {
+        font-family: var(--font-hud);
+        font-size: 11px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: #cbd5e1;
+        flex-shrink: 0;
+      }
+      .taco-quest-row.done .taco-quest-prog {
+        color: #86efac;
+      }
+
       @media (pointer: coarse), (max-height: 540px), (max-width: 900px) {
         .hud-crew-quest-pill {
           font-size: 11px;
@@ -6074,6 +6212,26 @@
         }
         .hud-wanted-busted-wrap {
           width: 120px;
+        }
+        .hud-taco-quest-card {
+          min-width: 176px;
+          max-width: 206px;
+          padding: 5px 8px 6px;
+          gap: 2px;
+        }
+        .taco-quest-title {
+          font-size: 11px;
+        }
+        .taco-quest-timer {
+          font-size: 11.5px;
+          padding: 0 5px;
+        }
+        .taco-quest-subtitle {
+          font-size: 9.5px;
+        }
+        .taco-quest-row {
+          font-size: 10.5px;
+          padding: 1px 4px;
         }
       }
       body.reel-mode #hud-crew-dialogue {
@@ -8128,6 +8286,14 @@
                   <div id="hud-wanted-busted-fill"></div>
                 </div>
               </div>
+            </div>
+            <div class="hud-taco-quest-card hidden" id="hud-taco-quest-card" aria-live="polite">
+              <div class="taco-quest-header">
+                <span class="taco-quest-title" id="hud-taco-quest-title">🌮 CHEF'S SPECIAL</span>
+                <span class="taco-quest-timer" id="hud-taco-quest-timer">30.0s</span>
+              </div>
+              <div class="taco-quest-subtitle" id="hud-taco-quest-subtitle">BOWL CLASSIC • +2,500 PTS</div>
+              <div class="taco-quest-list" id="hud-taco-quest-list"></div>
             </div>
           </div>
         </div>

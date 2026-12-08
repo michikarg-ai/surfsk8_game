@@ -13,6 +13,7 @@ import {
 } from '../services/LeaderboardService';
 import { formatNum, onLangChange, t, TranslationKey } from '../i18n/i18n';
 import type { CrewNpcId } from '../world/ParkCrewEncounters';
+import type { TacoQuestHUDState } from '../world/PacificTacoChefQuest';
 
 export type DriveControlMode = 'arrows' | 'wasd';
 export type TrickBannerCategory = 'trick' | 'hype' | 'pump';
@@ -118,6 +119,13 @@ export class SurfHUD {
   private wantedStarsEl: HTMLElement | null = null;
   private wantedOutlawEl: HTMLElement | null = null;
   private wantedBustedWrapEl: HTMLElement | null = null;
+  // Issue #99: Pacifica Taco Truck "Chef's Special" live quest HUD
+  private tacoQuestCardEl: HTMLElement | null = null;
+  private tacoQuestTitleEl: HTMLElement | null = null;
+  private tacoQuestTimerEl: HTMLElement | null = null;
+  private tacoQuestSubtitleEl: HTMLElement | null = null;
+  private tacoQuestListEl: HTMLElement | null = null;
+  private lastTacoQuestKey = 'hidden';
   private wantedBustedFillEl: HTMLElement | null = null;
   private lastCrewInteract?: { canInteract: boolean; npcId: CrewNpcId; isTouch: boolean };
   private lastWantedOutlawVisible = false;
@@ -292,6 +300,11 @@ export class SurfHUD {
     this.landingOverlayEl = document.getElementById('landing-overlay');
     this.wantedBustedWrapEl = document.getElementById('hud-wanted-busted-wrap');
     this.wantedBustedFillEl = document.getElementById('hud-wanted-busted-fill');
+    this.tacoQuestCardEl = document.getElementById('hud-taco-quest-card');
+    this.tacoQuestTitleEl = document.getElementById('hud-taco-quest-title');
+    this.tacoQuestTimerEl = document.getElementById('hud-taco-quest-timer');
+    this.tacoQuestSubtitleEl = document.getElementById('hud-taco-quest-subtitle');
+    this.tacoQuestListEl = document.getElementById('hud-taco-quest-list');
     this.summaryModalEl = document.getElementById('session-summary-modal');
     this.summaryPlayerInputEl = document.getElementById('summary-player-name') as HTMLInputElement | null;
     this.summarySubmitBtnEl = document.getElementById('summary-submit-score') as HTMLButtonElement | null;
@@ -1625,6 +1638,11 @@ export class SurfHUD {
     this.sessionEnded = false;
     this.isOvertime = false;
     this.flowLineHint = null;
+    if (this.tacoQuestCardEl) {
+      this.tacoQuestCardEl.classList.add('hidden');
+      this.tacoQuestCardEl.classList.remove('completed', 'failed');
+      this.lastTacoQuestKey = 'hidden';
+    }
     this.scoreEl.textContent = '0';
     this.bestComboEl.textContent = '0';
     if (this.scoreScaleTimeout !== null) {
@@ -1838,6 +1856,67 @@ export class SurfHUD {
         }
       }
     }
+  }
+
+  public updateTacoQuestStatus(state: TacoQuestHUDState): void {
+    if (
+      !this.tacoQuestCardEl ||
+      !this.tacoQuestTitleEl ||
+      !this.tacoQuestTimerEl ||
+      !this.tacoQuestSubtitleEl ||
+      !this.tacoQuestListEl
+    ) {
+      return;
+    }
+
+    if (!state.visible) {
+      if (this.lastTacoQuestKey === 'hidden') return;
+      this.lastTacoQuestKey = 'hidden';
+      this.tacoQuestCardEl.classList.add('hidden');
+      this.tacoQuestCardEl.classList.remove('completed', 'failed');
+      return;
+    }
+
+    const tenths = Math.max(0, Math.ceil(state.timeRemainingSec * 10) / 10);
+    const timeStr = state.phase === 'completed' ? 'DONE' : state.phase === 'failed' ? '0.0s' : `${tenths.toFixed(1)}s`;
+    const objSig = state.objectives
+      .map((o) => `${o.id}:${Math.floor(o.current)}/${o.target}:${o.completed ? 1 : 0}:${o.justCompleted ? 1 : 0}`)
+      .join('|');
+    const key = `${state.phase}|${state.challengeName}|${timeStr}|${objSig}`;
+    if (key === this.lastTacoQuestKey) return;
+    this.lastTacoQuestKey = key;
+
+    this.tacoQuestCardEl.classList.remove('hidden');
+    this.tacoQuestCardEl.classList.toggle('completed', state.phase === 'completed');
+    this.tacoQuestCardEl.classList.toggle('failed', state.phase === 'failed');
+
+    this.tacoQuestTitleEl.textContent = `🌮 CHEF'S SPECIAL`;
+    this.tacoQuestTimerEl.textContent = timeStr;
+    this.tacoQuestTimerEl.classList.toggle(
+      'urgent',
+      state.phase === 'active' && state.timeRemainingSec <= 8.0
+    );
+    this.tacoQuestTimerEl.classList.toggle('done', state.phase === 'completed');
+
+    if (state.phase === 'completed') {
+      this.tacoQuestSubtitleEl.textContent = `✓ ORDER UP! +${formatNum(state.rewardPts)} PTS`;
+    } else if (state.phase === 'failed') {
+      this.tacoQuestSubtitleEl.textContent = `ORDER COLD — ROLL BY AGAIN`;
+    } else {
+      this.tacoQuestSubtitleEl.textContent = `${state.challengeName} • +${formatNum(state.rewardPts)} PTS`;
+    }
+
+    this.tacoQuestListEl.innerHTML = state.objectives
+      .map((o) => {
+        const icon = o.completed ? '✓' : '○';
+        const rowCls = `taco-quest-row${o.completed ? ' done' : ''}${o.justCompleted ? ' flash' : ''}`;
+        const progText =
+          o.target >= 100
+            ? `${formatNum(Math.min(o.target, Math.floor(o.current)))}/${formatNum(o.target)}`
+            : `${Math.min(o.target, Math.floor(o.current))}/${o.target}`;
+        return `<div class="${rowCls}"><span class="taco-quest-check">${icon}</span><span class="taco-quest-label">${o.label}</span><span class="taco-quest-prog">${progText}</span></div>`;
+      })
+      .join('');
   }
 
   public getCurrentOrBestComboScore(): number {

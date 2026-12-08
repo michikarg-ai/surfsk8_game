@@ -1685,4 +1685,94 @@ export class SurfAudio {
     barkSrc.start(barkStart, Math.random() * 1.0);
     barkSrc.stop(barkEnd + 0.01);
   }
+
+  /**
+   * Crisp stainless-steel taco truck service counter bell ("DING-DING!")
+   * played when Chef Mateo rings up a new "Chef's Special" order.
+   */
+  public playTacoOrderBell(): void {
+    if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+
+    const strikes = [0, 0.14];
+    const partials: Array<{ freq: number; amp: number; decay: number }> = [
+      { freq: 2217.5, amp: 0.22, decay: 0.58 }, // C#7 fundamental
+      { freq: 4445.0, amp: 0.12, decay: 0.36 }, // bright metallic 2nd partial
+      { freq: 6280.0, amp: 0.06, decay: 0.20 }, // crisp striker shimmer
+    ];
+
+    for (const offset of strikes) {
+      const t0 = now + offset;
+      for (const p of partials) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(p.amp, t0 + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + p.decay);
+        osc.connect(gain);
+        gain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + p.decay + 0.02);
+      }
+    }
+  }
+
+  /**
+   * Celebratory fiesta fanfare + service bell triumph played when the rider
+   * completes Chef Mateo's "Chef's Special" Trick Quest (+2,500 PTS).
+   */
+  public playTacoQuestComplete(): void {
+    if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+
+    // Bright upbeat brass/chime fanfare (G4 -> B4 -> D5 -> G5 -> B5)
+    const notes: Array<{ freq: number; t: number; dur: number; amp: number }> = [
+      { freq: 392.0, t: 0.0, dur: 0.14, amp: 0.16 },
+      { freq: 493.88, t: 0.08, dur: 0.14, amp: 0.17 },
+      { freq: 587.33, t: 0.16, dur: 0.16, amp: 0.18 },
+      { freq: 783.99, t: 0.25, dur: 0.34, amp: 0.22 },
+      { freq: 987.77, t: 0.34, dur: 0.42, amp: 0.20 },
+    ];
+
+    for (const n of notes) {
+      const t0 = now + n.t;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(n.amp, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.04);
+    }
+
+    // Sparkly order-up bell accent on the final chord
+    const bellT0 = now + 0.34;
+    const bellOsc = ctx.createOscillator();
+    const bellGain = ctx.createGain();
+    bellOsc.type = 'sine';
+    bellOsc.frequency.setValueAtTime(2637.0, bellT0);
+    bellGain.gain.setValueAtTime(0.0001, bellT0);
+    bellGain.gain.exponentialRampToValueAtTime(0.16, bellT0 + 0.005);
+    bellGain.gain.exponentialRampToValueAtTime(0.0001, bellT0 + 0.52);
+    bellOsc.connect(bellGain);
+    bellGain.connect(master);
+    bellOsc.start(bellT0);
+    bellOsc.stop(bellT0 + 0.56);
+  }
 }

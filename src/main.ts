@@ -16,6 +16,7 @@ import { PacificPelicanFlyover } from './world/PacificPelicanFlyover';
 import { PacificDolphinPod } from './world/PacificDolphinPod';
 import { PacificBeachLife } from './world/PacificBeachLife';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
+import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -53,6 +54,7 @@ class SurfskateMunichGame {
   public dolphinPod: PacificDolphinPod;
   public beachLife: PacificBeachLife;
   public pacificSwellEvent: PacificSwellEvent;
+  public tacoChefQuest: PacificTacoChefQuest;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -220,6 +222,7 @@ class SurfskateMunichGame {
     this.dolphinPod = new PacificDolphinPod(this.scene);
     this.beachLife = new PacificBeachLife(this.scene);
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
+    this.tacoChefQuest = new PacificTacoChefQuest(this.scene, this.parkSurface);
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
       this.parkSurface,
@@ -332,6 +335,7 @@ class SurfskateMunichGame {
     this.dolphinPod.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.beachLife.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
+    this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
@@ -373,6 +377,8 @@ class SurfskateMunichGame {
     this.dolphinPod.setEnabled(parkId === 'pacifica_bowl');
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
+    this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
+    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
     this.resetPacificaStuntState();
     (this.flowLine as unknown as { refreshSurfaceHeights: (parkId?: string) => void }).refreshSurfaceHeights(
       parkId
@@ -1141,6 +1147,8 @@ class SurfskateMunichGame {
     this.flowLine.reset();
     this.parkCrew.resetSession();
     this.afterHoursWanted.resetSession();
+    this.tacoChefQuest.resetSession();
+    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
     this.jetwashCooldown = 0;
@@ -1536,6 +1544,7 @@ class SurfskateMunichGame {
     this.tileSlashCooldown = 2.8;
     this.audio.playTileClack(0.95);
     this.hud.awardBonusPoints(800, `${t('pacifica.tileSlash')} +${formatNum(800)}`);
+    this.tacoChefQuest.notifyTileSlash();
     this.progression.recordSessionScore(this.hud.totalScore);
     this.syncProgressionUI();
     this.controller.perfectPumpFlashTimer = Math.max(this.controller.perfectPumpFlashTimer, 0.22);
@@ -1642,6 +1651,7 @@ class SurfskateMunichGame {
           : ev;
       this.hud.onManeuver(effectiveEv);
       this.progression.onManeuver(effectiveEv, inHotSpot);
+      this.tacoChefQuest.notifyManeuver(effectiveEv);
       this.syncProgressionUI();
       if (this.inOutlawSpotlight && effectiveEv.points > 0) {
         const esc = this.afterHoursWanted.notifyTrickLanded(effectiveEv.points);
@@ -1709,6 +1719,7 @@ class SurfskateMunichGame {
         this.controller.lastPumpType === 'wall'
       );
       this.hud.triggerPumpPulse(this.controller.lastPumpType);
+      this.tacoChefQuest.notifyPump();
     }
     this.worldScene.update(timeSec);
     this.skaterVisuals.update(dt, this.controller);
@@ -1806,8 +1817,13 @@ class SurfskateMunichGame {
                 this.syncProgressionUI();
                 this.audio.playTileClack(0.85);
                 this.beachLife.triggerSpectatorCheer(2.6);
+                this.tacoChefQuest.notifyPoolTransfer();
               }
               this.airTakeoffPoolId = null;
+
+              if (prevAirTime >= 0.25) {
+                this.tacoChefQuest.notifyAirLanding(prevAirTime);
+              }
 
               if (prevAirTime >= 0.48 && this.pacificaCrowdHypeCooldown <= 0) {
                 this.triggerPacificaCrowdHype(!didPoolTransfer);
@@ -1914,6 +1930,40 @@ class SurfskateMunichGame {
     this.dolphinPod.update(dt, activeParkId);
     this.beachLife.update(dt, activeParkId);
     this.scooterRider.update(dt, timeSec, activeParkId);
+
+    const tacoEvents = this.tacoChefQuest.update(
+      dt,
+      this.controller.position,
+      isGameplayActive,
+      this.controller.isBailing,
+      this.hud.totalScore
+    );
+    if (tacoEvents.justStarted) {
+      this.audio.playTacoOrderBell();
+      this.hud.showTrickBanner(
+        `🌮 CHEF'S SPECIAL: ${tacoEvents.startedSummary}!`,
+        false,
+        'hype'
+      );
+    }
+    if (tacoEvents.justCompletedObjective && !tacoEvents.justCompletedQuest) {
+      this.audio.playManeuverChime();
+    }
+    if (tacoEvents.justCompletedQuest) {
+      this.hud.awardBonusPoints(
+        tacoEvents.rewardPts,
+        `🌮 CHEF'S SPECIAL! +${formatNum(tacoEvents.rewardPts)}`
+      );
+      this.controller.flowMeter = Math.min(100, this.controller.flowMeter + tacoEvents.flowBoost);
+      this.progression.recordSessionScore(this.hud.totalScore);
+      this.syncProgressionUI();
+      this.audio.playTacoQuestComplete();
+      this.beachLife.triggerSpectatorCheer(3.0);
+    }
+    if (tacoEvents.justExpired) {
+      this.hud.showMissionToast('🌮 ORDER COLD — ROLL BY FOR NEXT SPECIAL');
+    }
+    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
 
     this.surfCamera.update(realDt, this.controller, this.parkSurface);
     this.worldScene.updateLensFlare(this.surfCamera.camera, realDt, timeSec, this.parkSurface);
