@@ -144,10 +144,10 @@ const CONFETTI_COUNT = 78;
 // MakeHuman (`models/skater.glb`) bind-pose metrics & upright standing neutral offsets
 const MH_BASE_SOLE_Y = 0.162;
 const MH_BASE_HEIGHT_M = 1.8009;
-const CHEF_TARGET_HEIGHT_M = 1.66;
+const CHEF_TARGET_HEIGHT_M = 1.62;
 const CHEF_BASE_POS_X = -0.55;
-const CHEF_BASE_POS_Y = 0.21;
-const CHEF_BASE_POS_Z = 0.78;
+const CHEF_BASE_POS_Y = 0.30; // Planted squarely on the recessed Taco Truck interior kitchen floor (ly = 0.30)
+const CHEF_BASE_POS_Z = 0.54; // Standing naturally inside the open walk-in kitchen behind the narrow front counter (z = 0.93)
 const MH_BASE_SKIN_HEX = 0xcf8e64;
 
 const LEG_REST_THIGH_RX = 0.06;
@@ -624,12 +624,11 @@ export class PacificTacoChefQuest {
   }
 
   private customizeChefMesh(mesh: THREE.Mesh): void {
-    // Hide winter beanie, skate hoodie collar, and shoes (lower body stands behind solid truck wall)
+    // Hide winter beanie & skate hoodie collar (keep full legs & dark chef shoes standing on the real kitchen floor!)
     if (
       mesh.name === 'SkaterBeanie' ||
       mesh.name === 'SkaterBeanieCuff' ||
-      mesh.name === 'SkaterHood' ||
-      mesh.name.toLowerCase().includes('shoe')
+      mesh.name === 'SkaterHood'
     ) {
       mesh.visible = false;
       mesh.castShadow = false;
@@ -674,16 +673,6 @@ export class PacificTacoChefQuest {
         mat.metalness = 0.02;
         mat.emissive.setHex(0x28160b);
         mat.emissiveIntensity = 0.14;
-        // Clip lower legs/feet inside solid truck wall so ankles never peek beneath the chassis
-        mat.customProgramCacheKey = () => 'PacificTacoChefBodyClip_v1';
-        mat.onBeforeCompile = (shader) => {
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\nvarying float vChefBodyRestY;\n`)
-            .replace('#include <begin_vertex>', `#include <begin_vertex>\nvChefBodyRestY = position.y;\n`);
-          shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nvarying float vChefBodyRestY;\n`)
-            .replace('#include <map_fragment>', `#include <map_fragment>\nif (vChefBodyRestY < 0.88) discard;\n`);
-        };
         mat.needsUpdate = true;
       } else if (mat.name === 'Human.male_casualsuit02') {
         this.applyChefOutfitShader(mat, chefSkinTint);
@@ -709,7 +698,7 @@ export class PacificTacoChefQuest {
     const goldCol = new THREE.Color(0xf59e0b); // Fiesta gold piping
     const skinCol = new THREE.Color(MH_BASE_SKIN_HEX).multiply(new THREE.Color(skinTintHex));
 
-    mat.customProgramCacheKey = () => 'PacificTacoChefOutfit_v2';
+    mat.customProgramCacheKey = () => 'PacificTacoChefOutfit_v3';
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uShirtColor = { value: shirtCol };
       shader.uniforms.uApronColor = { value: apronCol };
@@ -736,9 +725,6 @@ uniform vec3 uSkinColor;
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
-// Clip lower legs inside solid truck wall so pants/ankles never peek beneath the chassis
-if (vChefRestPos.y < 0.88) discard;
-
 float fabricLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
 // Suppress source Munich chest emblem while keeping natural cloth fold shading
 float chestLogoDist = length(vec2(vChefRestPos.z, vChefRestPos.y - 1.38));
@@ -1671,14 +1657,14 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.applyBoneAngles(sk.neck, headPitch * 0.4, this.headYawCurrent * 0.4, 0);
     this.applyBoneAngles(sk.head, headPitch * 0.6, this.headYawCurrent * 0.6, 0);
 
-    // 5. Right Arm (holds metallic spatula + golden taco proudly above stainless serving counter; pumps on cheer)
+    // 5. Right Arm (holds metallic spatula + golden taco comfortably above/behind counter; pumps on cheer)
     const flipWave = Math.sin(t * 3.2 * energy);
-    const idleUpperRRx = -0.82 + flipWave * 0.06;
-    const idleUpperRRy = -0.18;
-    const idleUpperRRz = 0.14;
-    const idleLowerRRx = -0.92 - flipWave * 0.10;
-    const idleLowerRRy = -0.32;
-    const idleLowerRRz = -0.22;
+    const idleUpperRRx = -0.66 + flipWave * 0.06;
+    const idleUpperRRy = -0.22;
+    const idleUpperRRz = 0.04;
+    const idleLowerRRx = -1.04 - flipWave * 0.10;
+    const idleLowerRRy = -0.34;
+    const idleLowerRRz = -0.18;
 
     const cheerPumpR = 0.5 + 0.5 * Math.cos(t * 10.5 + 0.45);
     const cheerUpperRRx = -0.32;
@@ -1709,14 +1695,14 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
       );
     }
 
-    // 6. Left Arm (relaxed above-counter stance -> friendly high wave when skater approaches -> fist-pump on cheer)
+    // 6. Left Arm (relaxed natural stance above/behind counter -> friendly high wave -> fist-pump on cheer)
     const activeBounce = this.phase === 'active' ? Math.sin(t * 4.2) * 0.10 : Math.sin(t * 2.0) * 0.03;
-    const idleUpperLRx = -0.68 + activeBounce;
-    const idleUpperLRy = 0.16;
-    const idleUpperLRz = -0.22;
-    const idleLowerLRx = -0.82 + activeBounce * 0.6;
+    const idleUpperLRx = -0.54 + activeBounce;
+    const idleUpperLRy = 0.18;
+    const idleUpperLRz = -0.10;
+    const idleLowerLRx = -0.92 + activeBounce * 0.6;
     const idleLowerLRy = ARM_REST_LOWER_RY * 0.6;
-    const idleLowerLRz = ARM_REST_LOWER_RZ * 0.7;
+    const idleLowerLRz = ARM_REST_LOWER_RZ * 0.65;
 
     const waveOsc = Math.sin(t * 7.2);
     const waveUpperLRx = -0.42;

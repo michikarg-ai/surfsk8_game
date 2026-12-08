@@ -3051,7 +3051,10 @@ def build_taco_truck(mats):
                     lp[uv_layer].uv = (0.5, 0.5)
 
     # 1. Underbody Chassis + 4 Vintage Whitewall Wheels (radius 0.40m, axles at lx = +-1.82)
-    add_local_box(-0.05, 0.37, 0.0, 5.88, 0.14, 1.72, mat_idx=4)
+    # Split chassis around recessed walk-in kitchen floor well (x in [-2.03, 0.93], z in [-0.14, 1.02])
+    add_local_box(-2.51, 0.37, 0.0, 0.96, 0.14, 1.72, mat_idx=4)   # Rear chassis section
+    add_local_box(1.91, 0.37, 0.0, 1.96, 0.14, 1.72, mat_idx=4)    # Front chassis section
+    add_local_box(-0.55, 0.37, -0.50, 2.96, 0.14, 0.72, mat_idx=4) # North chassis rail behind kitchen
     for wx in (-1.82, 1.82):
         add_local_box(wx, 0.40, 0.0, 0.12, 0.12, 2.04, mat_idx=4)
         for wz, side_s in ((-1.05, -1.0), (1.05, 1.0)):
@@ -3059,20 +3062,26 @@ def build_taco_truck(mats):
             add_local_cyl(wx, 0.40, wz + side_s * 0.015, 0.27, 0.24, 12, "Z", mat_idx=1)
             add_local_cyl(wx, 0.40, wz + side_s * 0.032, 0.15, 0.23, 10, "Z", mat_idx=2)
 
-    # 2. Pastel Seafoam-Mint Lower Body (#72c7b8) with real wheel-well cutouts
-    add_local_box(-2.66, 0.90, 0.0, 0.78, 0.98, 2.28, mat_idx=0)   # Rear tail skirt
-    add_local_box(0.00, 0.90, 0.0, 2.72, 0.98, 2.28, mat_idx=0)    # Mid lower body
-    add_local_box(2.66, 0.85, 0.0, 0.78, 0.88, 2.24, mat_idx=0)    # Front nose cowl
-    add_local_box(-1.82, 1.14, 0.0, 0.92, 0.50, 2.28, mat_idx=0)   # Rear wheel-arch header
-    add_local_box(1.82, 1.12, 0.0, 0.92, 0.46, 2.26, mat_idx=0)    # Front wheel-arch header
+    # 2. Pastel Seafoam-Mint Lower Body (#72c7b8) hollowed around walk-in kitchen cavity
+    add_local_box(-2.66, 0.90, 0.0, 0.78, 0.98, 2.28, mat_idx=0)     # Rear tail skirt
+    add_local_box(0.00, 0.90, 1.08, 2.72, 0.98, 0.12, mat_idx=0)     # South (+Z) lower serving wall
+    add_local_box(0.00, 0.90, -0.64, 2.72, 0.98, 1.00, mat_idx=0)    # North (-Z) lower body behind kitchen
+    add_local_box(1.15, 0.90, 0.44, 0.42, 0.98, 1.18, mat_idx=0)     # Lower cab divider wall
+    add_local_box(2.66, 0.85, 0.0, 0.78, 0.88, 2.24, mat_idx=0)      # Front nose cowl
+    add_local_box(-1.82, 1.14, 1.08, 0.92, 0.50, 0.12, mat_idx=0)    # South rear wheel-arch header
+    add_local_box(-1.82, 1.14, -0.64, 0.92, 0.50, 1.00, mat_idx=0)   # North rear wheel-arch header
+    add_local_box(1.82, 1.12, 0.0, 0.92, 0.46, 2.26, mat_idx=0)      # Front wheel-arch header
     # Inner recessed wheel-well backing + mint wheel-arch flare lips
     for wx in (-1.82, 1.82):
-        add_local_box(wx, 0.65, 0.0, 0.92, 0.48, 1.66, mat_idx=4)
+        add_local_box(wx, 0.65, -0.45 if wx < 0 else 0.0, 0.92, 0.48, 0.80 if wx < 0 else 1.66, mat_idx=4)
         for wz in (-1.15, 1.15):
             add_local_box(wx, 0.91, wz, 0.98, 0.08, 0.08, mat_idx=0)
 
-    # Classic Chrome Waist Beltline Molding
-    add_local_box(0.0, 1.39, 0.0, 6.12, 0.055, 2.33, mat_idx=2)
+    # Classic Chrome Waist Beltline Molding (4 exterior perimeter strips so kitchen interior stays open!)
+    add_local_box(0.0, 1.39, 1.135, 6.12, 0.055, 0.06, mat_idx=2)    # South (+Z) chrome beltline
+    add_local_box(0.0, 1.39, -1.135, 6.12, 0.055, 0.06, mat_idx=2)   # North (-Z) chrome beltline
+    add_local_box(3.03, 1.39, 0.0, 0.06, 0.055, 2.33, mat_idx=2)     # Front (+X) chrome beltline
+    add_local_box(-3.03, 1.39, 0.0, 0.06, 0.055, 2.33, mat_idx=2)    # Rear (-X) chrome beltline
 
     # 3. Warm Vintage Cream Upper Body (#f5ebd8) + Open South (+Z) Serving Window
     add_local_box(-0.75, 2.02, -1.08, 4.60, 1.24, 0.12, mat_idx=1)  # North wall
@@ -3091,12 +3100,15 @@ def build_taco_truck(mats):
     add_local_box(0.93, 1.83, 1.08, 0.06, 0.84, 0.15, mat_idx=2)
     add_local_box(-0.55, 2.25, 1.08, 3.02, 0.06, 0.15, mat_idx=2)
 
-    # 4. Warm Illuminated Kitchen Interior & Folded Stainless Serving Counter
-    add_local_box(-0.55, 1.38, 0.52, 3.00, 0.06, 0.96, mat_idx=2)   # Interior counter deck
-    add_local_box(-0.55, 1.84, 0.06, 2.88, 0.88, 0.08, mat_idx=6)   # Glowing warm back wall
-    add_local_box(-0.55, 2.26, 0.56, 2.84, 0.08, 0.82, mat_idx=6)   # Overhead warm order light
-    add_local_box(-2.06, 1.88, 0.50, 0.06, 0.96, 1.08, mat_idx=1)   # Interior left bulkhead
-    add_local_box(0.96, 1.88, 0.50, 0.06, 0.96, 1.08, mat_idx=1)    # Interior right bulkhead
+    # 4. Recessed Walk-In Kitchen Interior (Real Floor @ ly = 0.30, Narrow Front Counter Ledge, Warm Back Wall)
+    add_local_box(-0.55, 0.275, 0.44, 3.00, 0.05, 1.18, mat_idx=4)   # Real dark non-slip kitchen floor (top @ ly = 0.30)
+    add_local_box(-0.55, 0.84, 1.00, 2.98, 1.08, 0.04, mat_idx=2)    # Brushed stainless inner front apron wall
+    add_local_box(-0.55, 1.38, 1.04, 3.00, 0.05, 0.22, mat_idx=2)    # Narrow inner stainless window sill (z in [0.93, 1.15])
+    add_local_box(-0.55, 1.28, -0.14, 2.98, 1.98, 0.06, mat_idx=1)   # Warm vintage cream full-height kitchen back wall
+    add_local_box(-0.55, 1.36, -0.05, 2.90, 0.04, 0.14, mat_idx=2)   # Rear stainless spice/prep ledge on back wall
+    add_local_box(-0.55, 2.26, 0.56, 2.84, 0.08, 0.82, mat_idx=6)    # Overhead warm kitchen order light
+    add_local_box(-2.06, 1.28, 0.44, 0.06, 1.98, 1.22, mat_idx=1)    # Full-height interior left bulkhead
+    add_local_box(0.96, 1.28, 0.44, 0.06, 1.98, 1.22, mat_idx=1)     # Full-height interior right bulkhead
 
     # Folded outside stainless steel serving counter + 3 support brackets + taco counter props
     add_local_box(-0.55, 1.37, 1.34, 3.02, 0.05, 0.44, mat_idx=2)
