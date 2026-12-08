@@ -65,14 +65,18 @@ const ROLLING_RESISTANCE = 0.30;
 const AIR_DRAG = 0.014;
 /** Hard speed cap (m/s, simulation speed — up to ~44 km/h on extreme downhill/pumptrack lines). */
 const MAX_SPEED = 12.2;
-/** Speed given by the initial push-off from a standstill (~9.5 km/h). */
-const PUSH_OFF_SPEED = 2.65;
-/** Below this speed the skater counts as standing still (full kick-push allowed). */
+/** Below this speed the skater counts as standing still (pumping requires speed). */
 const STANDSTILL_SPEED = 0.4;
-/** Startup push-boost ceiling: extra pushes / holding push cap cleanly around ~3.0 m/s (~10.8 km/h). */
-const PUSH_STARTUP_SPEED = 3.0;
-/** Tangential push acceleration while holding forwardPush below PUSH_STARTUP_SPEED (m/s²). */
-const PUSH_ACCEL = 2.6;
+/** Single standstill kick-push total animation duration (real seconds). */
+const KICK_PUSH_DURATION = 0.76;
+/** Maximum speed (m/s) at which a standstill kick-push can be triggered. */
+const KICK_PUSH_TRIGGER_SPEED = 0.55;
+/** Below this speed on ground for KICK_PUSH_REARM_HOLD seconds, kick-push re-arms. */
+const KICK_PUSH_REARM_SPEED = 0.30;
+/** Hold duration at near-standstill before re-arming kick-push (real seconds). */
+const KICK_PUSH_REARM_HOLD = 0.20;
+/** Target speed reached by a single standstill kick-push (~12.8 km/h). */
+const KICK_PUSH_TARGET_SPEED = 3.55;
 /** Grounded foot-brake deceleration (m/s²). */
 const BRAKE_DECEL = 7.5;
 
@@ -232,6 +236,18 @@ export class SurfskateController {
   private halfCyclePeakLean = 0;
   private halfCycleCarveTime = 0;
   private prevPushInput = false;
+
+  // Single standstill kick-push state machine
+  public kickPushActive = false;
+  /** 0 when inactive, 0..1 while the back-foot kick-push animation & impulse run. */
+  public kickPushProgress = 0;
+  /** Armed only at standstill (or spawn/respawn); locks immediately once a kick-push starts. */
+  public canKickPushFromStandstill = true;
+  /** Monotonic sequence counter incremented when the pushing foot contacts concrete (~0.28). */
+  public kickPushSoundSeq = 0;
+  private kickPushElapsed = 0;
+  private kickPushSoundFired = false;
+  private kickPushRearmTimer = 0;
   /** 0..1 pulse that drives a visible body pump when a pump lands. */
   public pumpPulse = 0;
   /** Cumulative count of landed rhythm/wall pumps in the current session. */
@@ -453,6 +469,10 @@ export class SurfskateController {
       this.isSlidingNow = false;
       this.railDriftIntensity = 0;
       this.lastPumpSurge = 0;
+      this.kickPushActive = false;
+      this.kickPushProgress = 0;
+      this.kickPushElapsed = 0;
+      this.kickPushSoundFired = false;
       this.sprayIntensity = Math.max(0, this.sprayIntensity - clampedDt * 2.5);
 
       const p = 1.0 - Math.max(0, this.bailTimer / Math.max(0.01, this.bailDuration));
@@ -702,6 +722,10 @@ export class SurfskateController {
       this.availableContextTrick = 'none';
       this.isSlidingNow = false;
       this.railDriftIntensity = 0;
+      this.kickPushActive = false;
+      this.kickPushProgress = 0;
+      this.kickPushElapsed = 0;
+      this.kickPushSoundFired = false;
       this.prevContextTrick = Boolean(input.contextTrick);
       this.updateCopingGrind(simDt, input, onManeuver);
       return;
@@ -713,6 +737,10 @@ export class SurfskateController {
       this.availableContextTrick = 'none';
       this.isSlidingNow = false;
       this.railDriftIntensity = 0;
+      this.kickPushActive = false;
+      this.kickPushProgress = 0;
+      this.kickPushElapsed = 0;
+      this.kickPushSoundFired = false;
       this.prevContextTrick = Boolean(input.contextTrick);
       return;
     }
@@ -870,37 +898,106 @@ export class SurfskateController {
         aExtra += 1.8 * this.pumpScale * (0.5 + 0.5 * this.compression);
       }
 
-      // ---- Push-off: snappy surfskate kick-start capped around ~3.15 m/s (~11.3 km/h), then pump! ----
+      // ---- Single Standstill Kick-Push State Machine ----
       // Gate pushing by local slope/grade (not absolute elevation h0) so elevated flat
-      // decks, street boxes, and bowl plateaus remain pushable while steep walls still require pumping.
-      const canPush = slopeMag < 0.28 && grade < 0.18;
+      // decks, street boxes, and bowl plateaus remain pushable while steep walls require pumping.
+      const canPushSurface = slopeMag < 0.28 && grade < 0.18;
       const pushPressed = input.forwardPush && !this.prevPushInput;
       this.prevPushInput = input.forwardPush;
-      const effectivePushOff = PUSH_OFF_SPEED * this.boardSpeedScale;
-      const effectivePushStartup = PUSH_STARTUP_SPEED * this.boardSpeedScale;
-      if (input.forwardPush && !isBraking) {
-        if (canPush && this.speed < effectivePushStartup) {
-          if (pushPressed) {
-            if (this.speed < STANDSTILL_SPEED) {
-              this.speed = effectivePushOff; // immediate punchy kick-push from standstill (~9.5 km/h)
-            } else {
-              this.speed = Math.min(effectivePushStartup, Math.max(effectivePushOff, this.speed + 0.75));
-            }
-            this.pumpPulse = Math.max(this.pumpPulse, 0.7);
-            this.pumpSyncQuality = 'FLOW PUMP';
-            this.pumpQualityTimer = 0.6;
-            this.coachHint = t('ctrl.coachPumpNow');
-            this.coachHintTimer = 3.0;
+
+      // Cancel an active push cleanly if the player brakes or enters a ground trick
+      if (
+        this.kickPushActive &&
+        (isBraking ||
+          this.bertSlideActive ||
+          this.laybackActive ||
+          this.snapActive ||
+          this.reverseActive)
+      ) {
+        this.kickPushActive = false;
+        this.kickPushProgress = 0;
+        this.kickPushElapsed = 0;
+        this.kickPushSoundFired = false;
+      }
+
+      // Re-arm standstill kick-push ONLY after slowing back to near-standstill on ground
+      if (!this.kickPushActive && !this.canKickPushFromStandstill) {
+        if (this.speed < KICK_PUSH_REARM_SPEED) {
+          this.kickPushRearmTimer += clampedDt;
+          if (this.kickPushRearmTimer >= KICK_PUSH_REARM_HOLD) {
+            this.canKickPushFromStandstill = true;
+            this.kickPushRearmTimer = 0;
           }
-          // Smooth startup acceleration capped cleanly at effectivePushStartup (~3.15 m/s)
-          const maxAccelToCap = Math.max(
-            0,
-            (effectivePushStartup - this.speed) / Math.max(0.012, simDt) + totalDrag
-          );
-          aExtra += Math.min(PUSH_ACCEL * this.boardSpeedScale, maxAccelToCap);
-        } else if (this.speed >= effectivePushStartup) {
+        } else {
+          this.kickPushRearmTimer = 0;
+        }
+      }
+
+      // Single-shot trigger from standstill on Forward press
+      if (
+        pushPressed &&
+        !isBraking &&
+        !this.kickPushActive &&
+        !this.bertSlideActive &&
+        !this.laybackActive &&
+        !this.snapActive &&
+        !this.reverseActive
+      ) {
+        if (
+          this.canKickPushFromStandstill &&
+          canPushSurface &&
+          this.speed < KICK_PUSH_TRIGGER_SPEED
+        ) {
+          this.kickPushActive = true;
+          this.kickPushElapsed = 0;
+          this.kickPushProgress = 0.001;
+          this.kickPushSoundFired = false;
+          this.canKickPushFromStandstill = false; // Single-shot lock until next standstill
+          this.kickPushRearmTimer = 0;
+          this.coachHint = t('ctrl.coachPumpNow');
+          this.coachHintTimer = 3.0;
+        } else if (this.speed >= KICK_PUSH_TRIGGER_SPEED) {
           this.coachHint = t('ctrl.coachPumpCruise');
           this.coachHintTimer = 2.5;
+        }
+      }
+
+      // Active kick-push progression & synced Phase-2 concrete push impulse
+      if (this.kickPushActive) {
+        this.kickPushElapsed += clampedDt;
+        const p = Math.min(1, this.kickPushElapsed / KICK_PUSH_DURATION);
+        this.kickPushProgress = p;
+
+        // Subtle shoe-on-concrete push-off scuff audio right at foot contact
+        if (!this.kickPushSoundFired && p >= 0.28) {
+          this.kickPushSoundFired = true;
+          this.kickPushSoundSeq += 1;
+        }
+
+        // Phase 1 (0.00-0.25): back foot lifts off tail & swings forward (minimal accel)
+        // Phase 2 (0.25-0.62): back foot plants on concrete & drives strongly backward
+        // Phase 3 (0.62-1.00): back foot lifts & returns cleanly onto the tail (coasting)
+        if (p >= 0.25 && p <= 0.62) {
+          const phase2U = (p - 0.25) / (0.62 - 0.25);
+          const pushEnv = Math.sin(phase2U * Math.PI);
+          const targetPushSpeed = KICK_PUSH_TARGET_SPEED * this.boardSpeedScale;
+          if (this.speed < targetPushSpeed) {
+            const phase2SimDur = (0.62 - 0.25) * KICK_PUSH_DURATION * TIME_SCALE;
+            const peakPushAccel = (targetPushSpeed * (Math.PI * 0.5)) / Math.max(0.05, phase2SimDur);
+            const desiredAccel = peakPushAccel * pushEnv + totalDrag;
+            const maxAccelToCap = Math.max(
+              0,
+              (targetPushSpeed - this.speed) / Math.max(0.012, simDt) + totalDrag
+            );
+            aExtra += Math.min(desiredAccel, maxAccelToCap);
+          }
+        }
+
+        if (this.kickPushElapsed >= KICK_PUSH_DURATION) {
+          this.kickPushActive = false;
+          this.kickPushProgress = 0;
+          this.kickPushElapsed = 0;
+          this.kickPushSoundFired = false;
         }
       }
 
@@ -1033,6 +1130,10 @@ export class SurfskateController {
         this.availableContextTrick = 'none';
         this.isSlidingNow = false;
         this.railDriftIntensity = 0;
+        this.kickPushActive = false;
+        this.kickPushProgress = 0;
+        this.kickPushElapsed = 0;
+        this.kickPushSoundFired = false;
         this.cancelGroundTricks();
         this.airLaunchedFromWall = isOnWall;
         this.airLaunchHeight = h0;
@@ -1155,6 +1256,10 @@ export class SurfskateController {
       this.availableContextTrick = 'none';
       this.isSlidingNow = false;
       this.railDriftIntensity = 0;
+      this.kickPushActive = false;
+      this.kickPushProgress = 0;
+      this.kickPushElapsed = 0;
+      this.kickPushSoundFired = false;
       this.cancelGroundTricks();
       this.airTime += simDt;
       this.velocity.y -= GRAVITY * simDt;
@@ -1742,6 +1847,12 @@ export class SurfskateController {
     this.indyGrabScored = false;
 
     this.prevPushInput = false;
+    this.kickPushActive = false;
+    this.kickPushProgress = 0;
+    this.kickPushElapsed = 0;
+    this.kickPushSoundFired = false;
+    this.canKickPushFromStandstill = true;
+    this.kickPushRearmTimer = 0;
     this.prevIndyInput = input ? input.indyGrabTrick : false;
     this.prevSnapInput = input ? input.snapTrick : false;
     this.prevLaybackInput = input ? input.laybackTrick : false;

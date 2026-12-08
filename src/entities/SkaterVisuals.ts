@@ -1483,6 +1483,22 @@ export class SkaterVisuals {
     const lay = ctrl.laybackAmount; // 0..1 layback body pose
     const bert = ctrl.bertSlideAmount; // 0..1 Bertleman slide body pose
     const indy = ctrl.indyGrabAmount; // 0..1 airborne Indy grab body pose
+    const kp =
+      ctrl.isGrounded && !ctrl.isBailing && ctrl.kickPushActive
+        ? THREE.MathUtils.clamp(ctrl.kickPushProgress, 0, 1)
+        : 0;
+    const smoothstep = (e0: number, e1: number, x: number): number => {
+      const u = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1);
+      return u * u * (3 - 2 * u);
+    };
+    const kpEnv = kp > 0 ? smoothstep(0.0, 0.14, kp) * (1 - smoothstep(0.84, 1.0, kp)) : 0;
+    const kpDrop = kp > 0 ? smoothstep(0.08, 0.28, kp) * (1 - smoothstep(0.60, 0.88, kp)) : 0;
+    const kpPushStroke = kp > 0 ? smoothstep(0.26, 0.64, kp) : 0;
+    const kpArmSwing =
+      kp > 0
+        ? Math.sin(THREE.MathUtils.clamp((kp - 0.10) / 0.72, 0, 1) * Math.PI) *
+          (2 * kpPushStroke - 1)
+        : 0;
     const bSide = ctrl.bertSlideHandSide || 1; // +1 = toe-side (-X), -1 = heel-side (+X)
     const inX = -bSide; // board-local X sign pointing into the turn
 
@@ -1600,6 +1616,13 @@ export class SkaterVisuals {
       hipsLocal.y = THREE.MathUtils.lerp(hipsLocal.y, DECK_TOP + 0.14, indy);
       hipsLocal.z = THREE.MathUtils.lerp(hipsLocal.z, 0.02, indy);
     }
+    if (kpEnv > 0.001) {
+      // During single standstill kick-push: shift weight smoothly over the planted front foot
+      // and bend the front knee so the pushing back foot reaches concrete comfortably.
+      hipsLocal.x = THREE.MathUtils.lerp(hipsLocal.x, -0.04, kpDrop * 0.85);
+      hipsLocal.y -= 0.22 * kpDrop;
+      hipsLocal.z = THREE.MathUtils.lerp(hipsLocal.z, 0.09, kpEnv * 0.9);
+    }
     const hipsWorld = board.localToWorld(hipsLocal.clone());
     b.Hips.position.copy(b.Hips.parent!.worldToLocal(hipsWorld));
     b.Hips.updateMatrixWorld(true);
@@ -1607,55 +1630,63 @@ export class SkaterVisuals {
     this.rotateBoneAxis(
       b.Hips,
       boardY,
-      (0.18 + lead * 0.2) * (1 - bert) * (1 - indy) + 0.16 * bert + 0.16 * indy
+      (0.18 + lead * 0.2 + 0.48 * kpEnv) * (1 - bert) * (1 - indy) + 0.16 * bert + 0.16 * indy
     );
     this.rotateBoneAxis(
       b.Hips,
       boardZ,
       (bodyLean + crouch * 0.18 - lay * 0.3) * (1 - bert) * (1 - indy) - 0.22 * bert + 0.22 * indy
     );
-    this.rotateBoneAxis(b.Hips, boardX, -0.76 * bert + 0.12 * indy);
+    this.rotateBoneAxis(b.Hips, boardX, -0.76 * bert + 0.12 * indy + 0.08 * kpDrop);
 
     // 3. Spine: forward bend over the toes when crouching, shoulders lead the turn.
     //    In a Bertslide the torso tilts laterally toward the tail (-Z) while keeping the chest open (-X).
     //    In an Indy grab, the torso crunches deeply forward (+boardZ) toward the frontside toe rail.
-    this.rotateBoneAxis(b.Spine, boardY, 0.12 * bert + 0.18 * indy);
+    this.rotateBoneAxis(b.Spine, boardY, 0.12 * bert + 0.18 * indy + 0.14 * kpEnv);
     this.rotateBoneAxis(
       b.Spine,
       boardZ,
       (crouch * 0.22 + 0.06 - lay * 0.45) * (1 - bert) * (1 - indy) - 0.12 * bert + 0.28 * indy
     );
-    this.rotateBoneAxis(b.Spine, boardX, -0.24 * bert + 0.16 * indy);
-    this.rotateBoneAxis(b.Spine1, boardY, lead * 0.3 * (1 - bert) * (1 - indy) + 0.14 * bert + 0.14 * indy);
+    this.rotateBoneAxis(b.Spine, boardX, -0.24 * bert + 0.16 * indy + 0.24 * kpDrop);
+    this.rotateBoneAxis(
+      b.Spine1,
+      boardY,
+      (lead * 0.3 + 0.16 * kpEnv - 0.18 * kpArmSwing) * (1 - bert) * (1 - indy) +
+        0.14 * bert +
+        0.14 * indy
+    );
     this.rotateBoneAxis(
       b.Spine1,
       boardZ,
       (crouch * 0.14 - lay * 0.35) * (1 - bert) * (1 - indy) - 0.08 * bert + 0.20 * indy
     );
-    this.rotateBoneAxis(b.Spine1, boardX, -0.20 * bert + 0.14 * indy);
+    this.rotateBoneAxis(b.Spine1, boardX, -0.20 * bert + 0.14 * indy + 0.16 * kpDrop);
     this.rotateBoneAxis(
       b.Spine2,
       boardY,
-      (0.22 + lead * 0.35 + lay * 0.3) * (1 - bert) * (1 - indy) + 0.10 * bert + 0.10 * indy
+      (0.22 + lead * 0.35 + lay * 0.3 - 0.14 * kpArmSwing) * (1 - bert) * (1 - indy) +
+        0.10 * bert +
+        0.10 * indy
     );
     this.rotateBoneAxis(b.Spine2, boardZ, 0.14 * indy);
-    this.rotateBoneAxis(b.Spine2, boardX, 0.08 * indy);
+    this.rotateBoneAxis(b.Spine2, boardX, 0.08 * indy + 0.06 * kpDrop);
 
     // 4. Head: lift the head and turn to look toward the nose (+Z) / camera (-X)
     const forwardBend = (bodyLean + crouch * 0.54 + 0.06 - lay * 1.1) * (1 - bert) * (1 - indy);
     this.rotateBoneAxis(b.Neck, boardZ, -forwardBend * 0.45 - 0.18 * bert + 0.12 * indy);
-    this.rotateBoneAxis(b.Neck, boardX, 0.42 * bert + 0.08 * indy);
+    this.rotateBoneAxis(b.Neck, boardX, 0.42 * bert + 0.08 * indy - 0.18 * kpDrop);
     this.rotateBoneAxis(
       b.Neck,
       boardY,
-      (0.28 + lead * 0.18) * (1 - bert) * (1 - indy) + 0.32 * bert + 0.18 * indy
+      (0.28 + lead * 0.18 - 0.16 * kpEnv) * (1 - bert) * (1 - indy) + 0.32 * bert + 0.18 * indy
     );
     this.rotateBoneAxis(b.Head, boardZ, -forwardBend * 0.4 - 0.22 * bert + 0.10 * indy);
-    this.rotateBoneAxis(b.Head, boardX, 0.38 * bert + 0.08 * indy);
+    this.rotateBoneAxis(b.Head, boardX, 0.38 * bert + 0.08 * indy - 0.16 * kpDrop);
     this.rotateBoneAxis(
       b.Head,
       boardY,
-      (0.28 + lead * 0.18) * (1 - bert) * (1 - indy) + 0.36 * bert + 0.20 * indy
+      (0.28 + lead * 0.18 - 0.16 * kpEnv) * (1 - bert) * (1 - indy) + 0.36 * bert + 0.20 * indy
     );
 
     // 5. Arms:
@@ -1665,12 +1696,14 @@ export class SkaterVisuals {
     const armLift = crouch * 0.3;
     const normLArm = this.boardDir(-0.3, -0.62 + armLift - lean * 0.35 + lay * 0.6, 0.72);
     const normLFore = this.boardDir(-0.45, -0.25 + armLift + lay * 0.5, 0.85);
+    const kpLArm = this.boardDir(-0.34, -0.46 + 0.24 * kpArmSwing, 0.72 + 0.26 * kpArmSwing);
+    const kpLFore = this.boardDir(-0.28, -0.05 + 0.30 * kpArmSwing, 0.90 + 0.12 * kpArmSwing);
     const bertLArm = this.boardDir(-0.16, 0.90, 0.38);
     const bertLFore = this.boardDir(-0.10, 0.92, 0.36);
     const indyLArm = this.boardDir(0.48, 0.85, -0.15);
     const indyLFore = this.boardDir(0.55, 0.75, -0.25);
-    const targetLArm = normLArm.lerp(bertLArm, bert).lerp(indyLArm, indy);
-    const targetLFore = normLFore.lerp(bertLFore, bert).lerp(indyLFore, indy);
+    const targetLArm = normLArm.lerp(kpLArm, kpEnv).lerp(bertLArm, bert).lerp(indyLArm, indy);
+    const targetLFore = normLFore.lerp(kpLFore, kpEnv).lerp(bertLFore, bert).lerp(indyLFore, indy);
     this.aimBone(b.LeftArm, b.LeftForeArm, targetLArm);
     this.aimBone(b.LeftForeArm, b.LeftHand, targetLFore);
 
@@ -1682,6 +1715,8 @@ export class SkaterVisuals {
       lay > 0.35
         ? this.boardDir(0.4, -0.9, -0.2)
         : this.boardDir(-0.5, -0.55 + armLift, -0.45);
+    const kpRArm = this.boardDir(-0.48, -0.58 + 0.12 * kpArmSwing, -0.25 + 0.52 * kpArmSwing);
+    const kpRFore = this.boardDir(-0.56, -0.18 + 0.24 * kpArmSwing, 0.15 + 0.65 * kpArmSwing);
     const bertRArm = this.boardDir(-0.10, -0.99, -0.04);
     const bertRFore = this.boardDir(-0.08, -0.99, 0.04);
 
@@ -1733,17 +1768,59 @@ export class SkaterVisuals {
         }
       }
     } else {
-      const targetRArm = normRArm.lerp(bertRArm, bert);
-      const targetRFore = normRFore.lerp(bertRFore, bert);
+      const targetRArm = normRArm.lerp(kpRArm, kpEnv).lerp(bertRArm, bert);
+      const targetRFore = normRFore.lerp(kpRFore, kpEnv).lerp(bertRFore, bert);
       this.aimBone(b.RightArm, b.RightForeArm, targetRArm);
       this.aimBone(b.RightForeArm, b.RightHand, targetRFore);
     }
 
-    // 6. Legs: two-bone IK onto the (rolling) deck
+    // 6. Legs: two-bone IK onto the (rolling) deck — or concrete push stroke for back (Right) foot
     const deckQ = deck.getWorldQuaternion(new THREE.Quaternion());
+    const boardQ = board.getWorldQuaternion(new THREE.Quaternion());
     for (const side of ['Left', 'Right'] as Side[]) {
-      const target = deck.localToWorld(this.ankleTargets[side].clone());
+      let target = deck.localToWorld(this.ankleTargets[side].clone());
+      let footPitchX = 0;
+
+      if (kp > 0 && side === 'Right') {
+        const restAnkle = this.ankleTargets.Right;
+        const ankleH = restAnkle.y - DECK_TOP;
+        const groundY = ankleH + 0.004;
+
+        // Clear the toe-side rail (-0.136m) with wide margin (-0.28m) so shoe never clips the deck
+        const stepOut = smoothstep(0.0, 0.22, kp) * (1 - smoothstep(0.74, 0.98, kp));
+        const kx = THREE.MathUtils.lerp(restAnkle.x, -0.28, stepOut);
+
+        let kz: number;
+        let ky: number;
+        if (kp < 0.28) {
+          // Phase 1: Lift off tail, arc over rail, swing forward beside nose down to concrete
+          const t1 = smoothstep(0.0, 0.28, kp);
+          kz = THREE.MathUtils.lerp(restAnkle.z, 0.34, t1);
+          ky = THREE.MathUtils.lerp(restAnkle.y, groundY, t1) + Math.sin(t1 * Math.PI) * 0.075;
+          footPitchX = -0.18 * Math.sin(t1 * Math.PI);
+        } else if (kp < 0.64) {
+          // Phase 2: Plant sole on concrete & drive strongly backward past tail
+          const t2 = smoothstep(0.28, 0.64, kp);
+          kz = THREE.MathUtils.lerp(0.34, -0.48, t2);
+          const toeOff = smoothstep(0.54, 0.64, kp);
+          ky = groundY + toeOff * 0.055;
+          footPitchX = 0.36 * toeOff;
+        } else {
+          // Phase 3: Lift cleanly over the rail and place back onto the rear tail
+          const t3 = smoothstep(0.64, 1.0, kp);
+          kz = THREE.MathUtils.lerp(-0.48, restAnkle.z, t3);
+          ky = THREE.MathUtils.lerp(groundY + 0.055, restAnkle.y, t3) + Math.sin(t3 * Math.PI) * 0.085;
+          footPitchX = 0.36 * (1 - t3);
+        }
+
+        target = board.localToWorld(new THREE.Vector3(kx, ky, kz));
+      }
+
       const normPole = this.boardDir(-1, -0.15, side === 'Left' ? 0.25 : -0.1);
+      const kpPole =
+        side === 'Left'
+          ? this.boardDir(-0.45, -0.04, 0.89)
+          : this.boardDir(-0.32, 0.14, 0.93);
       const bertPole =
         side === 'Left'
           ? this.boardDir(-0.52, 0.82, 0.18)
@@ -1752,11 +1829,20 @@ export class SkaterVisuals {
         side === 'Left'
           ? this.boardDir(-0.75, 0.35, 0.55)
           : this.boardDir(-0.80, 0.30, -0.52);
-      const targetPole = normPole.lerp(bertPole, bert).lerp(indyPole, indy);
+      const targetPole = normPole.lerp(kpPole, kpEnv).lerp(bertPole, bert).lerp(indyPole, indy);
       this.solveLeg(side, target, targetPole);
-      // Feet stay planted on the griptape
-      const yaw = new THREE.Quaternion().setFromAxisAngle(AXIS_Y, TOE_YAW[side]);
-      this.setBoneWorldQuat(b[`${side}Foot`], deckQ.clone().multiply(yaw).multiply(this.footRestInDeck[side]));
+
+      // Feet stay planted on the griptape (front foot turns forward during push; back foot pitches on stroke)
+      const toeYaw =
+        TOE_YAW[side] + (side === 'Left' ? 0.85 * kpEnv : 1.15 * kpEnv);
+      const yaw = new THREE.Quaternion().setFromAxisAngle(AXIS_Y, toeYaw);
+      const baseQ = kp > 0 && side === 'Right' ? boardQ : deckQ;
+      const footQ = baseQ.clone().multiply(yaw).multiply(this.footRestInDeck[side]);
+      if (Math.abs(footPitchX) > 1e-4) {
+        const pitchQ = new THREE.Quaternion().setFromAxisAngle(boardX, footPitchX);
+        footQ.premultiply(pitchQ);
+      }
+      this.setBoneWorldQuat(b[`${side}Foot`], footQ);
     }
   }
 

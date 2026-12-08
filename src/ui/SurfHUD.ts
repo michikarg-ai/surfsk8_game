@@ -982,7 +982,12 @@ export class SurfHUD {
         }
       }
 
-      if (ctrl.isGrounded && ctrl.speed < 0.4) {
+      if (
+        ctrl.isGrounded &&
+        ctrl.speed < 0.4 &&
+        ctrl.canKickPushFromStandstill &&
+        !ctrl.kickPushActive
+      ) {
         const coachTouch = isTouch || (typeof window !== 'undefined' && window.innerWidth <= 960);
         const pushText = coachTouch
           ? t('hud.pushTouch')

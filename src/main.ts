@@ -72,6 +72,7 @@ class SurfskateMunichGame {
   private autoFlowEnabled = false;
   private lastTime = performance.now();
   private lastPumpEventSeq = 0;
+  private lastKickPushSoundSeq = 0;
 
   private graphicsPreset: GraphicsPreset =
     (localStorage.getItem('surfsk8.graphicsPreset') as GraphicsPreset) || 'auto';
@@ -1720,6 +1721,10 @@ class SurfskateMunichGame {
       );
       this.hud.triggerPumpPulse(this.controller.lastPumpType);
       this.tacoChefQuest.notifyPump();
+    }
+    if (this.controller.kickPushSoundSeq !== this.lastKickPushSoundSeq) {
+      this.lastKickPushSoundSeq = this.controller.kickPushSoundSeq;
+      this.audio.playKickPush();
     }
     this.worldScene.update(timeSec);
     this.skaterVisuals.update(dt, this.controller);

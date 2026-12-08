@@ -714,6 +714,94 @@ export class SurfAudio {
     thump.stop(now + dur * 0.85);
   }
 
+  /**
+   * Subtle procedural shoe-on-concrete kick-push scuff + urethane wheel roll-off (~190ms),
+   * triggered when the pushing back foot contacts the concrete.
+   */
+  public playKickPush(): void {
+    if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    if (!this.whiteNoise) {
+      this.whiteNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const wn = this.whiteNoise.getChannelData(0);
+      for (let i = 0; i < wn.length; i++) wn[i] = Math.random() * 2 - 1;
+    }
+    if (!this.brownNoise) {
+      const bufferSize = ctx.sampleRate * 2;
+      this.brownNoise = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const out = this.brownNoise.getChannelData(0);
+      let lastOut = 0.0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        out[i] = (lastOut + 0.04 * white) / 1.04;
+        lastOut = out[i];
+        out[i] *= 2.5;
+      }
+    }
+
+    const now = ctx.currentTime;
+    const master = this.masterGain;
+
+    // 1. Crisp rubber-sole scuff on concrete (~135ms bandpass noise sweep)
+    const scuff = ctx.createBufferSource();
+    scuff.buffer = this.whiteNoise;
+    const scuffBp = ctx.createBiquadFilter();
+    scuffBp.type = 'bandpass';
+    scuffBp.Q.value = 1.8;
+    scuffBp.frequency.setValueAtTime(1050, now);
+    scuffBp.frequency.exponentialRampToValueAtTime(520, now + 0.135);
+
+    const scuffGain = ctx.createGain();
+    scuffGain.gain.setValueAtTime(0.0001, now);
+    scuffGain.gain.exponentialRampToValueAtTime(0.14, now + 0.018);
+    scuffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+    scuff.connect(scuffBp);
+    scuffBp.connect(scuffGain);
+    scuffGain.connect(master);
+    scuff.start(now, Math.random() * 0.9);
+    scuff.stop(now + 0.155);
+
+    // 2. Soft shoe-plant concrete thud (~85ms)
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(112, now);
+    thud.frequency.exponentialRampToValueAtTime(46, now + 0.08);
+
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.15, now + 0.01);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+
+    thud.connect(thudGain);
+    thudGain.connect(master);
+    thud.start(now);
+    thud.stop(now + 0.095);
+
+    // 3. Brief urethane wheel roll-off swell (~190ms)
+    const roll = ctx.createBufferSource();
+    roll.buffer = this.brownNoise;
+    const rollLp = ctx.createBiquadFilter();
+    rollLp.type = 'lowpass';
+    rollLp.frequency.setValueAtTime(140, now + 0.015);
+    rollLp.frequency.exponentialRampToValueAtTime(340, now + 0.19);
+
+    const rollGain = ctx.createGain();
+    rollGain.gain.setValueAtTime(0.0001, now + 0.015);
+    rollGain.gain.exponentialRampToValueAtTime(0.09, now + 0.07);
+    rollGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+
+    roll.connect(rollLp);
+    rollLp.connect(rollGain);
+    rollGain.connect(master);
+    roll.start(now + 0.015, Math.random() * 0.8);
+    roll.stop(now + 0.215);
+  }
+
   public playManeuverChime(): void {
     if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
     const now = this.ctx.currentTime;
