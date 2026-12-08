@@ -67,8 +67,19 @@ export class SurfAudio {
     'audio/surfskate_anthem_1.mp3',
     'audio/surfskate_anthem_2.mp3',
     'audio/surfskate_anthem_3.mp3',
+    'audio/Concrete_Waves.mp3',
+    'audio/Four_Wheeled_Freedom.mp3',
+    'audio/Sunlight_Underfoot.mp3',
   ];
-  private currentTrackIndex = Math.floor(Math.random() * 3);
+  private trackTitles: string[] = [
+    'Surfskate Anthem 1',
+    'Surfskate Anthem 2',
+    'Surfskate Anthem 3',
+    'Concrete Waves',
+    'Four Wheeled Freedom',
+    'Sunlight Underfoot',
+  ];
+  private currentTrackIndex = Math.floor(Math.random() * this.playlist.length);
   private music: HTMLAudioElement | null = null;
   private garageMusic: HTMLAudioElement | null = null;
   private isGarageMode = true; // Starts in garage mode (LandingPage)
@@ -1113,11 +1124,12 @@ export class SurfAudio {
     }
   }
 
-  public get trackInfo(): { current: number; total: number; currentSrc: string } {
+  public get trackInfo(): { current: number; total: number; currentSrc: string; currentTitle: string } {
     return {
       current: this.currentTrackIndex + 1,
       total: this.playlist.length,
       currentSrc: this.getTrackUrl(this.currentTrackIndex),
+      currentTitle: this.trackTitles[this.currentTrackIndex] || `Track ${this.currentTrackIndex + 1}`,
     };
   }
 

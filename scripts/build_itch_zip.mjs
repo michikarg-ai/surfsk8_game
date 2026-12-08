@@ -25,6 +25,9 @@ const PRODUCTION_PUBLIC_FILES = [
   'audio/surfskate_anthem_1.mp3',
   'audio/surfskate_anthem_2.mp3',
   'audio/surfskate_anthem_3.mp3',
+  'audio/Concrete_Waves.mp3',
+  'audio/Four_Wheeled_Freedom.mp3',
+  'audio/Sunlight_Underfoot.mp3',
   // Fonts
   'fonts/BarlowCondensed-600n.woff2',
   'fonts/BarlowCondensed-700n.woff2',
