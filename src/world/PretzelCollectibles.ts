@@ -83,6 +83,20 @@ export class PretzelCollectibles {
     { id: 5, name: 'SE Deep Bowl', position: new THREE.Vector3(12.8, 3.10, 21.8) },
   ];
 
+  private static readonly DOGTOWN_SPOTS_XZ: ReadonlyArray<{
+    id: number;
+    name: string;
+    x: number;
+    z: number;
+    yOffset?: number;
+  }> = [
+    { id: 1, name: 'Deep End Wall', x: -8.6, z: 0.5, yOffset: 0.72 },
+    { id: 2, name: 'Shallow End Lip', x: 8.6, z: 1.6, yOffset: 0.68 },
+    { id: 3, name: 'Porch Roll-In', x: 6.4, z: -15.5, yOffset: 0.68 },
+    { id: 4, name: 'Redwood Picnic Table', x: -3.2, z: -12.6, yOffset: 0.72 },
+    { id: 5, name: 'Brick Planter Bank', x: 1.0, z: 15.2, yOffset: 0.72 },
+  ];
+
   private static readonly PACIFICA_SPOTS_XZ: ReadonlyArray<{
     id: number;
     name: string;
@@ -758,6 +772,15 @@ export class PretzelCollectibles {
         const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
         item.name = spot.name;
         item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.65), spot.z);
+        item.container.position.copy(item.basePos);
+      });
+    } else if (parkId === 'dogtown_pool') {
+      PretzelCollectibles.DOGTOWN_SPOTS_XZ.forEach((spot, idx) => {
+        const item = this.items[idx];
+        if (!item) return;
+        const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
+        item.name = spot.name;
+        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.68), spot.z);
         item.container.position.copy(item.basePos);
       });
     } else {

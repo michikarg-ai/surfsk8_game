@@ -1203,7 +1203,12 @@ export class ImGefildeScene {
       }
     }
 
-    if (nextParkId !== undefined && nextParkId !== 'pacifica_bowl' && this.isIOSOrMobile()) {
+    if (
+      nextParkId !== undefined &&
+      nextParkId !== 'pacifica_bowl' &&
+      nextParkId !== 'dogtown_pool' &&
+      this.isIOSOrMobile()
+    ) {
       this.disposePacificaSkyResources();
     }
 
@@ -1334,6 +1339,72 @@ export class ImGefildeScene {
         }
       });
       loadedParkScene = pacificaGltf.scene;
+    } else if (parkId === 'dogtown_pool') {
+      // Dogtown Backyard (1975 Golden Hour Kidney Pool) — reuses the California 360 skybox (zero extra skybox bloat!)
+      const skyPath = this.isIOSOrMobile()
+        ? 'textures/pacifica_skybox_360_mobile.jpeg?v=1'
+        : 'textures/pacifica_skybox_360.jpeg?v=5';
+      const skyPromise = this.pacificaSkyTex
+        ? Promise.resolve(this.pacificaSkyTex)
+        : texLoader.loadAsync(resolveAssetUrl(skyPath));
+
+      const [dogtownGltf, loadedSkyTex] = await Promise.all([
+        loader.loadAsync(resolveAssetUrl('models/dogtown_pool_game.glb?v=1')),
+        skyPromise,
+      ]);
+      if (token !== this.parkLoadToken) {
+        this.disposeObjectTree(dogtownGltf.scene);
+        if (loadedSkyTex !== this.pacificaSkyTex) {
+          loadedSkyTex.dispose();
+        }
+        return false;
+      }
+
+      this.ensurePacificaSkyAssets(loadedSkyTex);
+
+      dogtownGltf.scene.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = mesh.name !== 'Dogtown_Pool_Tiles';
+          mesh.receiveShadow = true;
+
+          const collectDogtownMat = (mat: THREE.Material) => {
+            if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+              const std = mat as THREE.MeshStandardMaterial;
+              if (!pendingPacificaMaterials.has(std)) {
+                let kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' = 'default';
+                if (mesh.name === 'Dogtown_Palm_Fronds' || std.name === 'Dogtown_Palm_Fronds_Mat') {
+                  kind = 'palm_fronds';
+                } else if (
+                  std.name === 'Dogtown_Pool_Tiles_Mat' ||
+                  std.name === 'Dogtown_DivingBoard_Mat' ||
+                  std.name === 'Dogtown_Chrome_Mat' ||
+                  std.name === 'Dogtown_Surfboard_Mat'
+                ) {
+                  kind = 'glossy';
+                }
+                pendingPacificaMaterials.set(std, { mat: std, kind });
+              }
+            }
+          };
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach(collectDogtownMat);
+          } else if (mesh.material) {
+            collectDogtownMat(mesh.material);
+          }
+
+          if (mesh.name === 'Dogtown_Palm_Fronds') {
+            if (Array.isArray(mesh.material)) {
+              for (const m of mesh.material) {
+                this.applyPacificaPalmWind(m);
+              }
+            } else if (mesh.material) {
+              this.applyPacificaPalmWind(mesh.material);
+            }
+          }
+        }
+      });
+      loadedParkScene = dogtownGltf.scene;
     } else if (parkId === 'airport_skatepark') {
       const [airportGltf, airportColorTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/airport_skatepark_game.glb?v=2')),
@@ -1450,10 +1521,11 @@ export class ImGefildeScene {
     this.pacificaOceanMat = pendingPacificaOceanMat;
     this.activeParkGroup.add(loadedParkScene);
 
-    const isGolden = parkId === 'airport_skatepark' || parkId === 'pacifica_bowl';
+    const isGolden =
+      parkId === 'airport_skatepark' || parkId === 'pacifica_bowl' || parkId === 'dogtown_pool';
 
-    // Pacifica Beach Bowl already ships its own horizon beach sand & ocean surround and drops to -2.10m
-    if (parkId !== 'pacifica_bowl') {
+    // Pacifica Beach Bowl & Dogtown Backyard already ship their own horizon ground skirts and drop to -3.15m
+    if (parkId !== 'pacifica_bowl' && parkId !== 'dogtown_pool') {
       // Subtle ground plane well beneath the scan perimeter (-1.5m) so it never overlaps low pockets
       const outerGroundGeo = new THREE.CircleGeometry(90, 64);
       outerGroundGeo.rotateX(-Math.PI / 2);
@@ -1552,6 +1624,8 @@ export class ImGefildeScene {
   private applyLightingForCurrentState(): void {
     const isGolden = this.mode === 'golden_hour';
     const isPacifica = this.currentParkId === 'pacifica_bowl';
+    const isDogtown = this.currentParkId === 'dogtown_pool';
+    const usesCalSky = isPacifica || isDogtown;
     const q = this.currentQuality;
     const onIOS = this.isIOS();
 
@@ -1559,17 +1633,17 @@ export class ImGefildeScene {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     }
 
-    // Expand directional shadow frustum for the 64m x 44m Pacifica bowl & palms; restore exact 26m bounds otherwise
-    const shadowHalfExtent = isPacifica ? 42 : 26;
+    // Expand directional shadow frustum for Pacifica (42m) and Dogtown Backyard (30m); restore exact 26m bounds otherwise
+    const shadowHalfExtent = isPacifica ? 42 : isDogtown ? 30 : 26;
     const shadowCam = this.sunLight.shadow.camera;
     shadowCam.left = -shadowHalfExtent;
     shadowCam.right = shadowHalfExtent;
     shadowCam.top = shadowHalfExtent;
     shadowCam.bottom = -shadowHalfExtent;
-    shadowCam.far = isPacifica ? 120 : 85;
+    shadowCam.far = isPacifica ? 120 : isDogtown ? 95 : 85;
     shadowCam.updateProjectionMatrix();
-    this.sunLight.shadow.bias = isPacifica ? -0.0005 : -0.0004;
-    this.sunLight.shadow.normalBias = isPacifica ? 0.042 : 0.015;
+    this.sunLight.shadow.bias = usesCalSky ? -0.0005 : -0.0004;
+    this.sunLight.shadow.normalBias = isPacifica ? 0.042 : isDogtown ? 0.028 : 0.015;
 
     if (q === 'high') {
       this.sunLight.castShadow = true;
@@ -1613,13 +1687,13 @@ export class ImGefildeScene {
       });
     }
 
-    if (isGolden && isPacifica) {
-      // Cinematic Airport-style Golden Hour contrast on Pacifica: deeper bowl shadows + punchy sunset key
-      this.sunLight.intensity *= 1.08;
-      this.hemiLight.intensity *= 0.72;
-      this.fillLight.intensity *= 0.68;
-    } else if (!isGolden && isPacifica) {
-      // Keep distant moonlight key gentle on the wide 1.3km beach expanse while floodlights illuminate the bowl
+    if (isGolden && usesCalSky) {
+      // Cinematic 1975 SoCal Golden Hour contrast: deeper pool shadows + punchy warm sunset key
+      this.sunLight.intensity *= isDogtown ? 1.12 : 1.08;
+      this.hemiLight.intensity *= isDogtown ? 0.80 : 0.72;
+      this.fillLight.intensity *= isDogtown ? 0.75 : 0.68;
+    } else if (!isGolden && usesCalSky) {
+      // Keep distant moonlight key gentle while floodlights illuminate the pool
       this.sunLight.intensity *= 0.42;
       this.hemiLight.intensity *= 0.70;
     }
@@ -1629,9 +1703,11 @@ export class ImGefildeScene {
     this.mode = mode;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const isPacifica = this.currentParkId === 'pacifica_bowl';
+    const isDogtown = this.currentParkId === 'dogtown_pool';
+    const usesCalSky = isPacifica || isDogtown;
 
-    this.skyDome.visible = !isPacifica;
-    this.pacificaSkyDome.visible = isPacifica;
+    this.skyDome.visible = !usesCalSky;
+    this.pacificaSkyDome.visible = usesCalSky;
 
     if (mode === 'golden_hour') {
       // Warm, well-readable Golden Hour exposure tailored per park while preserving contrast
@@ -1642,31 +1718,35 @@ export class ImGefildeScene {
             ? 1.12
             : isPacifica
               ? 0.95
-              : 1.14;
+              : isDogtown
+                ? 1.04
+                : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
       this.pacificaNightFactorUniform.value = 0.0;
       this.pacificaSunDirUniform.value.copy(ImGefildeScene.GOLDEN_SKY_SUN_DIR);
       this.scene.environment =
-        isPacifica && this.pacificaGoldenEnvRT
+        usesCalSky && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
           : this.goldenEnvMap;
-      this.scene.environmentIntensity = isPacifica ? 0.85 : 1.0;
+      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : 1.0;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
-      this.scene.fog = isPacifica
-        ? new THREE.FogExp2(0xb4704c, 0.0032)
+      this.scene.fog = usesCalSky
+        ? new THREE.FogExp2(0xb4704c, isDogtown ? 0.0024 : 0.0032)
         : new THREE.FogExp2(0xb87648, 0.0022);
-      // Deep cool dusk sky/ground shadow fill for rich bowl transition contrast
-      this.hemiLight.color.setHex(isPacifica ? 0x2e416a : 0x3a4d78);
-      this.hemiLight.groundColor.setHex(isPacifica ? 0x13192c : 0x1d2236);
+      // Deep cool dusk sky/ground shadow fill for rich pool transition contrast
+      this.hemiLight.color.setHex(usesCalSky ? 0x2e416a : 0x3a4d78);
+      this.hemiLight.groundColor.setHex(usesCalSky ? 0x13192c : 0x1d2236);
       // Warm low-angle sunset key light aligned with Golden Hour sun azimuth
-      this.sunLight.color.setHex(isPacifica ? 0xff9442 : 0xff9c4a);
+      this.sunLight.color.setHex(usesCalSky ? 0xff9442 : 0xff9c4a);
       if (isPacifica) {
         this.sunLight.position.set(-18.2, 11.4, 48.3);
+      } else if (isDogtown) {
+        this.sunLight.position.set(-20.0, 13.5, 40.0);
       } else {
         this.sunLight.position.set(-11.5, 9.2, 30.5);
       }
-      this.fillLight.color.setHex(isPacifica ? 0x202c48 : 0x2a3552);
+      this.fillLight.color.setHex(usesCalSky ? 0x202c48 : 0x2a3552);
       this.fillLight.position.set(12, 8, -22);
       if (this.pacificaOceanMat) {
         const u = this.pacificaOceanMat.uniforms;
@@ -1685,22 +1765,22 @@ export class ImGefildeScene {
     }
 
     // Night mode: cinematic warm-floodlight vs cool-moonlight contrast with clean ACESFilmic depth
-    this.renderer.toneMappingExposure = isPacifica ? 0.94 : 0.98;
+    this.renderer.toneMappingExposure = usesCalSky ? 0.94 : 0.98;
     this.skyUniforms.uMode.value = 1.0;
     this.pacificaSkyUniforms.uNightFactor.value = 1.0;
     this.pacificaNightFactorUniform.value = 1.0;
     this.scene.environment =
-      isPacifica && this.pacificaNightEnvRT
+      usesCalSky && this.pacificaNightEnvRT
         ? this.pacificaNightEnvRT.texture
         : this.nightEnvMap;
     this.scene.environmentIntensity = 1.0;
-    this.scene.fog = isPacifica
+    this.scene.fog = usesCalSky
       ? new THREE.FogExp2(0x081122, 0.0046)
       : new THREE.FogExp2(0x0b1428, 0.0026);
     this.hemiLight.color.setHex(0x223b6c);
     this.hemiLight.groundColor.setHex(0x0e1424);
     // Crisp warm-white floodlight shadow key (softer cool moonlight key on huge Pacifica beach expanse)
-    this.sunLight.color.setHex(isPacifica ? 0x8bb6f2 : 0xffe2bd);
+    this.sunLight.color.setHex(usesCalSky ? 0x8bb6f2 : 0xffe2bd);
     this.sunLight.position.set(14, 22, -10);
     // Cool electric-blue moonlight rim from opposite azimuth
     this.fillLight.color.setHex(0x4ea8ff);

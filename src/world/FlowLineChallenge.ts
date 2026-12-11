@@ -1462,6 +1462,20 @@ export class FlowLineChallenge {
       if (tier === 1) return FlowLineChallenge.PACIFICA_WAYPOINTS_TIER_1;
       return FlowLineChallenge.PACIFICA_WAYPOINTS_TIER_2;
     }
+    if (parkId === 'dogtown_pool') {
+      return [
+        new THREE.Vector2(11.6, -5.2),
+        new THREE.Vector2(8.8, -1.5),
+        new THREE.Vector2(5.8, 3.8),
+        new THREE.Vector2(0.0, 4.4),
+        new THREE.Vector2(-5.5, 4.8),
+        new THREE.Vector2(-9.2, 0.5),
+        new THREE.Vector2(-5.8, -4.0),
+        new THREE.Vector2(0.2, -2.2),
+        new THREE.Vector2(5.8, -2.4),
+        new THREE.Vector2(9.2, 1.6),
+      ];
+    }
     // Default to im_gefilde
     if (tier === 0) return FlowLineChallenge.WAYPOINTS_2D.slice(0, 45);
     if (tier === 1) return FlowLineChallenge.WAYPOINTS_2D.slice(0, 85);

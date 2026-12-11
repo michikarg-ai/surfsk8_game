@@ -41,6 +41,8 @@ const PRODUCTION_PUBLIC_FILES = [
   // Models & LiDAR grids
   'models/airport_skatepark_game.glb',
   'models/airport_skatepark_lidar.json',
+  'models/dogtown_pool_game.glb',
+  'models/dogtown_pool_lidar.json',
   'models/im_gefilde_lidar.json',
   'models/pacifica_bowl_game.glb',
   'models/pacifica_bowl_lidar.json',
@@ -52,6 +54,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/airport_golden_hour_bg.jpg',
   'textures/airport_skatepark_tex0.jpg',
   'textures/airport_thumb.png',
+  'textures/dogtown_pool_thumb.png',
   'textures/im_gefilde_thumb.png',
   'textures/landing_page_background.jpeg',
   'textures/night_sky_alps.jpg',

@@ -346,9 +346,12 @@ class SurfskateMunichGame {
       this.gameMode = mode;
     };
     this.gameMode = this.landingPage.getSelectedGameMode();
-    const initialSpecialParkId = this.normalizeSpecialParkId(this.landingPage.getSelectedPark().id);
+    const initialParkId = this.landingPage.getSelectedPark().id;
+    const initialSpecialParkId = this.normalizeSpecialParkId(initialParkId);
     const initialAtmosphere: AtmosphereMode =
-      initialSpecialParkId === 'airport_skatepark' || initialSpecialParkId === 'pacifica_bowl'
+      initialParkId === 'airport_skatepark' ||
+      initialParkId === 'pacifica_bowl' ||
+      initialParkId === 'dogtown_pool'
         ? 'golden_hour'
         : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
@@ -358,6 +361,7 @@ class SurfskateMunichGame {
     this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
+    this.parkCrew.rootGroup.visible = initialParkId !== 'dogtown_pool';
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
     this.hud.setParkTheme(initialSpecialParkId);
@@ -391,6 +395,8 @@ class SurfskateMunichGame {
       this.controller.setSpawn(2.94, 11.32, -0.175);
     } else if (parkId === 'pacifica_bowl') {
       this.controller.setSpawn(15.5, -18.8, 2.88);
+    } else if (parkId === 'dogtown_pool') {
+      this.controller.setSpawn(12.6, -7.2, 2.35);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
@@ -412,6 +418,7 @@ class SurfskateMunichGame {
     const normParkId = this.normalizeSpecialParkId(parkId);
     const crewNpcId = this.getCrewNpcIdForPark(normParkId);
     this.parkCrew.setPark(normParkId, this.parkSurface);
+    this.parkCrew.rootGroup.visible = parkId !== 'dogtown_pool';
     this.afterHoursWanted.setPark(normParkId, this.parkSurface);
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
@@ -1915,52 +1922,56 @@ class SurfskateMunichGame {
           }
         }
       }
-      const crewState = this.parkCrew.update(dt, this.controller.position, this.controller.speed);
-      this.hud.updateCrewInteract(
-        crewState.canInteract,
-        crewState.npcId,
-        this.touchControls.isTouchActive()
-      );
-      this.hud.updateCrewQuestPill(
-        crewState.questState,
-        crewState.npcId,
-        crewState.collected,
-        crewState.total
-      );
-
-      if (crewState.newlyCollected && !crewState.justCompleted) {
-        this.audio.playPretzelPickup(false);
-        const collectKey = `crew.${crewState.npcId}.collectToast` as TranslationKey;
-        this.hud.showMissionToast(
-          t(collectKey, { collected: crewState.collected, total: crewState.total })
+      if (this.parkSurface.getParkId() !== 'dogtown_pool') {
+        const crewState = this.parkCrew.update(dt, this.controller.position, this.controller.speed);
+        this.hud.updateCrewInteract(
+          crewState.canInteract,
+          crewState.npcId,
+          this.touchControls.isTouchActive()
         );
-      }
-
-      if (crewState.justCompleted) {
-        this.hud.addBonusScore(crewState.bonusPoints);
-        const { newRank, missionTitle } = this.progression.recordCrewMissionCompleted(
-          crewState.npcId
+        this.hud.updateCrewQuestPill(
+          crewState.questState,
+          crewState.npcId,
+          crewState.collected,
+          crewState.total
         );
-        this.syncProgressionUI();
-        this.audio.playPretzelPickup(true);
 
-        const npcName = t(`crew.${crewState.npcId}.name` as TranslationKey);
-        const npcIcon = this.getCrewNpcIcon(crewState.npcId);
-        const doneQuoteKey = `crew.${crewState.npcId}.dialogueJustCompleted` as TranslationKey;
-        this.hud.showCrewDialogue(npcIcon, npcName, t(doneQuoteKey));
-
-        if (!newRank) {
+        if (crewState.newlyCollected && !crewState.justCompleted) {
+          this.audio.playPretzelPickup(false);
+          const collectKey = `crew.${crewState.npcId}.collectToast` as TranslationKey;
           this.hud.showMissionToast(
-            t('crew.completedToast', {
-              mission: missionTitle,
-              pts: formatNum(crewState.bonusPoints),
-            })
-          );
-          this.hud.showTrickBanner(
-            t('crew.completedBanner', { pts: formatNum(crewState.bonusPoints) }),
-            true
+            t(collectKey, { collected: crewState.collected, total: crewState.total })
           );
         }
+
+        if (crewState.justCompleted) {
+          this.hud.addBonusScore(crewState.bonusPoints);
+          const { newRank, missionTitle } = this.progression.recordCrewMissionCompleted(
+            crewState.npcId
+          );
+          this.syncProgressionUI();
+          this.audio.playPretzelPickup(true);
+
+          const npcName = t(`crew.${crewState.npcId}.name` as TranslationKey);
+          const npcIcon = this.getCrewNpcIcon(crewState.npcId);
+          const doneQuoteKey = `crew.${crewState.npcId}.dialogueJustCompleted` as TranslationKey;
+          this.hud.showCrewDialogue(npcIcon, npcName, t(doneQuoteKey));
+
+          if (!newRank) {
+            this.hud.showMissionToast(
+              t('crew.completedToast', {
+                mission: missionTitle,
+                pts: formatNum(crewState.bonusPoints),
+              })
+            );
+            this.hud.showTrickBanner(
+              t('crew.completedBanner', { pts: formatNum(crewState.bonusPoints) }),
+              true
+            );
+          }
+        }
+      } else {
+        this.hud.updateCrewInteract(false, 'kai', false);
       }
 
       const wantedState = this.afterHoursWanted.update(

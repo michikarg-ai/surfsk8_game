@@ -2561,11 +2561,14 @@ export class SurfskateController {
     if (this.park.getParkId() !== 'im_gefilde') {
       const bounds = this.park.getBounds();
       if (bounds) {
-        const isPacifica = this.park.getParkId() === 'pacifica_bowl';
+        const parkId = this.park.getParkId();
+        const isPacifica = parkId === 'pacifica_bowl';
+        const isDogtown = parkId === 'dogtown_pool';
         // Pacifica's LiDAR grid includes a 2.0m perimeter sand apron; keep skater inside concrete [-32, 32] x [-64, 22]
+        // Dogtown Backyard's LiDAR grid includes a 1.0m perimeter fence margin; keep skater inside fenced deck [-20, 20] x [-18, 18]
         // EXCEPT in the East Plaza Taco Truck bay (z in [-31.5, -17.5]), where the skater can ride smoothly
         // into & around the golden trigger ring (33.42, -24.44) right up to Chef Mateo's serving counter!
-        const margin = isPacifica ? 2.0 : 0.9;
+        const margin = isPacifica ? 2.0 : isDogtown ? 1.0 : 0.9;
         const minX = bounds.xMin + margin;
         const baseMaxX = bounds.xMax - margin;
         const minZ = bounds.zMin + margin;

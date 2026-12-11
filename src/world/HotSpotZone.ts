@@ -30,6 +30,13 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'pumptrack_flow', name: '⚡ PUMPTRACK FLOW', x: 0.0, z: -33.75, radius: 5.5 },
     { id: 'mini_ramp', name: '🔥 LONG MINI-RAMP', x: 0.0, z: -54.5, radius: 5.5 },
   ],
+  dogtown_pool: [
+    { id: 'dt_deep_end', name: '🌊 DOGTOWN DEEP END (-3.15m)', x: -5.2, z: 0.5, radius: 5.2 },
+    { id: 'dt_shallow_end', name: '🏄 SHALLOW END WATERFALL', x: 5.8, z: 1.6, radius: 4.8 },
+    { id: 'dt_porch_rollin', name: '🏠 PORCH ROLL-IN RAMP', x: 6.4, z: -13.5, radius: 4.5 },
+    { id: 'dt_brick_bank', name: '🧱 BRICK PLANTER BANK', x: 1.0, z: 14.5, radius: 5.0 },
+    { id: 'dt_diy_kicker', name: '⚡ DIY PLYWOOD KICKER', x: -12.4, z: -10.2, radius: 4.2 },
+  ],
 };
 
 export class HotSpotZone {

@@ -139,6 +139,14 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     modelUrl: 'models/pacifica_bowl_game.glb',
     lidarUrl: 'models/pacifica_bowl_lidar.json',
   },
+  {
+    id: 'dogtown_pool',
+    name: 'DOGTOWN BACKYARD',
+    subtitle: 'DOGTOWN BACKYARD',
+    thumbUrl: 'textures/dogtown_pool_thumb.png?v=1',
+    modelUrl: 'models/dogtown_pool_game.glb',
+    lidarUrl: 'models/dogtown_pool_lidar.json',
+  },
 ];
 
 export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
@@ -188,6 +196,9 @@ export class LandingPage {
     }
     if (p === 'pacifica_bowl' || p === 'pacifica' || p === 'pacifica_beach_bowl' || p === '2') {
       return 2;
+    }
+    if (p === 'dogtown_pool' || p === 'dogtown' || p === 'dogtown_backyard' || p === '3') {
+      return 3;
     }
     return 0;
   })();
@@ -506,6 +517,8 @@ export class LandingPage {
 
   private getParkRegionTag(parkId: string): string {
     switch (parkId) {
+      case 'dogtown_pool':
+        return 'LA 75';
       case 'pacifica_bowl':
         return 'SO-CAL';
       case 'im_gefilde':
@@ -569,7 +582,10 @@ export class LandingPage {
   }
 
   private updateLandingBackground(parkId: string): void {
-    const bgPath = parkId === 'pacifica_bowl' ? PACIFICA_LANDING_BG : DEFAULT_LANDING_BG;
+    const bgPath =
+      parkId === 'pacifica_bowl' || parkId === 'dogtown_pool'
+        ? PACIFICA_LANDING_BG
+        : DEFAULT_LANDING_BG;
     const bgUrl = resolveAssetUrl(bgPath);
     this.preloadedLandingBgs.add(bgUrl);
     if (this.activeLandingBgUrl === bgUrl) return;

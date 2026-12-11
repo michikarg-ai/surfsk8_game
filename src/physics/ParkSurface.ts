@@ -86,7 +86,9 @@ export class ParkSurface {
         ? 'airport_skatepark'
         : url.includes('pacifica')
           ? 'pacifica_bowl'
-          : 'im_gefilde');
+          : url.includes('dogtown')
+            ? 'dogtown_pool'
+            : 'im_gefilde');
     this.parkId = targetParkId;
     try {
       const resp = await fetch(resolveAssetUrl(url));
@@ -241,7 +243,9 @@ export class ParkSurface {
           (Math.hypot(x - 11.6, z - 14.2) < 5.2 && h > 1.25)
         : this.parkId === 'pacifica_bowl'
           ? h > 0.55
-          : h > 0.35;
+          : this.parkId === 'dogtown_pool'
+            ? (h < -0.05 && h > -0.55) || h > 0.55
+            : h > 0.35;
 
     return {
       height: h,
@@ -274,6 +278,18 @@ export class ParkSurface {
   }
 
   private getZoneName(x: number, z: number, h: number): string {
+    if (this.parkId === 'dogtown_pool') {
+      if (h < -0.15) {
+        return x < 0.4 ? 'Dogtown Deep End (-3.15m)' : 'Dogtown Shallow End';
+      }
+      if (x > 2.5 && x < 10.5 && z < -9.0 && h > 0.08) return 'Porch Roll-In Ramp';
+      if (x < -8.5 && z < -7.0 && h > 0.08) return 'DIY Plywood Kicker';
+      if (x > -6.5 && x < 0.0 && z < -10.0 && h > 0.08) return 'Redwood Picnic Table';
+      if (z > 10.5 && h > 0.08) return 'Brick Planter Bank';
+      if (x > 14.0 && z > 2.0 && h > 0.08) return 'East Fence Wall-Bank';
+      if (x > 14.0 && z <= 2.0 && h > 0.05) return 'Patio Manual Pad';
+      return 'Dogtown Backyard Deck';
+    }
     if (this.parkId === 'airport_skatepark') {
       if (z < -8.0) return 'Graffiti Wall & Bowl';
       if (h < -0.45) return 'Airport Deep Bowl';
