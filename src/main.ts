@@ -8,6 +8,7 @@ import { DriveControlMode, SurfHUD } from './ui/SurfHUD';
 import { LandingPage, SkateparkLocation } from './ui/LandingPage';
 import { TouchControls } from './ui/TouchControls';
 import { FirstRunTutorial } from './ui/FirstRunTutorial';
+import { FirstRunDrill } from './ui/FirstRunDrill';
 import { SurfAudio } from './audio/SurfAudio';
 import { PretzelCollectibles } from './world/PretzelCollectibles';
 import { FlowLineChallenge } from './world/FlowLineChallenge';
@@ -45,6 +46,7 @@ class SurfskateMunichGame {
   public landingPage: LandingPage;
   public touchControls: TouchControls;
   public tutorial: FirstRunTutorial;
+  public firstRunDrill: FirstRunDrill;
   private forceStartTutorialOnDropIn = false;
   public audio = new SurfAudio();
   public pretzels: PretzelCollectibles;
@@ -254,9 +256,12 @@ class SurfskateMunichGame {
         this.touchControls.setVisible(true);
         this.syncHUDButtons();
         this.focusGameSurface(true);
-        if (this.forceStartTutorialOnDropIn || this.tutorial.shouldAutoOpenOnStart()) {
+        if (this.forceStartTutorialOnDropIn) {
           this.forceStartTutorialOnDropIn = false;
+          this.firstRunDrill.hideForLanding();
           this.tutorial.open();
+        } else if (this.firstRunDrill.shouldAutoStart()) {
+          this.firstRunDrill.start(false);
         }
         try {
           track('game_start', {
@@ -309,6 +314,20 @@ class SurfskateMunichGame {
         this.hud.sessionTimerPaused = false;
         this.hud.tutorialActive = false;
         document.body.classList.remove('tutorial-active', 'tutorial-focus-mode');
+      },
+    });
+    this.firstRunDrill = new FirstRunDrill({
+      getControlMode: () => this.controlMode,
+      isTouchDevice: () => this.touchControls.isTouchActive(),
+      onPumpTick: () => {
+        this.audio.playManeuverChime();
+      },
+      onStep1Complete: () => {
+        this.audio.playManeuverChime();
+      },
+      onComplete: () => {
+        this.audio.playPretzelPickup(true);
+        this.hud.addBonusScore(500);
       },
     });
     this.controller.setSkaterStats(this.landingPage.getSelectedSkater().stats);
@@ -525,6 +544,19 @@ class SurfskateMunichGame {
     if (dockFlowRec) {
       dockFlowRec.addEventListener('click', () => {
         this.toggleFlowLineRecording();
+      });
+    }
+
+    const btnReplayQuickDrill = document.getElementById('btn-replay-quick-drill');
+    if (btnReplayQuickDrill) {
+      btnReplayQuickDrill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hud.setDockOpen(false);
+        if (this.tutorial.isOpen()) {
+          this.tutorial.abort();
+        }
+        this.firstRunDrill.start(true);
+        this.focusGameSurface(true);
       });
     }
 
@@ -1020,6 +1052,7 @@ class SurfskateMunichGame {
     this.hud.setControlMode(mode);
     this.syncHUDButtons();
     this.tutorial?.refresh();
+    this.firstRunDrill?.refresh();
   }
 
   public cycleTruckFeel(): void {
@@ -1046,6 +1079,7 @@ class SurfskateMunichGame {
     this.touchControls.toggleEnabled();
     this.syncHUDButtons();
     this.tutorial?.refresh();
+    this.firstRunDrill?.refresh();
   }
 
   public openHelpModal(forceTab?: 'mobile' | 'keyboard'): void {
@@ -1084,6 +1118,8 @@ class SurfskateMunichGame {
     if (this.tutorial.isOpen()) {
       this.tutorial.abort();
     }
+    this.firstRunDrill.hideForLanding();
+    this.hud.firstRunDrillActive = false;
     document.body.classList.remove('tutorial-active', 'tutorial-focus-mode');
     this.hud.closeSessionSummary();
     this.keys.clear();
@@ -1673,6 +1709,7 @@ class SurfskateMunichGame {
     if (!isChefBriefingPaused) {
     this.controller.update(dt, input, (ev) => {
       this.tutorial.notifyManeuver(ev);
+      this.firstRunDrill.notifyManeuver(ev);
       const effectiveEv =
         this.inOutlawSpotlight && ev.points > 0
           ? { ...ev, points: Math.round(ev.points * 2.5) }
@@ -1749,6 +1786,7 @@ class SurfskateMunichGame {
       );
       this.hud.triggerPumpPulse(this.controller.lastPumpType);
       this.tacoChefQuest.notifyPump();
+      this.firstRunDrill.notifyPump(this.controller.lastPumpType);
     }
     if (this.controller.kickPushSoundSeq !== this.lastKickPushSoundSeq) {
       this.lastKickPushSoundSeq = this.controller.kickPushSoundSeq;
@@ -1759,6 +1797,18 @@ class SurfskateMunichGame {
     this.pretzels.update(dt, this.controller.position);
     this.flowLine.update(dt, timeSec, this.controller);
     this.tutorial.update(realDt, this.controller, input);
+    const helpModalEl = document.getElementById('help-modal');
+    const isHelpOpen = Boolean(helpModalEl && !helpModalEl.classList.contains('hidden'));
+    const drillPaused =
+      this.landingPage.isVisible ||
+      this.tutorial.isOpen() ||
+      this.hud.isDialogueOverlayOpen() ||
+      isChefBriefingPaused ||
+      isHelpOpen ||
+      this.hud.sessionEnded;
+    this.firstRunDrill.setPaused(drillPaused);
+    this.firstRunDrill.update(realDt, this.controller, input);
+    this.hud.firstRunDrillActive = this.firstRunDrill.isVisible();
 
     const isGameplayActive = this.isGameplayActive();
 

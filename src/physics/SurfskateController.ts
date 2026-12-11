@@ -260,6 +260,8 @@ export class SurfskateController {
   public lastPumpType: PumpType = 'none';
   /** Bowl wall compress -> extend timing cue for HUD & pump release trigger. */
   public wallPumpCue: WallPumpCue = 'none';
+  /** True while grounded and actively descending a bowl wall / roller backside / slope. */
+  public isRollingDownslope = false;
   private prevWallPumpCue: WallPumpCue = 'none';
   private wallPumpCooldown = 0;
 
@@ -419,6 +421,7 @@ export class SurfskateController {
     this.lastPumpSurge = 0;
     this.lastPumpType = 'none';
     this.wallPumpCue = 'none';
+    this.isRollingDownslope = false;
     this.prevWallPumpCue = 'none';
     this.wallPumpCooldown = 0;
     this.availableContextTrick = 'none';
@@ -1032,6 +1035,7 @@ export class SurfskateController {
         this.wallPumpCooldown = isPumptrack ? 0.55 : 1.05;
         this.perfectPumpCooldown = Math.max(this.perfectPumpCooldown, isPumptrack ? 0.85 : 1.2);
         this.wallPumpCue = 'none';
+        this.isRollingDownslope = false;
         this.prevWallPumpCue = 'none';
         this.triggerWallPumpBoost(
           wallSurge,
@@ -1063,6 +1067,7 @@ export class SurfskateController {
         this.prevWallPumpCue = this.wallPumpCue;
       } else {
         this.wallPumpCue = 'none';
+        this.isRollingDownslope = false;
         this.prevWallPumpCue = 'none';
       }
 
@@ -1073,6 +1078,7 @@ export class SurfskateController {
         aExtra += WALL_STRETCH_ASSIST * GRAVITY * sinT;
       }
       // Going DOWN: compress into the knees and drive the board down the face → speed!
+      this.isRollingDownslope = !isBraking && isOnWall && sinT < -0.05 && !this.bertSlideActive && this.speed >= 0.8;
       if (!isBraking && isOnWall && sinT < -0.05 && !this.bertSlideActive) {
         const active = isCrouching;
         const ptPumpBoost = isPumptrack ? (active ? 1.65 : 1.45) : 1.0;
@@ -1126,6 +1132,7 @@ export class SurfskateController {
         this.steerHoldTime = 0;
         this.lastSteerDir = 0;
         this.wallPumpCue = 'none';
+        this.isRollingDownslope = false;
         this.prevWallPumpCue = 'none';
         this.availableContextTrick = 'none';
         this.isSlidingNow = false;
@@ -1862,6 +1869,7 @@ export class SurfskateController {
     this.contextStartedSlide = false;
     this.availableContextTrick = 'none';
     this.wallPumpCue = 'none';
+    this.isRollingDownslope = false;
     this.prevWallPumpCue = 'none';
     this.lastPumpSurge = 0;
     this.railDriftIntensity = 0;

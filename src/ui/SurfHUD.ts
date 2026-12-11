@@ -50,6 +50,7 @@ export class SurfHUD {
   public sessionTimeRemaining = 120.0; // 2-minute THPS session timer
   public sessionTimerPaused = false;
   public tutorialActive = false;
+  public firstRunDrillActive = false;
   public sessionEnded = false;
   public endlessMode = false;
   public isOvertime = false;
@@ -941,7 +942,7 @@ export class SurfHUD {
         }
       }
 
-      if (ctrl.coachHint) {
+      if (ctrl.coachHint && !this.firstRunDrillActive) {
         const coachTouch = isTouch || (typeof window !== 'undefined' && window.innerWidth <= 960);
         const rawKey = `${ctrl.coachHint}|${coachTouch ? 1 : 0}`;
         if (rawKey !== this.lastCoachRawKey) {
@@ -1000,6 +1001,7 @@ export class SurfHUD {
       }
 
       if (
+        !this.firstRunDrillActive &&
         ctrl.isGrounded &&
         ctrl.speed < 0.4 &&
         ctrl.canKickPushFromStandstill &&
@@ -1595,6 +1597,10 @@ export class SurfHUD {
   ): void {
     this.addBonusScore(points);
     this.showTrickBanner(label, true, category);
+  }
+
+  public isDialogueOverlayOpen(): boolean {
+    return this.isCrewDialogueVisible || Boolean(this.chefBriefingEl?.classList.contains('visible'));
   }
 
   public setFlowLineHint(hint: string | null): void {

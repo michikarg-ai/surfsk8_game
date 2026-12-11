@@ -1260,14 +1260,17 @@
       #landing-overlay:not(.hidden) ~ #hud-snap-banner,
       #landing-overlay:not(.hidden) ~ #hud-snap-hint,
       #landing-overlay:not(.hidden) ~ #tutorial-hud,
+      #landing-overlay:not(.hidden) ~ #first-run-drill,
       #loading-overlay:not(.hidden) ~ #hud-coach-hint,
       #loading-overlay:not(.hidden) ~ #hud-snap-banner,
       #loading-overlay:not(.hidden) ~ #hud-snap-hint,
       #loading-overlay:not(.hidden) ~ #tutorial-hud,
+      #loading-overlay:not(.hidden) ~ #first-run-drill,
       body.landing-active #hud-coach-hint,
       body.landing-active #hud-snap-banner,
       body.landing-active #hud-snap-hint,
-      body.landing-active #tutorial-hud {
+      body.landing-active #tutorial-hud,
+      body.landing-active #first-run-drill {
         display: none !important;
         opacity: 0 !important;
         visibility: hidden !important;
@@ -7471,6 +7474,320 @@
           text-align: center;
         }
       }
+      /* =====================================================================
+         Issue #112: Ultra-Compact 2-Step First-Run Pump & Compression Drill
+         ===================================================================== */
+      #first-run-drill {
+        position: absolute;
+        left: 50%;
+        top: 90px;
+        transform: translateX(-50%);
+        z-index: 58;
+        width: max-content;
+        max-width: min(490px, calc(100% - 340px));
+        padding: 8px 14px 9px;
+        border-radius: 10px;
+        background: rgba(13, 16, 22, 0.88);
+        border: 1.5px solid rgba(0, 214, 195, 0.58);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(0, 214, 195, 0.14);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        transition: opacity 0.24s ease, transform 0.24s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+      }
+      #first-run-drill.hidden,
+      #first-run-drill.is-paused {
+        display: none !important;
+        pointer-events: none !important;
+      }
+      #first-run-drill.is-fading-out {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-6px) scale(0.97);
+        pointer-events: none;
+      }
+      #first-run-drill.is-step2 {
+        border-color: rgba(242, 204, 38, 0.65);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(242, 204, 38, 0.16);
+      }
+      #first-run-drill.is-mastered,
+      #first-run-drill.is-celebrating {
+        border-color: rgba(34, 197, 94, 0.9);
+        background: rgba(11, 28, 19, 0.92);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 24px rgba(34, 197, 94, 0.42);
+      }
+      #first-run-drill.is-downslope {
+        border-color: rgba(34, 197, 94, 0.95);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 26px rgba(34, 197, 94, 0.48);
+      }
+      .drill-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .drill-status-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .drill-step-badge {
+        font-family: var(--font-hud);
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #00e5cf;
+        white-space: nowrap;
+      }
+      #first-run-drill.is-step2 .drill-step-badge {
+        color: #f2cc26;
+      }
+      #first-run-drill.is-mastered .drill-step-badge,
+      #first-run-drill.is-celebrating .drill-step-badge,
+      #first-run-drill.is-downslope .drill-step-badge {
+        color: #4ade80;
+      }
+      .drill-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .drill-dot {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        font-size: 11px;
+        font-weight: 900;
+        line-height: 1;
+        color: rgba(245, 245, 245, 0.5);
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
+      }
+      .drill-dot.done {
+        color: #09130d;
+        background: #4ade80;
+        border-color: #86efac;
+        box-shadow: 0 0 10px rgba(74, 222, 128, 0.65);
+        animation: drillDotPop 0.28s cubic-bezier(0.2, 1.5, 0.4, 1);
+      }
+      @keyframes drillDotPop {
+        0% { transform: scale(0.65); }
+        60% { transform: scale(1.22); }
+        100% { transform: scale(1); }
+      }
+      .drill-counter {
+        font-family: var(--font-hud);
+        font-size: 12px;
+        font-weight: 800;
+        color: rgba(245, 245, 245, 0.78);
+        font-variant-numeric: tabular-nums;
+      }
+      .drill-skip-btn {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: rgba(245, 245, 245, 0.8);
+        border-radius: 5px;
+        padding: 2px 7px;
+        font-family: var(--font-hud);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        cursor: pointer;
+        line-height: 1.25;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      .drill-skip-btn:hover {
+        background: rgba(255, 255, 255, 0.18);
+        border-color: rgba(255, 255, 255, 0.42);
+        color: #ffffff;
+      }
+      .drill-instruction {
+        font-family: var(--font-hud);
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        line-height: 1.28;
+        color: #f5f5f5;
+        white-space: nowrap;
+      }
+      .drill-kbd {
+        display: inline-block;
+        padding: 1px 6px;
+        margin: 0 2px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        color: #ffffff;
+        font-family: var(--font-hud);
+        font-size: 13px;
+        font-weight: 900;
+        line-height: 1.15;
+      }
+      .drill-pill-tag {
+        display: inline-block;
+        padding: 1px 7px;
+        margin: 0 2px;
+        border-radius: 4px;
+        background: rgba(242, 116, 31, 0.24);
+        border: 1px solid rgba(242, 116, 31, 0.72);
+        color: #fdba74;
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.05em;
+      }
+      .drill-rhythm-cue {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin: 0 2px;
+        vertical-align: baseline;
+      }
+      .drill-rhythm-cue .rhythm-wave {
+        color: #00e5cf;
+        font-size: 13px;
+        font-weight: 900;
+        opacity: 0.85;
+      }
+      .drill-rhythm-cue .rhythm-left {
+        animation: drillRhythmLeft 1.2s ease-in-out infinite;
+      }
+      .drill-rhythm-cue .rhythm-right {
+        animation: drillRhythmRight 1.2s ease-in-out infinite;
+      }
+      @keyframes drillRhythmLeft {
+        0%, 100% {
+          background: rgba(0, 214, 195, 0.34);
+          border-color: #00e5cf;
+          color: #ffffff;
+          box-shadow: 0 0 10px rgba(0, 214, 195, 0.6);
+          transform: translateY(-1px);
+        }
+        50% {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.28);
+          color: rgba(255, 255, 255, 0.7);
+          box-shadow: none;
+          transform: translateY(0);
+        }
+      }
+      @keyframes drillRhythmRight {
+        0%, 100% {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.28);
+          color: rgba(255, 255, 255, 0.7);
+          box-shadow: none;
+          transform: translateY(0);
+        }
+        50% {
+          background: rgba(0, 214, 195, 0.34);
+          border-color: #00e5cf;
+          color: #ffffff;
+          box-shadow: 0 0 10px rgba(0, 214, 195, 0.6);
+          transform: translateY(-1px);
+        }
+      }
+      .drill-hold-badge {
+        display: inline-block;
+        padding: 1px 8px;
+        margin: 0 2px;
+        border-radius: 5px;
+        background: rgba(242, 204, 38, 0.22);
+        border: 1.5px solid rgba(242, 204, 38, 0.78);
+        color: #fde047;
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+      }
+      .drill-hold-badge.downslope-active {
+        background: #22c55e;
+        border-color: #bbf7d0;
+        color: #052e16;
+        box-shadow: 0 0 16px rgba(34, 197, 94, 0.9);
+        animation: drillDownslopePulse 0.65s ease-in-out infinite alternate;
+      }
+      @keyframes drillDownslopePulse {
+        from { transform: scale(1); box-shadow: 0 0 12px rgba(34, 197, 94, 0.75); }
+        to { transform: scale(1.08); box-shadow: 0 0 22px rgba(74, 222, 128, 1); }
+      }
+      .drill-mastered-text,
+      .drill-celebrate-text {
+        color: #86efac;
+        font-weight: 900;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .drill-bonus-pill {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 7px;
+        border-radius: 4px;
+        background: #f2cc26;
+        color: #111111;
+        font-weight: 900;
+        font-size: 13px;
+      }
+      /* Soft pulsing glow on mobile COMPRESS button while on Step 2 */
+      body.drill-step2-compress #touch-btn-crouch {
+        box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.85), 0 0 22px rgba(34, 197, 94, 0.78) !important;
+        animation: drillCompressBtnPulse 1.0s ease-in-out infinite alternate;
+      }
+      @keyframes drillCompressBtnPulse {
+        from { box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.65), 0 0 12px rgba(34, 197, 94, 0.55); }
+        to { box-shadow: 0 0 0 3px rgba(134, 239, 172, 0.98), 0 0 26px rgba(34, 197, 94, 0.95); }
+      }
+      body.reel-mode #first-run-drill {
+        top: 66px;
+        max-width: calc(100% - 24px);
+        padding: 6px 10px 7px;
+      }
+      body.reel-mode .drill-instruction {
+        font-size: 12.5px;
+        white-space: normal;
+      }
+      @media (max-height: 519px), (max-width: 900px) {
+        #first-run-drill {
+          top: 52px;
+          max-width: min(88vw, 440px);
+          padding: 5px 10px 6px;
+          gap: 2px;
+          border-radius: 8px;
+        }
+        .drill-step-badge,
+        .drill-counter {
+          font-size: 10.5px;
+        }
+        .drill-dot {
+          width: 14px;
+          height: 14px;
+          font-size: 9.5px;
+        }
+        .drill-skip-btn {
+          font-size: 10px;
+          padding: 1px 6px;
+        }
+        .drill-instruction {
+          font-size: 12px;
+          line-height: 1.2;
+          white-space: normal;
+        }
+        .drill-kbd,
+        .drill-pill-tag,
+        .drill-hold-badge {
+          font-size: 11px;
+          padding: 0 5px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -8058,6 +8375,19 @@
         </div>
       </div>
 
+      <!-- Issue #112: Ultra-Compact 2-Step First-Run Pump & Compression Drill -->
+      <div id="first-run-drill" class="hidden" role="status" aria-live="polite">
+        <div class="drill-top-row">
+          <div class="drill-status-group">
+            <span id="drill-step-badge" class="drill-step-badge">STEP 1/2 • PUMPING</span>
+            <span id="drill-dots" class="drill-dots" aria-hidden="true"></span>
+            <span id="drill-counter" class="drill-counter">(0/3)</span>
+          </div>
+          <button id="first-run-drill-skip" type="button" class="drill-skip-btn" title="Skip Quick Drill">SKIP ×</button>
+        </div>
+        <div id="drill-instruction" class="drill-instruction"></div>
+      </div>
+
       <!-- Interactive Live Learn-by-Doing Tutorial HUD (#tutorial-hud — Issue #39) -->
       <div id="tutorial-hud" class="tutorial-hud hidden" role="status" aria-live="polite">
         <div class="tut-hud-card" id="tut-hud-card">
@@ -8419,6 +8749,7 @@
                     <button class="hud-btn" id="btn-reset" data-i18n="dock.respawn">↺ Respawn [X]</button>
                     <button class="hud-btn" id="btn-fullscreen" data-i18n="dock.fullscreen">Fullscreen</button>
                     <button class="hud-btn" id="btn-touch">📱 Touch Controls: AUTO</button>
+                    <button class="hud-btn" id="btn-replay-quick-drill">🏄 Replay Quick Drill</button>
                     <button class="hud-btn" id="btn-garage" data-i18n="dock.garage">🏠 Garage Selector [ESC]</button>
                   </div>
                 </div>
