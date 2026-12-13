@@ -62,7 +62,7 @@ export class SurfHUD {
   private pretzelBlockEl: HTMLElement | null = null;
   private pretzelLabelEl: HTMLElement | null = null;
   private summaryPretzelsLabelEl: HTMLElement | null = null;
-  private isTacoTheme = false;
+  private collectibleTheme: 'pretzel' | 'taco' | 'tape' = 'pretzel';
   private lastCollectedCount = 0;
   private lastTotalCount = 5;
   private timerEl: HTMLElement;
@@ -127,8 +127,10 @@ export class SurfHUD {
   private tacoQuestSubtitleEl: HTMLElement | null = null;
   private tacoQuestListEl: HTMLElement | null = null;
   private chefBriefingEl: HTMLElement | null = null;
+  private chefBriefingSpeakerEl: HTMLElement | null = null;
   private chefBriefingOrderEl: HTMLElement | null = null;
   private chefBriefingTextEl: HTMLElement | null = null;
+  private chefBriefingTimerNoteEl: HTMLElement | null = null;
   private chefBriefingBtnEl: HTMLButtonElement | null = null;
   private onChefBriefingAcceptCallback: (() => void) | null = null;
   private lastChefBriefingKey = '';
@@ -313,8 +315,10 @@ export class SurfHUD {
     this.tacoQuestSubtitleEl = document.getElementById('hud-taco-quest-subtitle');
     this.tacoQuestListEl = document.getElementById('hud-taco-quest-list');
     this.chefBriefingEl = document.getElementById('hud-chef-briefing');
+    this.chefBriefingSpeakerEl = document.getElementById('hud-chef-briefing-speaker');
     this.chefBriefingOrderEl = document.getElementById('hud-chef-briefing-order');
     this.chefBriefingTextEl = document.getElementById('hud-chef-briefing-text');
+    this.chefBriefingTimerNoteEl = document.getElementById('hud-chef-briefing-timer-note');
     this.chefBriefingBtnEl = document.getElementById('hud-chef-briefing-btn') as HTMLButtonElement | null;
     if (this.chefBriefingBtnEl) {
       this.chefBriefingBtnEl.addEventListener('click', (e) => {
@@ -1608,15 +1612,31 @@ export class SurfHUD {
   }
 
   public setParkTheme(parkId: string): void {
-    this.isTacoTheme = parkId === 'pacifica_bowl';
+    this.collectibleTheme =
+      parkId === 'pacifica_bowl' ? 'taco' : parkId === 'dogtown_pool' ? 'tape' : 'pretzel';
     this.applyCollectibleLabels();
     this.updatePretzelCount(this.lastCollectedCount, this.lastTotalCount);
   }
 
   private applyCollectibleLabels(): void {
-    const labelKey: TranslationKey = this.isTacoTheme ? 'hud.tacos' : 'hud.pretzels';
-    const titleKey: TranslationKey = this.isTacoTheme ? 'hud.tacoTitle' : 'hud.pretzelTitle';
-    const summaryKey: TranslationKey = this.isTacoTheme ? 'summary.tacos' : 'summary.pretzels';
+    const labelKey: TranslationKey =
+      this.collectibleTheme === 'taco'
+        ? 'hud.tacos'
+        : this.collectibleTheme === 'tape'
+          ? 'hud.tapes'
+          : 'hud.pretzels';
+    const titleKey: TranslationKey =
+      this.collectibleTheme === 'taco'
+        ? 'hud.tacoTitle'
+        : this.collectibleTheme === 'tape'
+          ? 'hud.tapeTitle'
+          : 'hud.pretzelTitle';
+    const summaryKey: TranslationKey =
+      this.collectibleTheme === 'taco'
+        ? 'summary.tacos'
+        : this.collectibleTheme === 'tape'
+          ? 'summary.tapes'
+          : 'summary.pretzels';
 
     if (this.pretzelLabelEl) {
       this.pretzelLabelEl.setAttribute('data-i18n', labelKey);
@@ -1635,7 +1655,12 @@ export class SurfHUD {
   public updatePretzelCount(collected: number, total: number): void {
     this.lastCollectedCount = collected;
     this.lastTotalCount = total;
-    const icon = this.isTacoTheme ? '🌮' : '🥨';
+    const icon =
+      this.collectibleTheme === 'taco'
+        ? '🌮'
+        : this.collectibleTheme === 'tape'
+          ? '📼'
+          : '🥨';
     if (this.pretzelCountEl) {
       this.pretzelCountEl.textContent = `${icon} ${collected}/${total}`;
       if (collected > 0) {
@@ -1895,18 +1920,34 @@ export class SurfHUD {
   }
 
   public updateTacoQuestStatus(state: TacoQuestHUDState): void {
-    // 1. Chef Mateo Mission Briefing Speech Bubble (Issue #106)
+    const isDogtown = state.theme === 'dogtown';
+
+    // 1. Live NPC Mission Briefing Speech Bubble (Chef Mateo in Pacifica / Mr. Henderson in Dogtown)
     if (this.chefBriefingEl && this.chefBriefingOrderEl && this.chefBriefingTextEl) {
       const briefKey = state.isBriefingOpen
-        ? `open|${state.challengeName}|${state.briefingQuote}`
+        ? `open|${isDogtown ? 'dogtown' : 'pacifica'}|${state.challengeName}|${state.briefingQuote}`
         : 'closed';
       if (briefKey !== this.lastChefBriefingKey) {
         this.lastChefBriefingKey = briefKey;
         this.chefBriefingEl.classList.toggle('visible', state.isBriefingOpen);
+        this.chefBriefingEl.classList.toggle('dogtown-theme', isDogtown);
         if (state.isBriefingOpen) {
+          if (this.chefBriefingSpeakerEl) {
+            this.chefBriefingSpeakerEl.textContent = isDogtown
+              ? '🤬 MR. HENDERSON (NEIGHBOR)'
+              : "🌮 CHEF MATEO — CHEF'S SPECIAL";
+          }
+          if (this.chefBriefingTimerNoteEl) {
+            this.chefBriefingTimerNoteEl.textContent = `⏱ ${Math.round(state.durationSec)}s TIMER PAUSED`;
+          }
+          if (this.chefBriefingBtnEl) {
+            this.chefBriefingBtnEl.textContent = isDogtown
+              ? "LET'S SHRED! [SPACE / ENTER]"
+              : "LET'S GO! [SPACE / ENTER]";
+          }
           this.chefBriefingOrderEl.textContent = state.challengeName;
           const highlighted = state.briefingQuote.replace(
-            /(1×[^&!.,]+|2×[^&!.,]+|1,000\+ PTS|30 seconds|\+2,500 PTS|Flow Boost)/g,
+            /(1×[^&!.,]+|2×[^&!.,]+|1,000\+ PTS|25 seconds|30 seconds|\+2,500 PTS|Flow Boost|„DOGTOWN LEGEND!“)/g,
             '<strong>$1</strong>'
           );
           this.chefBriefingTextEl.innerHTML = highlighted;
@@ -1929,7 +1970,7 @@ export class SurfHUD {
       if (this.lastTacoQuestKey === 'hidden') return;
       this.lastTacoQuestKey = 'hidden';
       this.tacoQuestCardEl.classList.add('hidden');
-      this.tacoQuestCardEl.classList.remove('completed', 'failed');
+      this.tacoQuestCardEl.classList.remove('completed', 'failed', 'dogtown-theme');
       return;
     }
 
@@ -1938,15 +1979,16 @@ export class SurfHUD {
     const objSig = state.objectives
       .map((o) => `${o.id}:${Math.floor(o.current)}/${o.target}:${o.completed ? 1 : 0}:${o.justCompleted ? 1 : 0}`)
       .join('|');
-    const key = `${state.phase}|${state.challengeName}|${timeStr}|${objSig}`;
+    const key = `${isDogtown ? 'dogtown' : 'pacifica'}|${state.phase}|${state.challengeName}|${timeStr}|${objSig}`;
     if (key === this.lastTacoQuestKey) return;
     this.lastTacoQuestKey = key;
 
     this.tacoQuestCardEl.classList.remove('hidden');
+    this.tacoQuestCardEl.classList.toggle('dogtown-theme', isDogtown);
     this.tacoQuestCardEl.classList.toggle('completed', state.phase === 'completed');
     this.tacoQuestCardEl.classList.toggle('failed', state.phase === 'failed');
 
-    this.tacoQuestTitleEl.textContent = `🌮 CHEF'S SPECIAL`;
+    this.tacoQuestTitleEl.textContent = isDogtown ? '🤬 MR. HENDERSON' : "🌮 CHEF'S SPECIAL";
     this.tacoQuestTimerEl.textContent = timeStr;
     this.tacoQuestTimerEl.classList.toggle(
       'urgent',
@@ -1955,9 +1997,13 @@ export class SurfHUD {
     this.tacoQuestTimerEl.classList.toggle('done', state.phase === 'completed');
 
     if (state.phase === 'completed') {
-      this.tacoQuestSubtitleEl.textContent = `✓ ORDER UP! +${formatNum(state.rewardPts)} PTS`;
+      this.tacoQuestSubtitleEl.textContent = isDogtown
+        ? `✓ DOGTOWN LEGEND! +${formatNum(state.rewardPts)} PTS`
+        : `✓ ORDER UP! +${formatNum(state.rewardPts)} PTS`;
     } else if (state.phase === 'failed') {
-      this.tacoQuestSubtitleEl.textContent = `ORDER COLD — ROLL BY AGAIN`;
+      this.tacoQuestSubtitleEl.textContent = isDogtown
+        ? 'COPS CALLED — ROLL BY AGAIN'
+        : 'ORDER COLD — ROLL BY AGAIN';
     } else {
       this.tacoQuestSubtitleEl.textContent = `${state.challengeName} • +${formatNum(state.rewardPts)} PTS`;
     }
@@ -2093,13 +2139,21 @@ export class SurfHUD {
     if (hsBadgeEl) hsBadgeEl.classList.toggle('hidden', !summary.isNewHighScore);
     if (scoreEl) scoreEl.textContent = formatNum(summary.score);
     if (comboEl) comboEl.textContent = formatNum(summary.bestCombo);
-    const isTacoSummary = parkId === 'pacifica_bowl';
+    const isTacoSummary = summary.parkId === 'pacifica_bowl';
+    const isTapeSummary = summary.parkId === 'dogtown_pool';
     if (this.summaryPretzelsLabelEl) {
-      const summaryKey: TranslationKey = isTacoSummary ? 'summary.tacos' : 'summary.pretzels';
+      const summaryKey: TranslationKey = isTacoSummary
+        ? 'summary.tacos'
+        : isTapeSummary
+          ? 'summary.tapes'
+          : 'summary.pretzels';
       this.summaryPretzelsLabelEl.setAttribute('data-i18n', summaryKey);
       this.summaryPretzelsLabelEl.textContent = t(summaryKey);
     }
-    if (pretzelsEl) pretzelsEl.textContent = `${isTacoSummary ? '🌮' : '🥨'} ${summary.pretzels}/5`;
+    if (pretzelsEl) {
+      const summaryIcon = isTacoSummary ? '🌮' : isTapeSummary ? '📼' : '🥨';
+      pretzelsEl.textContent = `${summaryIcon} ${summary.pretzels}/5`;
+    }
     if (nearMissEl) nearMissEl.textContent = summary.nearMissHint;
     if (rankEl) rankEl.textContent = summary.rank.fullLabel;
 

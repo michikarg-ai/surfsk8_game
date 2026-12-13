@@ -26,6 +26,7 @@ export interface TacoObjectiveView {
 }
 
 export interface TacoQuestHUDState {
+  theme?: 'pacifica' | 'dogtown';
   visible: boolean;
   isBriefingOpen: boolean;
   briefingQuote: string;

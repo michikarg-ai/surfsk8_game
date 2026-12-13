@@ -6063,6 +6063,34 @@
       .chef-briefing-btn:active {
         transform: scale(0.97);
       }
+      /* Issue #114: Dogtown Mr. Henderson Red/Gold Speech Bubble & Live Challenge Card Theme */
+      #hud-chef-briefing.dogtown-theme {
+        border-color: rgba(239, 68, 68, 0.94);
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.80), 0 0 26px rgba(239, 68, 68, 0.34);
+      }
+      #hud-chef-briefing.dogtown-theme::before {
+        border-color: rgba(239, 68, 68, 0.94) transparent transparent transparent;
+      }
+      #hud-chef-briefing.dogtown-theme .chef-briefing-speaker {
+        color: #fca5a5;
+      }
+      #hud-chef-briefing.dogtown-theme .chef-briefing-badge {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: rgba(248, 113, 113, 0.72);
+        color: #fef2f2;
+      }
+      #hud-chef-briefing.dogtown-theme .chef-briefing-btn {
+        color: #1c0b09;
+        background: linear-gradient(135deg, #fde047 0%, #ef4444 100%);
+        box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
+      }
+      .hud-taco-quest-card.dogtown-theme {
+        border-color: rgba(239, 68, 68, 0.72);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.56), 0 0 18px rgba(239, 68, 68, 0.22);
+      }
+      .hud-taco-quest-card.dogtown-theme .taco-quest-title {
+        color: #fca5a5;
+      }
       @media (max-width: 768px), (pointer: coarse) {
         #hud-chef-briefing {
           top: 66px;
@@ -8599,12 +8627,12 @@
       </div>
       <div id="hud-chef-briefing" role="dialog" aria-live="polite" aria-label="Chef Mateo Mission">
         <div class="chef-briefing-header">
-          <div class="chef-briefing-speaker">🌮 CHEF MATEO — CHEF'S SPECIAL</div>
+          <div class="chef-briefing-speaker" id="hud-chef-briefing-speaker">🌮 CHEF MATEO — CHEF'S SPECIAL</div>
           <div class="chef-briefing-badge" id="hud-chef-briefing-order">BOWL CLASSIC</div>
         </div>
         <div class="chef-briefing-text" id="hud-chef-briefing-text"></div>
         <div class="chef-briefing-footer">
-          <span class="chef-briefing-timer-note">⏱ 30s TIMER PAUSED</span>
+          <span class="chef-briefing-timer-note" id="hud-chef-briefing-timer-note">⏱ 30s TIMER PAUSED</span>
           <button type="button" class="chef-briefing-btn" id="hud-chef-briefing-btn">
             LET'S GO! [SPACE / ENTER]
           </button>

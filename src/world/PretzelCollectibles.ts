@@ -49,6 +49,25 @@ interface TacoAssets {
   cremaMat: THREE.MeshStandardMaterial;
 }
 
+interface CassetteAssets {
+  shellGeo: THREE.BoxGeometry;
+  shellMat: THREE.MeshStandardMaterial;
+  bridgeGeo: THREE.BoxGeometry;
+  bridgeMat: THREE.MeshStandardMaterial;
+  labelGeo: THREE.PlaneGeometry;
+  labelMat: THREE.MeshStandardMaterial;
+  windowGeo: THREE.BoxGeometry;
+  windowMat: THREE.MeshStandardMaterial;
+  tapeSpoolGeo: THREE.CylinderGeometry;
+  tapeSpoolMat: THREE.MeshStandardMaterial;
+  reelHubGeo: THREE.CylinderGeometry;
+  reelHubMat: THREE.MeshStandardMaterial;
+  screwGeo: THREE.CylinderGeometry;
+  screwMat: THREE.MeshStandardMaterial;
+}
+
+type CollectibleTheme = 'pretzel' | 'taco' | 'tape';
+
 export class PretzelCollectibles {
   public readonly group = new THREE.Group();
   private items: PretzelItem[] = [];
@@ -64,7 +83,8 @@ export class PretzelCollectibles {
   private saltGeometry: THREE.BoxGeometry;
   private saltMaterial: THREE.MeshStandardMaterial;
   private tacoAssets: TacoAssets | null = null;
-  private isTacoTheme = false;
+  private cassetteAssets: CassetteAssets | null = null;
+  private collectibleTheme: CollectibleTheme = 'pretzel';
   private ringGeometry: THREE.TorusGeometry;
   private particleGeometry: THREE.IcosahedronGeometry;
   private particleMaterial: THREE.MeshBasicMaterial;
@@ -90,11 +110,11 @@ export class PretzelCollectibles {
     z: number;
     yOffset?: number;
   }> = [
-    { id: 1, name: 'Deep End Wall', x: -8.6, z: 0.5, yOffset: 0.72 },
-    { id: 2, name: 'Shallow End Lip', x: 8.6, z: 1.6, yOffset: 0.68 },
-    { id: 3, name: 'Porch Roll-In', x: 6.4, z: -15.5, yOffset: 0.68 },
-    { id: 4, name: 'Redwood Picnic Table', x: -3.2, z: -12.6, yOffset: 0.72 },
-    { id: 5, name: 'Brick Planter Bank', x: 1.0, z: 15.2, yOffset: 0.72 },
+    { id: 1, name: 'Deep-End Pool Coping', x: -11.3, z: 0.5, yOffset: 0.72 },
+    { id: 2, name: 'Waterfall Transition', x: 0.4, z: 1.7, yOffset: 0.78 },
+    { id: 3, name: 'Redwood Picnic Table', x: -3.2, z: -12.6, yOffset: 0.72 },
+    { id: 4, name: 'DIY Plywood Kicker', x: -13.2, z: -10.5, yOffset: 0.78 },
+    { id: 5, name: 'Porch Roll-In', x: 6.4, z: -15.5, yOffset: 0.72 },
   ];
 
   private static readonly PACIFICA_SPOTS_XZ: ReadonlyArray<{
@@ -550,6 +570,202 @@ export class PretzelCollectibles {
     return taco;
   }
 
+  private createCassetteLabelTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 320;
+    const ctx = canvas.getContext('2d')!;
+
+    // Warm vintage cream paper base
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(0, 0, 512, 320);
+
+    // Classic 1970s California Sunset Orange / Amber / Teal stripes
+    ctx.fillStyle = '#ea580c'; // Deep 70s Sunset Orange
+    ctx.fillRect(0, 0, 512, 74);
+    ctx.fillStyle = '#f59e0b'; // Warm Golden Amber
+    ctx.fillRect(0, 74, 512, 40);
+    ctx.fillStyle = '#0d9488'; // Retro 70s California Teal
+    ctx.fillRect(0, 114, 512, 38);
+    ctx.fillStyle = '#0f766e'; // Deeper Teal accent band
+    ctx.fillRect(0, 268, 512, 52);
+
+    // Subtle vintage border inset
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 492, 300);
+
+    // Crisp 70s Mixtape typography
+    ctx.fillStyle = '#fffbeb';
+    ctx.font = '900 40px "Barlow Condensed", "Impact", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText("DOGTOWN '75 MIX", 256, 39);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '800 22px "Barlow Condensed", sans-serif';
+    ctx.fillText('SIDE A  •  C-90  •  Z-BOYS SESSIONS', 256, 95);
+
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = '800 22px "Barlow Condensed", sans-serif';
+    ctx.fillText('HIGH BIAS  •  SANTA MONICA CA', 256, 294);
+
+    // Dark recessed center window frame painted on label behind the 3D reels
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(104, 158, 304, 96);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(104, 158, 304, 96);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private getOrCreateCassetteAssets(): CassetteAssets {
+    if (this.cassetteAssets) return this.cassetteAssets;
+
+    const labelTex = this.createCassetteLabelTexture();
+
+    const shellGeo = new THREE.BoxGeometry(1.24, 0.78, 0.17);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2430, // Classic dark graphite 70s cassette housing
+      roughness: 0.36,
+      metalness: 0.14,
+      emissive: 0x1a1208,
+      emissiveIntensity: 0.25,
+    });
+
+    const bridgeGeo = new THREE.BoxGeometry(0.76, 0.14, 0.21);
+    const bridgeMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      roughness: 0.42,
+      metalness: 0.2,
+    });
+
+    const labelGeo = new THREE.PlaneGeometry(1.10, 0.60);
+    const labelMat = new THREE.MeshStandardMaterial({
+      map: labelTex,
+      roughness: 0.48,
+      metalness: 0.04,
+      emissive: 0xf59e0b,
+      emissiveMap: labelTex,
+      emissiveIntensity: 0.32,
+    });
+
+    const windowGeo = new THREE.BoxGeometry(0.62, 0.22, 0.195);
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1120,
+      roughness: 0.16,
+      metalness: 0.35,
+    });
+
+    const tapeSpoolGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.205, 18);
+    tapeSpoolGeo.rotateX(Math.PI / 2);
+    const tapeSpoolMat = new THREE.MeshStandardMaterial({
+      color: 0x3b1f0e, // Dark magnetic oxide tape wound on spool
+      roughness: 0.35,
+      metalness: 0.25,
+    });
+
+    const reelHubGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.225, 12);
+    reelHubGeo.rotateX(Math.PI / 2);
+    const reelHubMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc, // Crisp white 6-tooth reel hub
+      roughness: 0.28,
+      metalness: 0.12,
+      emissive: 0xfff7ed,
+      emissiveIntensity: 0.22,
+    });
+
+    const screwGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.19, 10);
+    screwGeo.rotateX(Math.PI / 2);
+    const screwMat = new THREE.MeshStandardMaterial({
+      color: 0xd1d5db,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+
+    this.cassetteAssets = {
+      shellGeo,
+      shellMat,
+      bridgeGeo,
+      bridgeMat,
+      labelGeo,
+      labelMat,
+      windowGeo,
+      windowMat,
+      tapeSpoolGeo,
+      tapeSpoolMat,
+      reelHubGeo,
+      reelHubMat,
+      screwGeo,
+      screwMat,
+    };
+    return this.cassetteAssets;
+  }
+
+  private buildCassetteMesh(): THREE.Group {
+    const assets = this.getOrCreateCassetteAssets();
+    const cassette = new THREE.Group();
+    cassette.scale.set(
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE
+    );
+
+    // 1. Main dark retro cassette housing
+    const shell = new THREE.Mesh(assets.shellGeo, assets.shellMat);
+    shell.castShadow = true;
+    cassette.add(shell);
+
+    // 2. Raised bottom magnetic tape-head bridge
+    const bridge = new THREE.Mesh(assets.bridgeGeo, assets.bridgeMat);
+    bridge.position.set(0, -0.32, 0);
+    cassette.add(bridge);
+
+    // 3. Vibrant 1970s Orange & Teal paper labels on both front (+Z) and back (-Z)
+    const frontLabel = new THREE.Mesh(assets.labelGeo, assets.labelMat);
+    frontLabel.position.set(0, 0.04, 0.088);
+    cassette.add(frontLabel);
+
+    const backLabel = new THREE.Mesh(assets.labelGeo, assets.labelMat);
+    backLabel.position.set(0, 0.04, -0.088);
+    backLabel.rotation.y = Math.PI;
+    cassette.add(backLabel);
+
+    // 4. Center tape window & twin reels visible from both sides
+    const win = new THREE.Mesh(assets.windowGeo, assets.windowMat);
+    win.position.set(0, -0.02, 0);
+    cassette.add(win);
+
+    for (const rx of [-0.21, 0.21]) {
+      const spool = new THREE.Mesh(assets.tapeSpoolGeo, assets.tapeSpoolMat);
+      spool.position.set(rx, -0.02, 0);
+      cassette.add(spool);
+
+      const hub = new THREE.Mesh(assets.reelHubGeo, assets.reelHubMat);
+      hub.position.set(rx, -0.02, 0);
+      cassette.add(hub);
+    }
+
+    // 5. Four tiny chrome corner screws
+    const corners: ReadonlyArray<[number, number]> = [
+      [-0.55, 0.32],
+      [0.55, 0.32],
+      [-0.55, -0.32],
+      [0.55, -0.32],
+    ];
+    for (const [cx, cy] of corners) {
+      const screw = new THREE.Mesh(assets.screwGeo, assets.screwMat);
+      screw.position.set(cx, cy, 0);
+      cassette.add(screw);
+    }
+
+    return cassette;
+  }
+
   private spawnPretzels(): void {
     const configs = PretzelCollectibles.IM_GEFILDE_SPOTS;
 
@@ -666,12 +882,24 @@ export class PretzelCollectibles {
     if (isAllCollected) {
       // 500 bonus points for finding all 5 collectibles!
       this.hud.addBonusScore(50 + 500);
-      this.hud.showTrickBanner(t(this.isTacoTheme ? 'taco.allBonus' : 'pretzel.allBonus'), true);
+      const allKey =
+        this.collectibleTheme === 'taco'
+          ? 'taco.allBonus'
+          : this.collectibleTheme === 'tape'
+            ? 'tape.allBonus'
+            : 'pretzel.allBonus';
+      this.hud.showTrickBanner(t(allKey), true);
     } else {
       // 50 points per collectible
       this.hud.addBonusScore(50);
+      const singleKey =
+        this.collectibleTheme === 'taco'
+          ? 'taco.single'
+          : this.collectibleTheme === 'tape'
+            ? 'tape.single'
+            : 'pretzel.single';
       this.hud.showTrickBanner(
-        t(this.isTacoTheme ? 'taco.single' : 'pretzel.single', {
+        t(singleKey, {
           count: this.collectedCount,
           total: this.totalCount,
         }),
@@ -754,18 +982,24 @@ export class PretzelCollectibles {
   }
 
   public setPark(parkId: string, parkSurface?: ParkSurface): void {
-    const nextIsTaco = parkId === 'pacifica_bowl';
-    if (nextIsTaco !== this.isTacoTheme) {
-      this.isTacoTheme = nextIsTaco;
+    const nextTheme: CollectibleTheme =
+      parkId === 'pacifica_bowl' ? 'taco' : parkId === 'dogtown_pool' ? 'tape' : 'pretzel';
+    if (nextTheme !== this.collectibleTheme) {
+      this.collectibleTheme = nextTheme;
       for (const item of this.items) {
         item.container.remove(item.mesh);
-        const replacement = nextIsTaco ? this.buildTacoMesh() : this.buildPretzelMesh();
+        const replacement =
+          nextTheme === 'taco'
+            ? this.buildTacoMesh()
+            : nextTheme === 'tape'
+              ? this.buildCassetteMesh()
+              : this.buildPretzelMesh();
         item.container.add(replacement);
         item.mesh = replacement;
       }
     }
 
-    if (nextIsTaco) {
+    if (nextTheme === 'taco') {
       PretzelCollectibles.PACIFICA_SPOTS_XZ.forEach((spot, idx) => {
         const item = this.items[idx];
         if (!item) return;
@@ -774,13 +1008,13 @@ export class PretzelCollectibles {
         item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.65), spot.z);
         item.container.position.copy(item.basePos);
       });
-    } else if (parkId === 'dogtown_pool') {
+    } else if (nextTheme === 'tape') {
       PretzelCollectibles.DOGTOWN_SPOTS_XZ.forEach((spot, idx) => {
         const item = this.items[idx];
         if (!item) return;
         const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
         item.name = spot.name;
-        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.68), spot.z);
+        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.72), spot.z);
         item.container.position.copy(item.basePos);
       });
     } else {

@@ -954,6 +954,96 @@ export class FlowLineChallenge {
     new THREE.Vector2(-7.15, -6.15),  // 147 - Finish Gate in NW Clover Bottom
   ];
 
+  /**
+   * 3 Tailored Dogtown Backyard (`dogtown_pool`) Flow Lines:
+   * - Tier 0: Kidney Pool Wall-to-Wall Carve (sweeping high up the turquoise shallow & deep walls)
+   * - Tier 1: Backyard DIY Street Line (Porch Roll-In -> Picnic Table -> DIY Kicker -> Brick Planter Bank -> East Wall-Bank)
+   * - Tier 2: Dogtown Full Yard Transfer (Porch Roll-In drop straight into Deep End carving past the Diving Board -> Planter Bank -> Shallow Return)
+   */
+  public static readonly DOGTOWN_WAYPOINTS_TIER_0: readonly THREE.Vector2[] = [
+    // Tier 0: Kidney Pool Wall-to-Wall Carve
+    // Start Gate ahead of spawn (12.6, -7.2) rolling smoothly into Shallow End
+    new THREE.Vector2(10.60, -4.60),  // 1 - Start Gate on NE Pool Deck
+    new THREE.Vector2(9.40, -2.55),   // 2 - Drop-in over Shallow NE transition
+    new THREE.Vector2(9.55, -0.35),   // 3 - High Shallow East wall
+    new THREE.Vector2(9.85, 1.95),    // 4 - Shallow SE High Wall Apex
+    new THREE.Vector2(8.80, 4.35),    // 5
+    new THREE.Vector2(6.55, 5.75),    // 6 - Shallow South High Wall
+    new THREE.Vector2(3.85, 5.45),    // 7 - Sweeping into Waterfall Waist
+    new THREE.Vector2(1.25, 4.35),    // 8 - Waterfall Drop
+    new THREE.Vector2(-1.45, 4.45),   // 9 - Enter Deep End South pocket
+    new THREE.Vector2(-4.40, 5.75),   // 10 - Deep End South High Wall
+    new THREE.Vector2(-7.55, 5.35),   // 11
+    new THREE.Vector2(-9.85, 3.45),   // 12 - Deep End SW High Wall
+    new THREE.Vector2(-10.80, 0.55),  // 13 - Deep End West High Wall (under Diving Board)
+    new THREE.Vector2(-9.65, -2.75),  // 14 - Deep End NW High Wall
+    new THREE.Vector2(-6.95, -4.85),  // 15 - Deep End North High Wall
+    new THREE.Vector2(-3.65, -4.45),  // 16
+    new THREE.Vector2(-1.15, -2.10),  // 17 - Cut diagonally across Deep Pocket & Waterfall
+    new THREE.Vector2(1.85, -1.85),   // 18
+    new THREE.Vector2(5.15, -2.45),   // 19 - Shallow North High Wall
+    new THREE.Vector2(8.15, -1.75),   // 20
+    new THREE.Vector2(9.85, 0.85),    // 21 - Final Shallow East Wall Carve
+    new THREE.Vector2(8.65, 3.65),    // 22 - Finish Gate in Shallow SE Pocket
+  ];
+
+  public static readonly DOGTOWN_WAYPOINTS_TIER_1: readonly THREE.Vector2[] = [
+    // Tier 1: Backyard DIY Street Line
+    // Porch Roll-In -> Redwood Picnic Table -> DIY Plywood Kicker -> Brick Planter Bank -> East Wall-Bank
+    new THREE.Vector2(6.40, -15.40),  // 1 - Start Gate atop Wooden Porch Roll-In
+    new THREE.Vector2(6.20, -13.20),  // 2 - Speed down Porch Roll-In
+    new THREE.Vector2(4.90, -11.30),  // 3 - Carve West onto North Patio
+    new THREE.Vector2(2.10, -11.65),  // 4 - Approach Redwood Picnic Table
+    new THREE.Vector2(-0.65, -12.35), // 5 - Climb Picnic Table Bench Shoulder
+    new THREE.Vector2(-3.20, -12.60), // 6 - Across Redwood Picnic Tabletop (+0.72m)
+    new THREE.Vector2(-6.10, -12.35), // 7 - Drop off West side of Picnic Table
+    new THREE.Vector2(-9.35, -11.45), // 8 - Line up for DIY Plywood Kicker
+    new THREE.Vector2(-11.85, -10.55),// 9 - Climb DIY Plywood Kicker
+    new THREE.Vector2(-13.40, -9.85), // 10 - Launch off Kicker Peak (+0.85m)
+    new THREE.Vector2(-14.95, -7.10), // 11 - Land cleanly on West Patio
+    new THREE.Vector2(-15.45, -3.20), // 12 - Pump down West Deck
+    new THREE.Vector2(-15.30, 1.40),  // 13
+    new THREE.Vector2(-14.55, 6.20),  // 14
+    new THREE.Vector2(-12.65, 10.40), // 15 - Approach South Brick Planter Bank
+    new THREE.Vector2(-9.20, 13.10),  // 16 - High carve on Brick Planter Bank
+    new THREE.Vector2(-4.40, 14.35),  // 17
+    new THREE.Vector2(1.00, 14.65),   // 18 - Planter Bank Center Apex (+1.25m)
+    new THREE.Vector2(6.40, 14.30),   // 19
+    new THREE.Vector2(11.40, 12.75),  // 20 - Drop off East end of Planter Bank
+    new THREE.Vector2(15.20, 10.15),  // 21 - Approach East Plywood Wall-Bank
+    new THREE.Vector2(17.10, 6.40),   // 22 - High Carve on East Wall-Bank
+    new THREE.Vector2(16.65, 2.15),   // 23 - Drop off toward Concrete Manual Pad
+    new THREE.Vector2(16.25, -1.80),  // 24 - Finish Gate atop Concrete Manual Pad
+  ];
+
+  public static readonly DOGTOWN_WAYPOINTS_TIER_2: readonly THREE.Vector2[] = [
+    // Tier 2: Dogtown Full Yard Transfer
+    // Porch Roll-In Drop -> Deep End Carve Past Diving Board -> South Brick Planter Bank -> East Wall-Bank -> Shallow Pool Return
+    new THREE.Vector2(6.40, -15.60),  // 1 - Start Gate atop Porch Roll-In
+    new THREE.Vector2(5.60, -12.60),  // 2 - Full speed down Porch Roll-In
+    new THREE.Vector2(3.40, -9.60),   // 3 - Diagonal charge toward Deep End
+    new THREE.Vector2(0.10, -7.25),   // 4
+    new THREE.Vector2(-3.65, -5.65),  // 5 - Drop straight over North Deep Coping
+    new THREE.Vector2(-7.25, -4.55),  // 6 - Dive into Deep End (-3.15m)
+    new THREE.Vector2(-9.85, -2.45),  // 7 - High NW Deep Wall
+    new THREE.Vector2(-10.75, 0.55),  // 8 - Carve right past the Diving Board!
+    new THREE.Vector2(-9.65, 3.65),   // 9 - High SW Deep Wall
+    new THREE.Vector2(-6.50, 5.65),   // 10 - Deep South Wall
+    new THREE.Vector2(-2.25, 5.20),   // 11 - Pump toward South Coping Launch
+    new THREE.Vector2(0.40, 8.80),    // 12 - Transfer out onto South Deck
+    new THREE.Vector2(2.60, 13.60),   // 13 - High arc onto South Brick Planter Bank
+    new THREE.Vector2(7.60, 14.15),   // 14 - Ride high across East Planter Bank
+    new THREE.Vector2(12.60, 12.10),  // 15 - Drop toward East Wall-Bank
+    new THREE.Vector2(16.55, 8.60),   // 16 - Whip up East Plywood Wall-Bank
+    new THREE.Vector2(16.80, 4.95),   // 17 - Cut back West toward Pool
+    new THREE.Vector2(13.20, 2.75),   // 18 - Roll back over Shallow East Coping
+    new THREE.Vector2(9.45, 1.35),    // 19 - Drop into Shallow End
+    new THREE.Vector2(6.20, -2.05),   // 20 - Carve Shallow North Wall
+    new THREE.Vector2(1.40, -0.45),   // 21 - Dive down Waterfall Transition
+    new THREE.Vector2(-3.20, 1.65),   // 22 - Carve through Deep Bottom
+    new THREE.Vector2(-6.80, 0.55),   // 23 - Finish Gate in Deep End Center
+  ];
+
   public static readonly NUM_SAMPLE_POINTS = 372;
   public static readonly TUBULAR_SEGMENTS = FlowLineChallenge.NUM_SAMPLE_POINTS - 1; // 371
   public static readonly RADIAL_SEGMENTS = 8;
@@ -1463,18 +1553,9 @@ export class FlowLineChallenge {
       return FlowLineChallenge.PACIFICA_WAYPOINTS_TIER_2;
     }
     if (parkId === 'dogtown_pool') {
-      return [
-        new THREE.Vector2(11.6, -5.2),
-        new THREE.Vector2(8.8, -1.5),
-        new THREE.Vector2(5.8, 3.8),
-        new THREE.Vector2(0.0, 4.4),
-        new THREE.Vector2(-5.5, 4.8),
-        new THREE.Vector2(-9.2, 0.5),
-        new THREE.Vector2(-5.8, -4.0),
-        new THREE.Vector2(0.2, -2.2),
-        new THREE.Vector2(5.8, -2.4),
-        new THREE.Vector2(9.2, 1.6),
-      ];
+      if (tier === 0) return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_0;
+      if (tier === 1) return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_1;
+      return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_2;
     }
     // Default to im_gefilde
     if (tier === 0) return FlowLineChallenge.WAYPOINTS_2D.slice(0, 45);

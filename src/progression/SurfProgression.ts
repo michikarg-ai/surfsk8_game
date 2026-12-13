@@ -85,20 +85,32 @@ interface MissionTemplate {
   unit?: string;
 }
 
-function resolveMissionTextBaseId(baseId: string, isTacoTheme: boolean): string {
-  if (!isTacoTheme) return baseId;
-  if (baseId === 'l1_pretzels_3') return 'l1_tacos_3';
-  if (baseId === 'l3_pretzels_5') return 'l3_tacos_5';
+type CollectibleTheme = 'pretzel' | 'taco' | 'tape';
+
+function getCollectibleTheme(parkId: string): CollectibleTheme {
+  if (parkId === 'pacifica_bowl') return 'taco';
+  if (parkId === 'dogtown_pool') return 'tape';
+  return 'pretzel';
+}
+
+function resolveMissionTextBaseId(baseId: string, theme: CollectibleTheme): string {
+  if (theme === 'taco') {
+    if (baseId === 'l1_pretzels_3') return 'l1_tacos_3';
+    if (baseId === 'l3_pretzels_5') return 'l3_tacos_5';
+  } else if (theme === 'tape') {
+    if (baseId === 'l1_pretzels_3') return 'l1_tapes_3';
+    if (baseId === 'l3_pretzels_5') return 'l3_tapes_5';
+  }
   return baseId;
 }
 
-function getMissionTitle(baseId: string, isTacoTheme = false): string {
-  const resolved = resolveMissionTextBaseId(baseId, isTacoTheme);
+function getMissionTitle(baseId: string, theme: CollectibleTheme = 'pretzel'): string {
+  const resolved = resolveMissionTextBaseId(baseId, theme);
   return t(`mission.${resolved}.title` as TranslationKey);
 }
 
-function getMissionShortTitle(baseId: string, isTacoTheme = false): string {
-  const resolved = resolveMissionTextBaseId(baseId, isTacoTheme);
+function getMissionShortTitle(baseId: string, theme: CollectibleTheme = 'pretzel'): string {
+  const resolved = resolveMissionTextBaseId(baseId, theme);
   return t(`mission.${resolved}.short` as TranslationKey);
 }
 
@@ -200,11 +212,11 @@ export class SurfProgression {
   }
 
   public refreshMissionTexts(): void {
-    const isTacoTheme = this.parkId === 'pacifica_bowl';
+    const theme = getCollectibleTheme(this.parkId);
     for (const m of this.missions) {
       const baseId = m.id.replace(/_lvl\d+$/, '');
-      m.title = getMissionTitle(baseId, isTacoTheme);
-      m.shortTitle = getMissionShortTitle(baseId, isTacoTheme);
+      m.title = getMissionTitle(baseId, theme);
+      m.shortTitle = getMissionShortTitle(baseId, theme);
     }
   }
 
@@ -291,14 +303,14 @@ export class SurfProgression {
 
   private rebuildActiveMissions(): void {
     const templates = this.getTemplatesForLevel(this.state.rankLevel);
-    const isTacoTheme = this.parkId === 'pacifica_bowl';
+    const theme = getCollectibleTheme(this.parkId);
     this.missions = templates.map((tpl) => {
       const done = this.state.completedMissionIds.includes(tpl.id);
       const baseId = tpl.id.replace(/_lvl\d+$/, '');
       return {
         id: tpl.id,
-        title: getMissionTitle(baseId, isTacoTheme),
-        shortTitle: getMissionShortTitle(baseId, isTacoTheme),
+        title: getMissionTitle(baseId, theme),
+        shortTitle: getMissionShortTitle(baseId, theme),
         target: tpl.target,
         progress: done ? tpl.target : 0,
         completed: done,

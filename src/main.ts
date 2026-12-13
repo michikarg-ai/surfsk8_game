@@ -18,6 +18,7 @@ import { PacificDolphinPod } from './world/PacificDolphinPod';
 import { PacificBeachLife } from './world/PacificBeachLife';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
+import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -57,6 +58,7 @@ class SurfskateMunichGame {
   public beachLife: PacificBeachLife;
   public pacificSwellEvent: PacificSwellEvent;
   public tacoChefQuest: PacificTacoChefQuest;
+  public dogtownNeighbor: DogtownNeighborEvent;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -226,7 +228,8 @@ class SurfskateMunichGame {
     this.beachLife = new PacificBeachLife(this.scene);
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.tacoChefQuest = new PacificTacoChefQuest(this.scene, this.parkSurface);
-    this.hud.setOnChefBriefingAccept(() => this.acceptTacoChefBriefing());
+    this.dogtownNeighbor = new DogtownNeighborEvent(this.scene, this.parkSurface);
+    this.hud.setOnChefBriefingAccept(() => this.acceptLiveQuestBriefing());
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
       this.parkSurface,
@@ -360,6 +363,7 @@ class SurfskateMunichGame {
     this.beachLife.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
+    this.dogtownNeighbor.setEnabled(this.landingPage.getSelectedPark().id === 'dogtown_pool');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.parkCrew.rootGroup.visible = initialParkId !== 'dogtown_pool';
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
@@ -405,7 +409,12 @@ class SurfskateMunichGame {
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
-    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
+    this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
+    this.hud.updateTacoQuestStatus(
+      parkId === 'dogtown_pool'
+        ? this.dogtownNeighbor.getHUDState()
+        : this.tacoChefQuest.getHUDState()
+    );
     this.resetPacificaStuntState();
     (this.flowLine as unknown as { refreshSurfaceHeights: (parkId?: string) => void }).refreshSurfaceHeights(
       parkId
@@ -723,11 +732,11 @@ class SurfskateMunichGame {
           return;
         }
 
-        if (this.tacoChefQuest.isBriefingActive()) {
+        if (this.tacoChefQuest.isBriefingActive() || this.dogtownNeighbor.isBriefingActive()) {
           if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape') {
             e.preventDefault();
             this.keys.delete(code);
-            this.acceptTacoChefBriefing();
+            this.acceptLiveQuestBriefing();
             return;
           }
         }
@@ -1137,6 +1146,10 @@ class SurfskateMunichGame {
       this.tacoChefQuest.resetSession();
       this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
     }
+    if (this.dogtownNeighbor.isBriefingActive()) {
+      this.dogtownNeighbor.resetSession();
+      this.hud.updateTacoQuestStatus(this.dogtownNeighbor.getHUDState());
+    }
     this.audio.stopSurfskateAudio();
     this.audio.pause();
     this.audio.playGarageMusic();
@@ -1151,7 +1164,14 @@ class SurfskateMunichGame {
     this.landingPage.show();
   }
 
-  private acceptTacoChefBriefing(): void {
+  private acceptLiveQuestBriefing(): void {
+    if (this.dogtownNeighbor.isBriefingActive()) {
+      if (!this.dogtownNeighbor.acceptBriefing(this.hud.totalScore)) return;
+      this.audio.playManeuverChime();
+      this.hud.updateTacoQuestStatus(this.dogtownNeighbor.getHUDState());
+      this.focusGameSurface(false);
+      return;
+    }
     if (!this.tacoChefQuest.acceptBriefing(this.hud.totalScore)) return;
     this.audio.playManeuverChime();
     this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
@@ -1217,7 +1237,13 @@ class SurfskateMunichGame {
     this.parkCrew.resetSession();
     this.afterHoursWanted.resetSession();
     this.tacoChefQuest.resetSession();
-    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
+    this.dogtownNeighbor.resetSession();
+    const curParkId = this.parkSurface.getParkId();
+    this.hud.updateTacoQuestStatus(
+      curParkId === 'dogtown_pool'
+        ? this.dogtownNeighbor.getHUDState()
+        : this.tacoChefQuest.getHUDState()
+    );
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
     this.jetwashCooldown = 0;
@@ -1711,7 +1737,8 @@ class SurfskateMunichGame {
     const prevSkaterX = this.controller.position.x;
     const prevSkaterZ = this.controller.position.z;
 
-    const isChefBriefingPaused = this.tacoChefQuest.isBriefingActive();
+    const isChefBriefingPaused =
+      this.tacoChefQuest.isBriefingActive() || this.dogtownNeighbor.isBriefingActive();
     const input = this.buildInputState(timeSec);
     if (!isChefBriefingPaused) {
     this.controller.update(dt, input, (ev) => {
@@ -1724,6 +1751,7 @@ class SurfskateMunichGame {
       this.hud.onManeuver(effectiveEv);
       this.progression.onManeuver(effectiveEv, inHotSpot);
       this.tacoChefQuest.notifyManeuver(effectiveEv);
+      this.dogtownNeighbor.notifyManeuver(effectiveEv);
       this.syncProgressionUI();
       if (this.inOutlawSpotlight && effectiveEv.points > 0) {
         const esc = this.afterHoursWanted.notifyTrickLanded(effectiveEv.points);
@@ -1793,6 +1821,7 @@ class SurfskateMunichGame {
       );
       this.hud.triggerPumpPulse(this.controller.lastPumpType);
       this.tacoChefQuest.notifyPump();
+      this.dogtownNeighbor.notifyPump();
       this.firstRunDrill.notifyPump(this.controller.lastPumpType);
     }
     if (this.controller.kickPushSoundSeq !== this.lastKickPushSoundSeq) {
@@ -1921,6 +1950,15 @@ class SurfskateMunichGame {
             }
           }
         }
+      }
+      if (
+        activeParkId === 'dogtown_pool' &&
+        !wasGroundedBeforeUpdate &&
+        this.controller.isGrounded &&
+        !this.controller.isBailing &&
+        prevAirTime >= 0.24
+      ) {
+        this.dogtownNeighbor.notifyAirLanding(prevAirTime);
       }
       if (this.parkSurface.getParkId() !== 'dogtown_pool') {
         const crewState = this.parkCrew.update(dt, this.controller.position, this.controller.speed);
@@ -2061,7 +2099,48 @@ class SurfskateMunichGame {
     if (tacoEvents.justExpired) {
       this.hud.showMissionToast('🌮 ORDER COLD — ROLL BY FOR NEXT SPECIAL');
     }
-    this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
+
+    const neighborEvents = this.dogtownNeighbor.update(
+      dt,
+      this.controller.position,
+      isGameplayActive,
+      this.controller.isBailing,
+      this.hud.totalScore
+    );
+    if (neighborEvents.justOpenedBriefing) {
+      this.audio.playNeighborHeyAlert();
+      this.keys.clear();
+    }
+    if (neighborEvents.justStarted) {
+      this.audio.playNeighborHeyAlert();
+      this.hud.showTrickBanner(
+        `🤬 MR. HENDERSON: ${neighborEvents.startedSummary}!`,
+        false,
+        'hype'
+      );
+    }
+    if (neighborEvents.justCompletedObjective && !neighborEvents.justCompletedQuest) {
+      this.audio.playManeuverChime();
+    }
+    if (neighborEvents.justCompletedQuest) {
+      this.hud.awardBonusPoints(
+        neighborEvents.rewardPts,
+        `🛹 DOGTOWN LEGEND! +${formatNum(neighborEvents.rewardPts)}`
+      );
+      this.controller.flowMeter = Math.min(100, this.controller.flowMeter + neighborEvents.flowBoost);
+      this.progression.recordSessionScore(this.hud.totalScore);
+      this.syncProgressionUI();
+      this.audio.playDogtownVictoryHorn();
+    }
+    if (neighborEvents.justExpired) {
+      this.hud.showMissionToast('🤬 COPS CALLED — ROLL BY THE FENCE TO TRY AGAIN!');
+    }
+
+    this.hud.updateTacoQuestStatus(
+      activeParkId === 'dogtown_pool'
+        ? this.dogtownNeighbor.getHUDState()
+        : this.tacoChefQuest.getHUDState()
+    );
 
     this.surfCamera.update(realDt, this.controller, this.parkSurface);
     this.worldScene.updateLensFlare(this.surfCamera.camera, realDt, timeSec, this.parkSurface);

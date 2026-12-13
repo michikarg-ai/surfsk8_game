@@ -1875,4 +1875,98 @@ export class SurfAudio {
     bellOsc.start(bellT0);
     bellOsc.stop(bellT0 + 0.56);
   }
+
+  /**
+   * Grumpy 1970s neighbor double-honk / megaphone alert ("HEY!!") when Mr. Henderson
+   * spots you peeking into his drained Dogtown backyard pool.
+   */
+  public playNeighborHeyAlert(): void {
+    if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+
+    const bursts: Array<{ t: number; fStart: number; fEnd: number; dur: number }> = [
+      { t: 0.0, fStart: 310, fEnd: 245, dur: 0.13 },
+      { t: 0.16, fStart: 365, fEnd: 270, dur: 0.19 },
+    ];
+    for (const b of bursts) {
+      const t0 = now + b.t;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(b.fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(b.fEnd, t0 + b.dur);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(920, t0);
+      filter.Q.setValueAtTime(2.6, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.20, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + b.dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + b.dur + 0.03);
+    }
+  }
+
+  /**
+   * Retro 1970s Dogtown victory horn + triumphant chime played when the rider
+   * beats Mr. Henderson's backyard challenge ("DOGTOWN LEGEND! +2,500 PTS").
+   */
+  public playDogtownVictoryHorn(): void {
+    if (!this.ctx || this.isMuted || this.isPaused || !this.masterGain) return;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const master = this.masterGain;
+    const now = ctx.currentTime;
+
+    // Groovy 1970s brass horn riff (E4 -> G4 -> A4 -> B4 -> E5)
+    const notes: Array<{ freq: number; t: number; dur: number; amp: number }> = [
+      { freq: 329.63, t: 0.0, dur: 0.13, amp: 0.15 },
+      { freq: 392.0, t: 0.09, dur: 0.13, amp: 0.16 },
+      { freq: 440.0, t: 0.18, dur: 0.14, amp: 0.17 },
+      { freq: 493.88, t: 0.27, dur: 0.18, amp: 0.18 },
+      { freq: 659.25, t: 0.37, dur: 0.46, amp: 0.21 },
+    ];
+    for (const n of notes) {
+      const t0 = now + n.t;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(n.freq, t0);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2100, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(n.amp, t0 + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.04);
+    }
+
+    // Crisp victory shimmer chime
+    const chimeT0 = now + 0.37;
+    const chimeOsc = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    chimeOsc.type = 'triangle';
+    chimeOsc.frequency.setValueAtTime(1975.53, chimeT0);
+    chimeGain.gain.setValueAtTime(0.0001, chimeT0);
+    chimeGain.gain.exponentialRampToValueAtTime(0.16, chimeT0 + 0.008);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0001, chimeT0 + 0.50);
+    chimeOsc.connect(chimeGain);
+    chimeGain.connect(master);
+    chimeOsc.start(chimeT0);
+    chimeOsc.stop(chimeT0 + 0.54);
+  }
 }

@@ -135,38 +135,36 @@ def evaluate_surface_details(x, z):
     # Guard mask so backyard deck objects never distort the pool coping lip
     pool_guard = smoothstep5((d_pool - 0.55) / 1.15)
 
-    # 2. Skateable Object #1: Wooden Porch Roll-In Ramp (NE patio: x in [2.6, 10.2], z in [-18.2, -9.2])
-    # Slopes smoothly from raised ranch house porch (+1.15m at z=-17.5) down to deck (0.0m at z=-9.4)
-    porch_lat = 1.0 - smoothstep5((np.abs(x - 6.4) - 1.95) / 1.80)
-    porch_ramp = smoothstep5((-9.4 - z) / 6.8)  # 0 at z=-9.4 -> 1 at z=-16.2
-    porch_back = 1.0 - smoothstep5((-18.2 - z) / 1.8)  # stays +1.15m up to house wall
-    porch_y = 1.15 * porch_lat * porch_ramp * porch_back * pool_guard
-    porch_mask = porch_lat * smoothstep5((-9.2 - z) / 0.8) * pool_guard
+    # 2. Skateable Object #1: Crisp Planar Wooden Porch Roll-In Ramp (NE patio: x in [3.4, 9.4], z in [-18.6, -9.4])
+    # Pure linear planar incline from y=0.0m at z=-9.4 up to y=1.08m at z=-16.2, flat porch deck to z=-18.6
+    porch_z_in = (z <= -9.4) & (z >= -18.6)
+    porch_lin = 1.08 * np.clip((-9.4 - z) / 6.8, 0.0, 1.0)
+    porch_main = np.abs(x - 6.4) <= 2.20
+    porch_ledge = (np.abs(x - 6.4) > 2.20) & (np.abs(x - 6.4) <= 3.00)
+    porch_y = np.where(porch_z_in & porch_main, porch_lin, np.where(porch_z_in & porch_ledge, 0.5 * porch_lin, 0.0))
+    porch_mask = (porch_z_in & (np.abs(x - 6.4) <= 3.00)).astype(np.float64)
 
-    # 3. Skateable Object #2: DIY Plywood Launch Ramp / Kicker on Cinderblocks (NW deck)
-    # Centered at (-12.4, -10.2), rotated +22 deg so it faces SE toward the pool/patio
+    # 3. Skateable Object #2: Crisp Planar DIY Plywood Kicker on Cinderblocks (NW deck: (-12.4, -10.2), rot -22 deg)
     kx = x - (-12.4)
     kz = z - (-10.2)
     kang = math.radians(-22.0)
     ck, sk = math.cos(kang), math.sin(kang)
-    ku = kx * ck + kz * sk   # along kicker (+ku = down the ramp toward SE, -ku = high back)
+    ku = kx * ck + kz * sk   # +ku = down ramp toward SE (+2.10 -> -1.10), -ku = high back
     kv = -kx * sk + kz * ck  # lateral width
-    kicker_lat = 1.0 - smoothstep5((np.abs(kv) - 1.25) / 1.50)
-    # Smooth curved quarter/kicker rise from ku=+2.2 (0m) to ku=-1.4 (+0.85m), rolling smoothly off behind
-    kicker_rise = smoothstep5((2.2 - ku) / 3.3)
-    kicker_fall = 1.0 - smoothstep5((-1.4 - ku) / 1.80)
-    kicker_y = 0.85 * kicker_lat * kicker_rise * kicker_fall * pool_guard
-    kicker_mask = kicker_lat * smoothstep5((2.3 - ku) / 0.4) * (1.0 - smoothstep5((-1.6 - ku) / 0.4)) * pool_guard
+    kicker_lin = 0.72 * np.clip((2.10 - ku) / 3.20, 0.0, 1.0)
+    kicker_main = (ku <= 2.10) & (ku >= -1.45) & (np.abs(kv) <= 1.35)
+    kicker_step = (ku <= 2.10) & (ku >= -2.07) & (np.abs(kv) <= 1.97) & (~kicker_main)
+    kicker_y = np.where(kicker_main, kicker_lin, np.where(kicker_step, 0.5 * kicker_lin, 0.0))
+    kicker_mask = (kicker_main | kicker_step).astype(np.float64)
 
-    # 4. Skateable Object #3: Skateable Redwood Picnic Table (North-Central patio: (-3.2, -12.6))
-    # Wide flat tabletop (+0.72m) with smooth bench-to-tabletop roll-up shoulders
+    # 4. Skateable Object #3: Crisp Planar Redwood Picnic Table (North-Central patio: (-3.2, -12.6))
+    # Flat rectangular tabletop (+0.72m) flanked by flat rectangular side benches & end steps (+0.36m)
     ptx = x - (-3.2)
     ptz = z - (-12.6)
-    pt_len = 1.0 - smoothstep5((np.abs(ptx) - 1.55) / 1.65)
-    pt_top_z = 1.0 - smoothstep5((np.abs(ptz) - 0.50) / 1.35)
-    pt_bench_z = 1.0 - smoothstep5((np.abs(ptz) - 1.15) / 1.20)
-    picnic_y = (0.36 * pt_bench_z + 0.36 * pt_top_z) * pt_len * pool_guard
-    picnic_mask = pt_len * pt_bench_z * pool_guard
+    pt_table = (np.abs(ptx) <= 1.60) & (np.abs(ptz) <= 0.55)
+    pt_bench = (np.abs(ptx) <= 2.15) & (np.abs(ptz) <= 1.25) & (~pt_table)
+    picnic_y = np.where(pt_table, 0.72, np.where(pt_bench, 0.36, 0.0))
+    picnic_mask = (pt_table | pt_bench).astype(np.float64)
 
     # 5. Skateable Object #4: Raised Brick Garden Planter Bank & Sloped Retaining Wall (South perimeter)
     # Runs along South fence (z in [10.8, 18.2], x in [-11.5, 13.5]), rising smoothly to +1.30m
@@ -183,13 +181,17 @@ def evaluate_surface_details(x, z):
     manpad_y = 0.34 * mp_x * mp_z * pool_guard
     manpad_mask = mp_x * mp_z * pool_guard
 
-    # 7. Skateable Object #5b: Tilted Plywood Wall-Bank against East Fence (x in [14.8, 20.0], z in [2.6, 10.2])
-    eb_z = 1.0 - smoothstep5((np.abs(z - 6.4) - 2.4) / 1.95)
-    eb_rise = smoothstep5((x - 14.8) / 3.4)
-    east_bank_y = 1.05 * eb_z * eb_rise * pool_guard
-    east_bank_mask = eb_z * smoothstep5((x - 14.6) / 0.9) * pool_guard
+    # 7. Skateable Object #5b: Crisp Planar Plywood Wall-Bank against East Fence (x in [15.4, 20.6], z in [2.55, 10.25])
+    eb_x_in = (x >= 15.4) & (x <= 20.6)
+    eb_lin = 0.98 * np.clip((x - 15.4) / 4.2, 0.0, 1.0)
+    eb_main = np.abs(z - 6.4) <= 3.20
+    eb_ledge = (np.abs(z - 6.4) > 3.20) & (np.abs(z - 6.4) <= 3.85)
+    east_bank_y = np.where(eb_x_in & eb_main, eb_lin, np.where(eb_x_in & eb_ledge, 0.5 * eb_lin, 0.0))
+    east_bank_mask = (eb_x_in & (np.abs(z - 6.4) <= 3.85)).astype(np.float64)
 
-    # Combine all elevated backyard objects smoothly via max-like blend so none stack awkwardly
+    wood_footprint = np.maximum.reduce([porch_mask, kicker_mask, picnic_mask, east_bank_mask])
+
+    # Combine all elevated backyard objects cleanly
     objects_y = np.maximum.reduce([porch_y, kicker_y, picnic_y, bank_y, manpad_y, east_bank_y])
 
     # Backyard concrete deck vs outer suburban yard apron (outside fence)
@@ -213,6 +215,7 @@ def evaluate_surface_details(x, z):
         "bank_mask": bank_mask,
         "manpad_mask": manpad_mask,
         "east_bank_mask": east_bank_mask,
+        "wood_footprint": wood_footprint,
         "porch_y": porch_y,
         "kicker_y": kicker_y,
         "picnic_y": picnic_y,
@@ -318,6 +321,11 @@ def dilate_alpha_rgb(rgba, iterations=6):
 def srgb_to_linear(c):
     c = np.asarray(c, dtype=np.float64)
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c):
+    c = np.clip(np.asarray(c, dtype=np.float64), 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * (c ** (1.0 / 2.4)) - 0.055)
 
 
 def numpy_to_blender_image(name, arr, non_color=False):
@@ -562,50 +570,245 @@ def generate_wood_and_brick_textures():
 
 
 def generate_palm_textures():
-    # Crisp 512x512 alpha-masked Washingtonia palm fan frond + 256x256 bark
-    s = 512
-    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
-    u = (xx + 0.5) / s
-    v = (yy + 0.5) / s
-    # Stem base at (u=0.5, v=0.06)
-    dx = (u - 0.5) * 2.0
-    dy = (v - 0.08) * 1.12
+    """
+    Exact Pacifica photorealistic Southern California Washingtonia robusta fan-palm PBR textures:
+      1. Bark Albedo + Normal (512x1024) + Roughness (256x512):
+         Sun-bleached silvery-tan / weathered driftwood-grey trunk with horizontal growth-ring scars
+         on lower/mid trunk and criss-crossed diamond leaf-base scars below the petticoat.
+      2. Thatch Skirt RGBA (512x512) + Normal (512x512):
+         Multi-layered shaggy dried dead-fan ribbons in weathered driftwood-grey & straw-brown.
+      3. Palmate Fan-Frond RGBA (1024x1024) + Normal (1024x1024) + Roughness (512x512):
+         Slender thorny petiole -> triangular hastula -> 52 sharply V-pleated costapalmate
+         leaflets across a ~260 deg fan with split drooping tips, dried-tan tip browning,
+         fine longitudinal veins, and delicate hanging Washingtonia marginal threads.
+    """
+    # --- 1. Sun-Bleached Ringed & Diamond-Scarred Palm Bark (512x1024 + 256x512 Roughness) ---
+    bw, bh = 512, 1024
+    yy, xx = np.mgrid[0:bh, 0:bw].astype(np.float32)
+    bu = (xx + 0.5) / bw
+    bv = 1.0 - (yy + 0.5) / bh
+
+    n_macro = periodic_fbm(bh, bw, base_freq=6, octaves=4, seed=702)
+    n_mid = periodic_fbm(bh, bw, base_freq=24, octaves=4, seed=701)
+    n_fine = periodic_fbm(bh, bw, base_freq=96, octaves=3, seed=705)
+
+    ring_phase = bv * 68.0 + 0.35 * n_macro + 0.14 * np.sin(bu * math.tau * 2.0) + 0.08 * n_mid
+    ring_frac = np.mod(ring_phase, 1.0)
+    rings = np.sin(ring_phase * math.tau)
+    ring_scar = np.exp(-((ring_frac - 0.5) / 0.13) ** 2)
+    ring_lip = np.exp(-((ring_frac - 0.36) / 0.10) ** 2)
+
+    root_mask = 1.0 - smoothstep5((bv - 0.025) / 0.10)
+    fibers = np.sin(bu * math.tau * 44.0 + 2.8 * n_mid + 0.8 * n_fine)
+    root_fissures = np.clip(-np.sin(bu * math.tau * 28.0 + 3.2 * n_macro), 0.0, 1.0) * root_mask
+
+    diamond_mask = smoothstep5((bv - 0.78) / 0.07)
+    d1 = np.abs(np.mod(bu * 9.0 + bv * 48.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    d2 = np.abs(np.mod(bu * 9.0 - bv * 48.0 + 0.18 * n_mid, 1.0) - 0.5) * 2.0
+    diamond_ridge = np.exp(-((np.minimum(d1, d2)) / 0.22) ** 2)
+    diamond_pocket = np.clip(np.minimum(d1, d2) - 0.35, 0.0, 0.65)
+
+    h_bark = (
+        (0.32 * rings + 0.28 * ring_lip - 0.52 * ring_scar + 0.22 * fibers + 0.18 * n_mid) * (1.0 - 0.65 * diamond_mask)
+        + (0.65 * diamond_ridge - 0.45 * diamond_pocket + 0.16 * n_fine) * diamond_mask
+        - 0.65 * root_fissures
+        + 0.10 * n_fine
+    )
+
+    sun_bleach = 0.05 * np.sin(bu * math.tau + 0.4) + 0.04 * n_macro
+    sand_dust = np.exp(-(bv / 0.042) ** 2)
+    crevice = np.clip(0.55 * ring_scar * (1.0 - 0.6 * diamond_mask) + 0.50 * diamond_pocket * diamond_mask + 0.55 * root_fissures, 0.0, 1.0)
+
+    bark_r = 0.68 + sun_bleach + 0.04 * ring_lip + 0.03 * fibers + 0.04 * diamond_ridge * diamond_mask - 0.17 * crevice + 0.09 * sand_dust
+    bark_g = 0.64 + sun_bleach + 0.038 * ring_lip + 0.025 * fibers + 0.03 * diamond_ridge * diamond_mask - 0.16 * crevice + 0.05 * sand_dust
+    bark_b = 0.58 + sun_bleach * 0.9 + 0.032 * ring_lip + 0.02 * fibers + 0.02 * diamond_ridge * diamond_mask - 0.15 * crevice - 0.01 * sand_dust
+
+    bark_albedo = np.clip(np.stack([bark_r, bark_g, bark_b], axis=-1), 0.0, 1.0).astype(np.float32)
+    bark_normal = height_to_normal(h_bark, strength=2.8, periodic=True)
+    bark_rough_val = np.clip(0.79 + 0.15 * crevice + 0.05 * n_mid - 0.04 * ring_lip, 0.72, 0.96)
+    bark_rough_small = bark_rough_val[::2, ::2]
+    bark_rough = np.repeat(bark_rough_small[:, :, None], 3, axis=-1).astype(np.float32)
+
+    # --- 2. Multi-Layered Shaggy Dried-Frond Petticoat Thatch (512x512 RGBA + Normal) ---
+    ts = 512
+    tyy, txx = np.mgrid[0:ts, 0:ts].astype(np.float32)
+    tu = (txx + 0.5) / ts
+    tv = (tyy + 0.5) / ts
+
+    thatch_noise = periodic_fbm(ts, ts, base_freq=16, octaves=4, seed=703)
+    thatch_fine = periodic_fbm(ts, ts, base_freq=64, octaves=3, seed=706)
+
+    strip_phase = tu * 24.0 + 0.16 * np.sin(tv * 7.5 + tu * math.tau) + 0.24 * thatch_noise
+    strip_id = np.floor(strip_phase)
+    strip_f = np.abs(strip_phase - strip_id - 0.5) * 2.0
+    strip_hash = np.sin(strip_id * 19.31 + 0.5) * 0.5 + 0.5
+    strip_len = 0.62 + 0.35 * strip_hash
+    taper = np.clip(1.0 - smoothstep5((tv - 0.28) / 0.60) * 0.78, 0.08, 1.0)
+    in_coarse = (strip_f < taper) & (tv < strip_len)
+
+    fine_phase = tu * 56.0 + 0.22 * thatch_noise + 0.08 * thatch_fine
+    fine_id = np.floor(fine_phase)
+    fine_f = np.abs(fine_phase - fine_id - 0.5) * 2.0
+    fine_hash = np.sin(fine_id * 37.17 + 1.3) * 0.5 + 0.5
+    fine_len = 0.68 + 0.30 * fine_hash
+    in_fine = (fine_f < (0.62 * (1.0 - 0.55 * tv))) & (tv < fine_len)
+
+    in_collar = tv < (0.20 + 0.06 * thatch_noise)
+    alpha_th = np.where(in_collar | in_coarse | in_fine, 1.0, 0.0).astype(np.float32)
+
+    pleat_rib = 0.5 + 0.5 * np.cos(strip_f * math.pi * 4.0)
+    weathered = smoothstep5((tv - 0.32) / 0.56) * (0.45 + 0.55 * strip_hash)
+    th_lum = (0.62 + 0.08 * thatch_noise + 0.04 * thatch_fine - 0.14 * strip_f + 0.06 * pleat_rib) * 0.84
+    th_r = th_lum * (1.07 - 0.09 * weathered) + 0.05 * (1.0 - tv)
+    th_g = th_lum * (0.89 - 0.01 * weathered) + 0.025 * (1.0 - tv)
+    th_b = th_lum * (0.60 + 0.18 * weathered)
+
+    th_rgb = np.stack([np.clip(th_r, 0, 1), np.clip(th_g, 0, 1), np.clip(th_b, 0, 1)], axis=-1)
+    th_rgb = np.where(alpha_th[:, :, None] > 0.5, th_rgb, 0.0)
+    th_rgba = np.concatenate([th_rgb, alpha_th[:, :, None]], axis=-1).astype(np.float32)
+    th_rgba = dilate_alpha_rgb(th_rgba, iterations=6)
+
+    h_thatch = (0.55 * (1.0 - strip_f) + 0.25 * pleat_rib + 0.20 * thatch_fine) * alpha_th
+    th_normal = height_to_normal(h_thatch, strength=2.6, periodic=True)
+
+    # --- 3. 1024x1024 Photorealistic Palmate Fan-Frond Suite (RGBA + Normal + 512 Roughness) ---
+    fs = 1024
+    fyy, fxx = np.mgrid[0:fs, 0:fs].astype(np.float32)
+    px = (fxx + 0.5) / fs - 0.5
+    py = 1.0 - (fyy + 0.5) / fs
+
+    hastula_y = 0.28
+    dx = px
+    dy = py - hastula_y
     r = np.hypot(dx, dy)
-    ang = np.arctan2(dx, np.maximum(dy, 1e-4))  # 0 = straight up, +-pi/2 = sides
+    theta = np.arctan2(dx, dy)
 
-    n_fingers = 17.0
-    finger_phase = np.abs(np.sin(ang * n_fingers * 0.5))
-    r_env = 0.88 * np.cos(np.clip(ang * 0.85, -1.42, 1.42)) ** 0.55
-    in_fan = (dy > 0.0) & (r < r_env) & (np.abs(ang) < 1.38)
-    # Solid palm center + split serrated fingers near tips
-    split_start = 0.42 * r_env
-    finger_cut = np.where(r > split_start, finger_phase > (0.20 + 0.45 * np.clip((r - split_start) / np.maximum(0.05, r_env - split_start), 0.0, 1.0)), True)
-    petiole = (np.abs(dx) < 0.055 * (1.0 - v * 0.5)) & (v < 0.30)
-    alpha = ((in_fan & finger_cut) | petiole).astype(np.float32)
+    pet_t = np.clip(py / hastula_y, 0.0, 1.0)
+    pet_half_w = 0.028 * (1.0 - 0.36 * pet_t)
+    thorn_wave = np.clip(np.sin((py - 0.025) * 145.0 - np.abs(dx) * 40.0), 0.0, 1.0) ** 10
+    thorn = 0.014 * thorn_wave * (py > 0.03) * (py < hastula_y - 0.025)
+    in_petiole = (py <= hastula_y + 0.015) & (np.abs(dx) <= (pet_half_w + thorn))
+    in_thorn = (py <= hastula_y - 0.02) & (np.abs(dx) > pet_half_w) & (np.abs(dx) <= (pet_half_w + thorn))
 
-    vein = periodic_fbm(s, s, base_freq=24, octaves=3, seed=461)
-    tip_sun = smoothstep5((r - 0.55) / 0.35)
-    frond_rgba = np.zeros((s, s, 4), dtype=np.float32)
-    frond_rgba[:, :, 0] = np.clip(0.18 + 0.16 * tip_sun + 0.04 * vein, 0.0, 1.0)
-    frond_rgba[:, :, 1] = np.clip(0.38 + 0.08 * tip_sun + 0.05 * vein, 0.0, 1.0)
-    frond_rgba[:, :, 2] = np.clip(0.14 + 0.03 * vein, 0.0, 1.0)
-    frond_rgba[:, :, 3] = alpha
+    hast_t = np.clip((py - (hastula_y - 0.03)) / 0.095, 0.0, 1.0)
+    hast_half_w = np.where(hast_t < 0.55, 0.018 + 0.042 * (hast_t / 0.55), 0.060 * (1.0 - (hast_t - 0.55) / 0.45))
+    in_hastula = (py >= hastula_y - 0.03) & (py <= hastula_y + 0.065) & (np.abs(dx) <= hast_half_w)
+
+    max_ang = math.radians(130.0)
+    n_rays = 52.0
+    theta_curved = theta + 0.016 * np.sin(theta * 2.2) * np.clip(r / 0.55, 0.0, 1.0) ** 1.6
+    ang_norm = (theta_curved + max_ang) / (2.0 * max_ang)
+    ray_pos = ang_norm * n_rays
+    ray_idx = np.floor(ray_pos)
+    ray_frac = np.abs(ray_pos - ray_idx - 0.5) * 2.0
+
+    ray_hash = np.sin(ray_idx * 41.23 + 1.7) * 0.5 + 0.5
+    ray_hash2 = np.cos(ray_idx * 73.19 + 0.4) * 0.5 + 0.5
+
+    ang_ratio = np.abs(theta) / max_ang
+    r_base_env = 0.67 - 0.22 * (ang_ratio ** 1.15) - 0.13 * (ang_ratio ** 2.4)
+    r_env = r_base_env * (0.87 + 0.13 * ray_hash + 0.03 * np.sin(ray_idx * 9.7))
+    r_norm = r / np.maximum(0.03, r_env)
+
+    split_t = np.clip((r_norm - 0.34) / 0.66, 0.0, 1.0)
+    tip_taper = np.clip((1.0 - r_norm) / 0.06, 0.0, 1.0)
+    leaflet_half_w = (1.0 - (split_t ** 0.84) * 0.88) * (0.25 + 0.75 * tip_taper)
+    clear_of_pet = (dy > -0.02) | (np.abs(dx) > pet_half_w + 0.025)
+    in_blade = (
+        (np.abs(theta) <= max_ang)
+        & (r >= 0.008)
+        & (r_norm <= 1.0)
+        & (ray_frac <= leaflet_half_w)
+        & clear_of_pet
+    )
+
+    thread_ang_off = 0.045 * np.sin(r * 36.0 + ray_idx * 2.7)
+    thread_dist = np.abs((ray_frac - leaflet_half_w) - thread_ang_off * 0.45)
+    has_thread = (np.sin(ray_idx * 17.9 + 0.8) > 0.10)
+    in_thread = (
+        has_thread
+        & (np.abs(theta) <= max_ang * 0.90)
+        & (r_norm >= 0.34)
+        & (r_norm <= 0.56)
+        & (thread_dist < 0.095)
+        & (~in_blade)
+        & clear_of_pet
+    )
+
+    alpha_frond = np.where(in_petiole | in_hastula | in_blade | in_thread, 1.0, 0.0).astype(np.float32)
+
+    pleat_v = 1.0 - (ray_frac ** 0.88)
+    midrib = np.exp(-(ray_frac / 0.14) ** 2)
+    veins = 0.5 + 0.5 * np.cos(ray_frac * math.pi * 10.0)
+    n_leaf = periodic_fbm(fs, fs, base_freq=8, octaves=3, seed=704)
+
+    core_dark = np.exp(-(r_norm / 0.25) ** 2) * 0.12
+    tip_brown = smoothstep5((r_norm - 0.78) / 0.22) * (0.45 + 0.55 * ray_hash2)
+
+    # Calibrated Pacifica coastal olive palette (matches Pacifica_Palm_Fronds + 0x4b5944 tint)
+    b_r = 0.50 + 0.18 * pleat_v + 0.06 * midrib + 0.03 * n_leaf + 0.025 * ray_hash - core_dark * 0.8
+    b_g = 0.55 + 0.15 * pleat_v + 0.05 * midrib + 0.03 * n_leaf + 0.025 * ray_hash - core_dark * 0.5
+    b_b = 0.25 + 0.08 * pleat_v + 0.02 * midrib + 0.015 * n_leaf - core_dark * 0.4
+
+    b_r = b_r * (1.0 - 0.50 * tip_brown) + 0.70 * (0.50 * tip_brown)
+    b_g = b_g * (1.0 - 0.52 * tip_brown) + 0.57 * (0.52 * tip_brown)
+    b_b = b_b * (1.0 - 0.50 * tip_brown) + 0.32 * (0.50 * tip_brown)
+
+    pet_profile = np.sqrt(np.clip(1.0 - (np.abs(dx) / np.maximum(1e-4, pet_half_w)) ** 2, 0.0, 1.0))
+    pet_fib = 0.03 * np.sin(dx * 520.0 + 4.0 * n_leaf)
+    p_r = 0.50 + 0.10 * pet_profile + pet_fib
+    p_g = 0.44 + 0.08 * pet_profile + pet_fib
+    p_b = 0.26 + 0.05 * pet_profile + pet_fib
+
+    is_stalk = in_petiole | in_hastula
+    fr_r = np.where(is_stalk, p_r, b_r)
+    fr_g = np.where(is_stalk, p_g, b_g)
+    fr_b = np.where(is_stalk, p_b, b_b)
+
+    fr_r = np.where(in_thorn, 0.38, fr_r)
+    fr_g = np.where(in_thorn, 0.25, fr_g)
+    fr_b = np.where(in_thorn, 0.14, fr_b)
+    fr_r = np.where(in_thread, 0.72, fr_r)
+    fr_g = np.where(in_thread, 0.63, fr_g)
+    fr_b = np.where(in_thread, 0.42, fr_b)
+
+    # Apply Pacifica's coastal olive calibration (0x4b5944 -> sRGB [0.46, 0.54, 0.42] linear-balanced)
+    # directly into the texture so Dogtown palms match Pacifica's exact coastal olive tone!
+    fr_r = fr_r * 0.52
+    fr_g = fr_g * 0.58
+    fr_b = fr_b * 0.46
+
+    fr_rgb = np.stack([np.clip(fr_r, 0, 1), np.clip(fr_g, 0, 1), np.clip(fr_b, 0, 1)], axis=-1)
+    fr_rgb = np.where(alpha_frond[:, :, None] > 0.5, fr_rgb, 0.0)
+    frond_rgba = np.concatenate([fr_rgb, alpha_frond[:, :, None]], axis=-1).astype(np.float32)
     frond_rgba = dilate_alpha_rgb(frond_rgba, iterations=8)
-    frond_img = numpy_to_blender_image("Dogtown_PalmFrond_Albedo", frond_rgba, non_color=False)
 
-    bs = 256
-    byy, bxx = np.mgrid[0:bs, 0:bs].astype(np.float32)
-    bv = (byy + 0.5) / bs
-    bn = periodic_fbm(bs, bs, base_freq=12, octaves=4, seed=462)
-    ring = np.sin(bv * 18.0 * math.tau + bn * 2.5) * 0.5 + 0.5
-    bark_rgb = np.stack([
-        np.clip(0.32 + 0.08 * ring + 0.05 * bn, 0.0, 1.0),
-        np.clip(0.25 + 0.06 * ring + 0.04 * bn, 0.0, 1.0),
-        np.clip(0.19 + 0.05 * ring + 0.03 * bn, 0.0, 1.0),
-    ], axis=-1).astype(np.float32)
-    bark_img = numpy_to_blender_image("Dogtown_PalmBark_Albedo", bark_rgb, non_color=False)
-    bark_norm = numpy_to_blender_image("Dogtown_PalmBark_Normal", height_to_normal(ring * 0.6 + bn * 0.4, strength=3.0), non_color=True)
-    return frond_img, bark_img, bark_norm
+    h_frond = (
+        (0.84 * pleat_v + 0.18 * midrib + 0.09 * veins + 0.04 * n_leaf) * in_blade
+        + (0.55 * pet_profile + 0.10 * n_leaf) * is_stalk
+        + 0.25 * in_thread
+    )
+    frond_normal = height_to_normal(h_frond, strength=3.2, periodic=False)
+
+    rough_full = (
+        (0.46 - 0.10 * pleat_v + 0.05 * (1.0 - pleat_v) + 0.32 * tip_brown) * in_blade
+        + 0.76 * is_stalk
+        + 0.82 * in_thread
+        + 0.52 * (1.0 - alpha_frond)
+    )
+    rough_512 = np.clip(rough_full[::2, ::2], 0.32, 0.90)
+    frond_rough = np.repeat(rough_512[:, :, None], 3, axis=-1).astype(np.float32)
+
+    return (
+        numpy_to_blender_image("Dogtown_PalmBark_Albedo", bark_albedo, non_color=False),
+        numpy_to_blender_image("Dogtown_PalmBark_Normal", bark_normal, non_color=True),
+        numpy_to_blender_image("Dogtown_PalmBark_Roughness", bark_rough, non_color=True),
+        numpy_to_blender_image("Dogtown_PalmThatch_RGBA", th_rgba, non_color=False),
+        numpy_to_blender_image("Dogtown_PalmThatch_Normal", th_normal, non_color=True),
+        numpy_to_blender_image("Dogtown_PalmFrond_RGBA", frond_rgba, non_color=False),
+        numpy_to_blender_image("Dogtown_PalmFrond_Normal", frond_normal, non_color=True),
+        numpy_to_blender_image("Dogtown_PalmFrond_Roughness", frond_rough, non_color=True),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -637,6 +840,7 @@ def make_pbr_mat(
     alpha_cutoff=None,
     double_sided=False,
     specular_ior=0.5,
+    subsurface_weight=0.0,
     emission_color=None,
     emission_strength=0.0,
 ):
@@ -652,6 +856,8 @@ def make_pbr_mat(
     bsdf.inputs["Metallic"].default_value = metallic
     if "Specular IOR Level" in bsdf.inputs:
         bsdf.inputs["Specular IOR Level"].default_value = specular_ior
+    if subsurface_weight > 0.0 and "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = subsurface_weight
     if emission_color is not None and emission_strength > 0.0 and "Emission Color" in bsdf.inputs:
         bsdf.inputs["Emission Color"].default_value = emission_color
         bsdf.inputs["Emission Strength"].default_value = emission_strength
@@ -868,12 +1074,23 @@ def build_terrain_mesh(pool_mat, patio_mat, wood_surf_mat, brick_surf_mat, grass
             row.append(bm.verts.new((tx, -tz, ty)))
         verts_grid.append(row)
 
-    # Create faces with per-zone material assignment
+    # Create faces with per-zone material assignment (omitting quads touching crisp wooden structures)
     inv_lx = 1.0 / (LIDAR_MAX_X - LIDAR_MIN_X)
     inv_lz = 1.0 / (LIDAR_MAX_Z - LIDAR_MIN_Z)
+    wood_fp = info["wood_footprint"]
 
     for iz in range(LIDAR_NZ - 1):
         for ix in range(LIDAR_NX - 1):
+            # Skip terrain quads overlapping the 4 crisp straight 3D wooden structures so
+            # zero curved terrain mounds ever protrude around the wooden ramps or picnic table
+            if (
+                wood_fp[iz, ix] > 0.5
+                or wood_fp[iz + 1, ix] > 0.5
+                or wood_fp[iz + 1, ix + 1] > 0.5
+                or wood_fp[iz, ix + 1] > 0.5
+            ):
+                continue
+
             v00 = verts_grid[iz][ix]
             v10 = verts_grid[iz][ix + 1]
             v11 = verts_grid[iz + 1][ix + 1]
@@ -885,18 +1102,10 @@ def build_terrain_mesh(pool_mat, patio_mat, wood_surf_mat, brick_surf_mat, grass
             # Determine material slot at face center
             dp_c = float(d_pool[iz, ix])
             dy_c = float(info["d_yard"][iz, ix])
-            wood_c = max(
-                float(info["porch_mask"][iz, ix]),
-                float(info["kicker_mask"][iz, ix]),
-                float(info["picnic_mask"][iz, ix]),
-                float(info["east_bank_mask"][iz, ix]),
-            )
             if dy_c > 0.25:
                 f.material_index = 4  # Grass apron outside fence
             elif dp_c < 0.05:
                 f.material_index = 0  # Sun-bleached turquoise pool plaster
-            elif wood_c > 0.35:
-                f.material_index = 2  # Skateable redwood / DIY plywood surface
             elif float(info["bank_mask"][iz, ix]) > 0.55 and float(info["bank_y"][iz, ix]) > 0.65:
                 f.material_index = 3  # Upper brick planter retaining lip
             else:
@@ -906,7 +1115,7 @@ def build_terrain_mesh(pool_mat, patio_mat, wood_surf_mat, brick_surf_mat, grass
             for lp, (cz_i, cx_i) in zip(f.loops, corners):
                 tx = float(xx[cz_i, cx_i])
                 tz = float(zz[cz_i, cx_i])
-                # 3.0m repeat for concrete/wood tiles
+                # 3.0m repeat for concrete tiles
                 lp[uv_tile].uv = (tx / 3.0, -tz / 3.0)
                 # Macro UV matching LIDAR bounds [0..1]
                 mu = (tx - LIDAR_MIN_X) * inv_lx
@@ -917,6 +1126,11 @@ def build_terrain_mesh(pool_mat, patio_mat, wood_surf_mat, brick_surf_mat, grass
                     lp[col_layer] = (float(c[0]), float(c[1]), float(c[2]), 1.0)
                 else:
                     lp[col_layer] = (1.0, 1.0, 1.0, 1.0)
+
+    # Remove orphaned interior vertices so only crisp concrete/pool/lawn vertices remain
+    for v in list(bm.verts):
+        if not v.link_faces:
+            bm.verts.remove(v)
 
     # Outer neighborhood ground skirt (-110m..+110m) so horizon is completely grounded
     outer_r = 115.0
@@ -1172,12 +1386,89 @@ def build_pool_hardware(mats):
 # ---------------------------------------------------------------------------
 # 3. Architectural Details for the Skateable Everyday Objects
 # ---------------------------------------------------------------------------
-def build_skateable_object_details(mats):
+def _add_planar_wedge(bm, uv_layer, p00, p10, p11, p01, y00, y10, y11, y01, y_base=0.0, mat_idx=1, uv_scale=0.55):
     """
-    Adds crisp underside & framing details (cinderblocks under the DIY kicker,
-    A-frame legs under the picnic table, brick planter back wall & coping,
-    porch railings) so every skateable object reads unmistakably as a real backyard object!
-    mats: [cinderblock_mat, redwood_mat, brick_mat, coping_mat]
+    Creates a crisp, straight, planar 6-sided wooden ramp/wedge prism in Blender coords
+    from 4 Three.js (tx, tz) footprint corners (CCW in Three.js XZ) and their exact top Y heights.
+    """
+    pts_xz = [p00, p10, p11, p01]
+    ys_top = [y00, y10, y11, y01]
+    bot_v = [bm.verts.new((px, -pz, y_base)) for (px, pz) in pts_xz]
+    top_v = [bm.verts.new((px, -pz, yt)) for (px, pz), yt in zip(pts_xz, ys_top)]
+
+    # Top planar deck (guaranteed +Z up normal in Blender)
+    f_top = bm.faces.new((top_v[0], top_v[1], top_v[2], top_v[3]))
+    f_top.normal_update()
+    if f_top.normal.z < 0.0:
+        f_top.normal_flip()
+    f_top.material_index = mat_idx
+    f_top.smooth = False
+    # Align straight plank UVs along the local ramp axes (u along p00->p10, v along p00->p01)
+    edge_u = Vector((p10[0] - p00[0], -(p10[1] - p00[1]), 0.0))
+    edge_v = Vector((p01[0] - p00[0], -(p01[1] - p00[1]), 0.0))
+    len_u = max(1e-4, edge_u.length)
+    len_v = max(1e-4, edge_v.length)
+    dir_u = edge_u / len_u
+    dir_v = edge_v / len_v
+    orig = Vector((p00[0], -p00[1], 0.0))
+    for lp in f_top.loops:
+        d = lp.vert.co - orig
+        lp[uv_layer].uv = (d.dot(dir_u) * uv_scale, d.dot(dir_v) * uv_scale)
+
+    # Vertical side walls (guaranteed outward-pointing normals away from prism center)
+    cx_w = sum(p[0] for p in pts_xz) * 0.25
+    cy_w = -sum(p[1] for p in pts_xz) * 0.25
+    center_xy = Vector((cx_w, cy_w, 0.0))
+    for i in range(4):
+        j = (i + 1) % 4
+        if ys_top[i] <= y_base + 1e-4 and ys_top[j] <= y_base + 1e-4:
+            continue
+        if ys_top[i] <= y_base + 1e-4:
+            f_s = bm.faces.new((bot_v[i], bot_v[j], top_v[j]))
+        elif ys_top[j] <= y_base + 1e-4:
+            f_s = bm.faces.new((bot_v[i], bot_v[j], top_v[i]))
+        else:
+            f_s = bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
+        f_s.normal_update()
+        fc = f_s.calc_center_median()
+        out_dir = Vector((fc.x - center_xy.x, fc.y - center_xy.y, 0.0))
+        if f_s.normal.dot(out_dir) < 0.0:
+            f_s.normal_flip()
+        f_s.material_index = mat_idx
+        f_s.smooth = False
+        for lp in f_s.loops:
+            lp[uv_layer].uv = ((lp.vert.co.x + lp.vert.co.y) * uv_scale, lp.vert.co.z * uv_scale)
+
+
+def _add_flat_concrete_pad(bm, uv_layer, uv_macro, col_layer, cx, cz, sx, sz, rot_y=0.0, mat_idx=5, conc_col=(0.82, 0.76, 0.68, 1.0)):
+    """Places a strictly flat y=0.000 concrete patio slab under a wooden structure to seal the terrain hole."""
+    hx, hz = sx * 0.5, sz * 0.5
+    ca, sa = math.cos(rot_y), math.sin(rot_y)
+    corners_local = [(-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz)]
+    verts = []
+    inv_lx = 1.0 / (LIDAR_MAX_X - LIDAR_MIN_X)
+    inv_lz = 1.0 / (LIDAR_MAX_Z - LIDAR_MIN_Z)
+    for lx, lz in corners_local:
+        tx = cx + lx * ca - lz * sa
+        tz = cz + lx * sa + lz * ca
+        verts.append((bm.verts.new((tx, -tz, 0.0)), tx, tz))
+    # Winding for +Z normal in Blender
+    f = bm.faces.new((verts[0][0], verts[3][0], verts[2][0], verts[1][0]))
+    f.material_index = mat_idx
+    f.smooth = False
+    for lp, (_, tx, tz) in zip(f.loops, [verts[0], verts[3], verts[2], verts[1]]):
+        lp[uv_layer].uv = (tx / 3.0, -tz / 3.0)
+        lp[uv_macro].uv = ((tx - LIDAR_MIN_X) * inv_lx, 1.0 - (tz - LIDAR_MIN_Z) * inv_lz)
+        lp[col_layer] = conc_col
+
+
+def build_skateable_object_details(mats, conc_actual_lin):
+    """
+    Builds ALL 4 skateable wooden backyard structures with 100% CRISP, STRAIGHT, PLANAR
+    carpentry geometry (flat concrete ground underneath, straight plywood/redwood decks,
+    straight vertical side walls, 2x4 timber framing, cinderblock supports, metal transition
+    plates) matching `evaluate_surface_height(x, z)` to < 1 mm, plus the South brick planter wall.
+    mats: [cinderblock_mat, redwood_mat, brick_mat, coping_mat, steel_plate_mat, patio_mat, dark_timber_mat]
     """
     mesh = bpy.data.meshes.new("Dogtown_Skateable_Details")
     obj = bpy.data.objects.new("Dogtown_Skateable_Details", mesh)
@@ -1187,29 +1478,146 @@ def build_skateable_object_details(mats):
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
+    uv_macro = bm.loops.layers.uv.new("UVMacro")
+    col_layer = bm.loops.layers.color.new("Color")
 
-    # 1. Cinderblocks stacked under the high back edge of the DIY Plywood Kicker (-12.4, -10.2)
+    patio_lin = srgb_to_linear(np.array([0.78, 0.72, 0.64])) / conc_actual_lin
+    patio_col = (float(patio_lin[0]), float(patio_lin[1]), float(patio_lin[2]), 1.0)
+
+    # --- 1. Crisp Planar Wooden Porch Roll-In Ramp (x in [3.4, 9.4], z in [-18.2, -9.4]) ---
+    _add_flat_concrete_pad(bm, uv_layer, uv_macro, col_layer, 6.4, -13.8, 6.8, 9.6, mat_idx=5, conc_col=patio_col)
+    # Main straight planar ramp incline (x in [4.2, 8.6], z from -9.4 (y=0) to -16.2 (y=1.08))
+    _add_planar_wedge(
+        bm, uv_layer,
+        (4.2, -9.4), (8.6, -9.4), (8.6, -16.2), (4.2, -16.2),
+        0.0, 0.0, 1.08, 1.08, y_base=0.0, mat_idx=1, uv_scale=0.55,
+    )
+    # Flat upper ranch porch deck (x in [4.2, 8.6], z in [-18.2, -16.2], y=1.08)
+    add_box_uv(bm, uv_layer, (6.4, 0.54, -17.2), (4.4, 1.08, 2.0), mat_idx=1, uv_scale=0.55)
+    # Stepped crisp straight side ledges (x in [3.4, 4.2] & [8.6, 9.4], half-height 0 -> 0.54m)
+    for x0, x1 in [(3.4, 4.2), (8.6, 9.4)]:
+        _add_planar_wedge(
+            bm, uv_layer,
+            (x0, -9.4), (x1, -9.4), (x1, -16.2), (x0, -16.2),
+            0.0, 0.0, 0.54, 0.54, y_base=0.0, mat_idx=6, uv_scale=0.55,
+        )
+        add_box_uv(bm, uv_layer, (0.5 * (x0 + x1), 0.27, -17.2), (x1 - x0, 0.54, 2.0), mat_idx=6, uv_scale=0.55)
+    # Steel bottom roll-on transition plate at z=-9.4
+    add_box_uv(bm, uv_layer, (6.4, 0.008, -9.42), (4.4, 0.012, 0.26), mat_idx=4)
+    # Steel top coping pipe at z=-16.2
+    add_cyl_uv(bm, uv_layer, (6.4, 1.08, -16.2), 0.028, 4.42, segments=12, axis="X", mat_idx=4)
+
+    # --- 2. Crisp Planar DIY Plywood Kicker on Cinderblocks (-12.4, -10.2, rot -22 deg) ---
+    kx0, kz0 = -12.4, -10.2
     kang = math.radians(-22.0)
     ck, sk = math.cos(kang), math.sin(kang)
+
+    def k_world(ku_v, kv_v):
+        return (kx0 + ku_v * ck - kv_v * sk, kz0 + ku_v * sk + kv_v * ck)
+
+    _add_flat_concrete_pad(bm, uv_layer, uv_macro, col_layer, kx0, kz0, 5.4, 4.9, rot_y=kang, mat_idx=5, conc_col=patio_col)
+    # Main straight planar DIY plywood ramp (ku: +2.10 -> -1.10, |kv| <= 1.35, y: 0 -> 0.72)
+    _add_planar_wedge(
+        bm, uv_layer,
+        k_world(2.10, -1.35), k_world(2.10, 1.35), k_world(-1.10, 1.35), k_world(-1.10, -1.35),
+        0.0, 0.0, 0.72, 0.72, y_base=0.0, mat_idx=1, uv_scale=0.60,
+    )
+    # Crisp flat top launch deck (ku: -1.10 -> -1.45, |kv| <= 1.35, y = 0.72, thick 0.06m plywood + 2x4s)
+    _add_planar_wedge(
+        bm, uv_layer,
+        k_world(-1.10, -1.35), k_world(-1.10, 1.35), k_world(-1.45, 1.35), k_world(-1.45, -1.35),
+        0.72, 0.72, 0.72, 0.72, y_base=0.62, mat_idx=1, uv_scale=0.60,
+    )
+    # Straight side framing curb boxes (|kv| in [1.35, 1.97], half-height 0 -> 0.36m)
+    for kv_a, kv_b in [(-1.97, -1.35), (1.35, 1.97)]:
+        _add_planar_wedge(
+            bm, uv_layer,
+            k_world(2.10, kv_a), k_world(2.10, kv_b), k_world(-1.10, kv_b), k_world(-1.10, kv_a),
+            0.0, 0.0, 0.36, 0.36, y_base=0.0, mat_idx=6, uv_scale=0.60,
+        )
+        _add_planar_wedge(
+            bm, uv_layer,
+            k_world(-1.10, kv_a), k_world(-1.10, kv_b), k_world(-2.07, kv_b), k_world(-2.07, kv_a),
+            0.36, 0.36, 0.36, 0.36, y_base=0.0, mat_idx=6, uv_scale=0.60,
+        )
+    # Rear cinderblock & timber step platform (ku in [-2.07, -1.45], |kv| <= 1.35, y = 0.36)
+    _add_planar_wedge(
+        bm, uv_layer,
+        k_world(-1.45, -1.35), k_world(-1.45, 1.35), k_world(-2.07, 1.35), k_world(-2.07, -1.35),
+        0.36, 0.36, 0.36, 0.36, y_base=0.0, mat_idx=0, uv_scale=0.80,
+    )
+    # Stacked grey cinderblocks visibly propping up the high back of the DIY kicker!
     for kv_off in (-1.05, 0.0, 1.05):
-        # Back support at ku = -1.35
-        wx = -12.4 + (-1.35) * ck - kv_off * sk
-        wz = -10.2 + (-1.35) * sk + kv_off * ck
+        wx, wz = k_world(-1.32, kv_off)
         for stack in range(3):
-            add_box_uv(bm, uv_layer, (wx, 0.12 + stack * 0.22, wz), (0.42, 0.20, 0.22), mat_idx=0, rot_y=kang)
+            add_box_uv(bm, uv_layer, (wx, 0.11 + stack * 0.21, wz), (0.38, 0.19, 0.22), mat_idx=0, rot_y=-kang)
+    # Metal roll-on lip plate at front of kicker (ku = 2.10)
+    mx, mz = k_world(2.10, 0.0)
+    add_box_uv(bm, uv_layer, (mx, 0.007, mz), (0.24, 0.010, 2.72), mat_idx=4, rot_y=-kang)
+    # Steel launch coping pipe at top crest (ku = -1.10)
+    cx_k, cz_k = k_world(-1.10, 0.0)
+    add_cyl_uv(bm, uv_layer, (cx_k, 0.72, cz_k), 0.025, 2.72, segments=12, axis="Z", mat_idx=4, rot_y=-kang)
 
-    # 2. Redwood Picnic Table A-frame end trim & side plank edges (-3.2, -12.6)
-    for tx_off in (-1.55, 1.55):
-        add_box_uv(bm, uv_layer, (-3.2 + tx_off, 0.34, -12.6), (0.14, 0.68, 1.45), mat_idx=1)
-    # Crisp tabletop edge fascia board
-    add_box_uv(bm, uv_layer, (-3.2, 0.70, -12.6), (3.45, 0.06, 1.15), mat_idx=1)
+    # --- 3. Crisp Straight Redwood Picnic Table (-3.2, -12.6) ---
+    px0, pz0 = -3.2, -12.6
+    _add_flat_concrete_pad(bm, uv_layer, uv_macro, col_layer, px0, pz0, 5.2, 3.4, mat_idx=5, conc_col=patio_col)
+    # Crisp flat rectangular tabletop: 5 parallel straight redwood planks at exact y = 0.72m!
+    # Tabletop covers x in [-4.80, -1.60] (3.20m), z in [-13.15, -12.05] (1.10m)
+    for pi in range(5):
+        plank_z = pz0 - 0.44 + pi * 0.22
+        add_box_uv(bm, uv_layer, (px0, 0.695, plank_z), (3.20, 0.050, 0.202), mat_idx=1, uv_scale=0.65)
+    # Two straight flat side benches at exact y = 0.36m (2 planks each, North & South sides, 4.30m long)
+    for side_sign in (-1.0, 1.0):
+        bench_cz = pz0 + side_sign * 0.90
+        for bp in (-0.16, 0.16):
+            add_box_uv(bm, uv_layer, (px0, 0.335, bench_cz + bp), (4.30, 0.050, 0.305), mat_idx=1, uv_scale=0.65)
+    # Straight wooden end-step planks connecting the benches cleanly at x = px0 +- 1.875 (y = 0.36m)
+    for end_sign in (-1.0, 1.0):
+        add_box_uv(bm, uv_layer, (px0 + end_sign * 1.875, 0.335, pz0), (0.55, 0.050, 1.12), mat_idx=6, uv_scale=0.65)
+    # Crisp angled A-frame 2x4 redwood legs + horizontal seat cross-beams + center stretcher!
+    for leg_x in (px0 - 1.28, px0 + 1.28):
+        # Horizontal bench support cross-beam under benches
+        add_box_uv(bm, uv_layer, (leg_x, 0.285, pz0), (0.10, 0.09, 2.38), mat_idx=6, uv_scale=0.65)
+        # Under-tabletop apron cleat
+        add_box_uv(bm, uv_layer, (leg_x, 0.64, pz0), (0.10, 0.09, 1.02), mat_idx=6, uv_scale=0.65)
+        # Left & right angled A-frame legs (slanted outward from tabletop down to flat concrete)
+        add_box_uv(bm, uv_layer, (leg_x, 0.34, pz0 - 0.48), (0.10, 0.74, 0.10), mat_idx=6, rot_x=0.40)
+        add_box_uv(bm, uv_layer, (leg_x, 0.34, pz0 + 0.48), (0.10, 0.74, 0.10), mat_idx=6, rot_x=-0.40)
+    # Longitudinal center stability stretcher
+    add_box_uv(bm, uv_layer, (px0, 0.28, pz0), (2.60, 0.08, 0.08), mat_idx=6, uv_scale=0.65)
 
-    # 3. South Brick Garden Planter Retaining Wall & Cap behind the sloped bank (z = 16.4..18.2)
+    # --- 4. Crisp Planar Plywood Wall-Bank against East Fence (x in [15.4, 20.4], z in [2.6, 10.2]) ---
+    _add_flat_concrete_pad(bm, uv_layer, uv_macro, col_layer, 17.9, 6.4, 5.6, 8.4, mat_idx=5, conc_col=patio_col)
+    # Main straight planar ramp incline (x: 15.4 (y=0) -> 19.6 (y=0.98), z in [3.2, 9.6])
+    _add_planar_wedge(
+        bm, uv_layer,
+        (15.4, 9.6), (15.4, 3.2), (19.6, 3.2), (19.6, 9.6),
+        0.0, 0.0, 0.98, 0.98, y_base=0.0, mat_idx=1, uv_scale=0.55,
+    )
+    # Flat upper wall-bank deck against East fence (x in [19.6, 20.4], z in [3.2, 9.6], y = 0.98)
+    add_box_uv(bm, uv_layer, (20.0, 0.49, 6.4), (0.80, 0.98, 6.4), mat_idx=1, uv_scale=0.55)
+    # Crisp half-height straight wooden end-ledges (z in [2.55, 3.20] and [9.60, 10.25])
+    for z0, z1 in [(2.55, 3.20), (9.60, 10.25)]:
+        _add_planar_wedge(
+            bm, uv_layer,
+            (15.4, z1), (15.4, z0), (19.6, z0), (19.6, z1),
+            0.0, 0.0, 0.49, 0.49, y_base=0.0, mat_idx=6, uv_scale=0.55,
+        )
+        add_box_uv(bm, uv_layer, (20.0, 0.245, 0.5 * (z0 + z1)), (0.80, 0.49, z1 - z0), mat_idx=6, uv_scale=0.55)
+    # Steel bottom roll-on plate at x=15.4 & top steel coping pipe at x=19.6
+    add_box_uv(bm, uv_layer, (15.42, 0.008, 6.4), (0.24, 0.012, 6.42), mat_idx=4)
+    add_cyl_uv(bm, uv_layer, (19.6, 0.98, 6.4), 0.028, 6.42, segments=12, axis="Z", mat_idx=4)
+
+    # --- 5. South Brick Garden Planter Retaining Wall & Cap behind the sloped bank (z = 16.4..18.2) ---
     add_box_uv(bm, uv_layer, (1.0, 0.80, 17.35), (23.0, 1.60, 1.55), mat_idx=2, uv_scale=0.65)
     add_box_uv(bm, uv_layer, (1.0, 1.63, 16.65), (23.2, 0.10, 0.35), mat_idx=3, uv_scale=0.5)
 
-    # 4. Porch Roll-In Side Timber Curbs & Ranch Porch Deck Fascia
-    add_box_uv(bm, uv_layer, (6.4, 0.58, -17.65), (7.0, 1.16, 1.45), mat_idx=1, uv_scale=0.5)
+    # Ensure non-patio faces have white vertex color & neutral macro UV
+    for f in bm.faces:
+        if f.material_index != 5:
+            for lp in f.loops:
+                lp[uv_macro].uv = (0.5, 0.5)
+                lp[col_layer] = (1.0, 1.0, 1.0, 1.0)
 
     bm.normal_update()
     bm.to_mesh(mesh)
@@ -1266,12 +1674,16 @@ def build_ranch_house_and_fences(mats):
     add_box_uv(bm, uv_layer, (-20.65, fence_h * 0.5, 0.0), (0.14, fence_h, 37.4), mat_idx=5, uv_scale=0.6)
     # South fence
     add_box_uv(bm, uv_layer, (0.0, fence_h * 0.5, 18.65), (41.4, fence_h, 0.14), mat_idx=5, uv_scale=0.6)
-    # Fence posts every 3.5m for rich silhouette & shadows
+    # Fence posts every 3.5m + crisp horizontal 2x4 rails for rich silhouette & shadows
     for fz in np.linspace(-18.0, 18.0, 11):
         add_box_uv(bm, uv_layer, (20.48, fence_h * 0.5 + 0.05, float(fz)), (0.18, fence_h + 0.12, 0.18), mat_idx=1)
         add_box_uv(bm, uv_layer, (-20.48, fence_h * 0.5 + 0.05, float(fz)), (0.18, fence_h + 0.12, 0.18), mat_idx=1)
     for fx in np.linspace(-20.0, 20.0, 13):
         add_box_uv(bm, uv_layer, (float(fx), fence_h * 0.5 + 0.05, 18.48), (0.18, fence_h + 0.12, 0.18), mat_idx=1)
+    for rail_y in (0.45, 1.35, 2.15):
+        add_box_uv(bm, uv_layer, (20.54, rail_y, 0.0), (0.08, 0.10, 37.2), mat_idx=1, uv_scale=0.5)
+        add_box_uv(bm, uv_layer, (-20.54, rail_y, 0.0), (0.08, 0.10, 37.2), mat_idx=1, uv_scale=0.5)
+        add_box_uv(bm, uv_layer, (0.0, rail_y, 18.54), (41.2, 0.10, 0.08), mat_idx=1, uv_scale=0.5)
 
     # --- Warm Edison Patio String Lights along the Ranch House Eaves ---
     for i in range(15):
@@ -1287,157 +1699,507 @@ def build_ranch_house_and_fences(mats):
 
 
 # ---------------------------------------------------------------------------
-# 5. SoCal Backyard Greenery (Washingtonia Palms + Magenta Bougainvillea)
+# 5. SoCal Backyard Greenery (Exact Pacifica Washingtonia Palms + Coastal Agaves)
 # ---------------------------------------------------------------------------
-def build_socal_greenery(bark_mat, frond_mat, boug_leaf_mat, boug_flower_mat):
-    # --- Towering Washingtonia robusta Palms rising behind the fences ---
+def _palm_fan_r_env(theta_rad):
+    """Shared radial fan envelope (in isotropic UV space) for 260-deg Washingtonia fronds."""
+    max_ang = math.radians(130.0)
+    ang_ratio = abs(theta_rad) / max_ang
+    return 0.67 - 0.22 * (ang_ratio ** 1.15) - 0.13 * (ang_ratio ** 2.4)
+
+
+def _add_agave_rosette(bm, uv_layer, center_three, scale=1.0, mat_idx=0, seed=0):
+    """
+    Builds a realistic multi-bladed 3D Agave / Yucca rosette (22 curved, V-channeled,
+    pointed succulent blades in 3 phyllotactic rings) — ZERO spheres or icospheres!
+    """
+    cx, cy, cz = center_three
+    rng = np.random.default_rng(seed)
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    # (count, elev_deg_min, elev_deg_max, len_min, len_max, width_base, droop)
+    rings = [
+        (9, 14.0, 28.0, 0.52, 0.66, 0.072, 0.20),  # Outer arching blades
+        (8, 36.0, 54.0, 0.44, 0.56, 0.064, 0.12),  # Mid ascending blades
+        (5, 62.0, 82.0, 0.34, 0.44, 0.052, 0.04),  # Inner upright spears
+    ]
+    seq = 0
+    for count, el_lo, el_hi, len_lo, len_hi, w_base, droop in rings:
+        for i in range(count):
+            az = seq * golden + float(rng.uniform(-0.14, 0.14))
+            elev = math.radians(float(rng.uniform(el_lo, el_hi)))
+            blen = float(rng.uniform(len_lo, len_hi)) * scale
+            wb = w_base * scale
+            dr = droop * scale
+            ca, sa = math.cos(az), math.sin(az)
+            # Local tangent directions in Blender coords (bx=tx, by=-tz, bz=ty)
+            fwd_xy = Vector((ca, -sa, 0.0))
+            side_xy = Vector((sa, ca, 0.0))
+            up_z = Vector((0.0, 0.0, 1.0))
+            base_pt = Vector((cx + ca * 0.03 * scale, -(cz + sa * 0.03 * scale), cy))
+
+            # 4 lengthwise segments -> pointed tip
+            n_seg = 4
+            rows = []
+            for s_i in range(n_seg):
+                t = s_i / float(n_seg)
+                dist = blen * t * math.cos(elev)
+                rise = blen * t * math.sin(elev) - dr * (t ** 2.1)
+                w_cur = wb * (1.0 - 0.85 * (t ** 1.25)) * (0.78 + 0.22 * math.sin(t * math.pi))
+                cup = 0.018 * scale * (1.0 - t)
+                pt_c = base_pt + fwd_xy * dist + up_z * rise
+                v_l = bm.verts.new(pt_c - side_xy * w_cur + up_z * cup)
+                v_m = bm.verts.new(pt_c - up_z * (cup * 0.5))
+                v_r = bm.verts.new(pt_c + side_xy * w_cur + up_z * cup)
+                rows.append((v_l, v_m, v_r, t))
+            # Sharp pointed succulent tip
+            tip_dist = blen * math.cos(elev)
+            tip_rise = blen * math.sin(elev) - dr
+            v_tip = bm.verts.new(base_pt + fwd_xy * tip_dist + up_z * tip_rise)
+
+            for s_i in range(n_seg - 1):
+                l0, m0, r0, t0 = rows[s_i]
+                l1, m1, r1, t1 = rows[s_i + 1]
+                for quad, (ua, ub) in [((l0, m0, m1, l1), (0.0, 0.5)), ((m0, r0, r1, m1), (0.5, 1.0))]:
+                    f = bm.faces.new(quad)
+                    f.material_index = mat_idx
+                    f.smooth = True
+                    f.loops[0][uv_layer].uv = (ua, t0)
+                    f.loops[1][uv_layer].uv = (ub, t0)
+                    f.loops[2][uv_layer].uv = (ub, t1)
+                    f.loops[3][uv_layer].uv = (ua, t1)
+            # Tip triangles
+            l_last, m_last, r_last, t_last = rows[-1]
+            for tri, (ua, ub) in [((l_last, m_last, v_tip), (0.0, 0.5)), ((m_last, r_last, v_tip), (0.5, 1.0))]:
+                f = bm.faces.new(tri)
+                f.material_index = mat_idx
+                f.smooth = True
+                f.loops[0][uv_layer].uv = (ua, t_last)
+                f.loops[1][uv_layer].uv = (ub, t_last)
+                f.loops[2][uv_layer].uv = (0.5, 1.0)
+            seq += 1
+
+
+def build_socal_greenery(bark_mat, thatch_mat, frond_mat, agave_mat, soil_mat, redwood_mat):
+    """
+    Builds 10 iconic tall Southern California Mexican Fan Palms (Washingtonia robusta)
+    using the EXACT Pacifica photorealistic palm generator (15.5m - 25.8m elephant-foot
+    tapered ringed trunks, 6-tier shaggy petticoat thatch skirts, 42 golden-angle 3D cupped
+    & pleated palmate fan fronds), plus clean architectural coastal agave beds along the
+    South brick planter (ZERO green/pink icosphere blobs!).
+    """
+    # (tx, tz, height, lean_x, lean_z, s_curve_x, yaw_rad)
     palm_specs = [
-        # (x, z, height, lean_x, lean_z, scale, seed)
-        (-24.0, -14.0, 15.5,  1.2,  0.6, 1.05, 11),
-        (-23.5,   4.0, 17.8,  1.5, -0.5, 1.12, 12),
-        (-22.5,  19.5, 14.2,  0.9, -1.1, 0.98, 13),
-        ( -8.5,  22.0, 18.5, -0.6, -1.3, 1.15, 14),
-        (  8.0,  22.5, 16.0,  0.8, -1.0, 1.04, 15),
-        ( 23.0,  17.0, 15.0, -1.2, -0.8, 1.00, 16),
-        ( 24.0,   1.5, 18.2, -1.4,  0.4, 1.14, 17),
-        ( 23.5, -15.5, 14.8, -0.9,  0.7, 0.96, 18),
-        ( -1.5, -29.5, 19.2,  0.5,  1.1, 1.18, 19),
+        (-24.2, -14.2, 22.4,  2.2,  0.9, -0.55, 0.4),
+        (-23.8,   4.2, 24.8,  2.4, -0.6, -0.65, 1.7),
+        (-22.8,  19.8, 17.6,  1.2, -1.3,  0.35, 2.8),
+        ( -9.0,  22.2, 25.2, -1.1, -1.8,  0.60, 0.9),
+        (  8.2,  22.6, 21.6,  1.2, -1.5, -0.45, 3.4),
+        ( 23.2,  17.4, 18.4, -1.5, -1.0,  0.40, 2.1),
+        ( 24.2,   1.6, 25.6, -2.3,  0.7,  0.70, 0.6),
+        ( 23.6, -15.4, 20.2, -1.4,  1.0, -0.35, 4.2),
+        ( -1.8, -29.8, 25.8,  1.1,  1.5,  0.55, 1.3),
+        ( 14.5, -28.4, 16.8, -0.9,  1.1, -0.30, 2.9),
     ]
 
-    bark_mesh = bpy.data.meshes.new("Dogtown_Palm_Trunks")
-    bark_obj = bpy.data.objects.new("Dogtown_Palm_Trunks", bark_mesh)
-    bpy.context.collection.objects.link(bark_obj)
-    bark_obj.data.materials.append(bark_mat)
-    bm_b = bmesh.new()
-    uv_b = bm_b.loops.layers.uv.new("UVMap")
+    bm_trunk = bmesh.new()
+    uv_trunk = bm_trunk.loops.layers.uv.new("UVMap")
 
-    frond_mesh = bpy.data.meshes.new("Dogtown_Palm_Fronds")
-    frond_obj = bpy.data.objects.new("Dogtown_Palm_Fronds", frond_mesh)
-    bpy.context.collection.objects.link(frond_obj)
-    frond_obj.data.materials.append(frond_mat)
-    bm_f = bmesh.new()
-    uv_f = bm_f.loops.layers.uv.new("UVMap")
+    bm_thatch = bmesh.new()
+    uv_thatch = bm_thatch.loops.layers.uv.new("UVMap")
 
-    for px, pz, h, lx, lz, sc, seed in palm_specs:
-        rng = np.random.default_rng(seed)
-        n_seg = 12
-        n_ring = 8
-        rings = []
-        for s_i in range(n_seg + 1):
-            t = s_i / n_seg
-            cx = px + lx * (t ** 1.6)
-            cz = pz + lz * (t ** 1.6)
-            cy = h * t
-            rad = (0.38 * (1.0 - 0.52 * t) + 0.06 * math.exp(-((t - 0.0) / 0.12) ** 2)) * sc
+    bm_fronds = bmesh.new()
+    uv_fronds = bm_fronds.loops.layers.uv.new("UVMap")
+    col_fronds = bm_fronds.loops.layers.color.new("Color")
+
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+    up_world = Vector((0.0, 0.0, 1.0))
+    max_fan_ang = math.radians(130.0)
+    ang_cols = [-max_fan_ang + (2.0 * max_fan_ang) * (c / 8.0) for c in range(9)]
+    r_rings = [0.04, 0.28, 0.54, 0.78, 1.00]
+    r_envs_uv = [_palm_fan_r_env(a) * 1.04 for a in ang_cols]
+    r_envs_phys_scale = [_palm_fan_r_env(a) / 0.67 for a in ang_cols]
+
+    def to_bmesh_col(lin_rgb):
+        return (
+            float(linear_to_srgb(lin_rgb[0])),
+            float(linear_to_srgb(lin_rgb[1])),
+            float(linear_to_srgb(lin_rgb[2])),
+            1.0,
+        )
+
+    for idx, (tx, tz, height, lean_x, lean_z, s_cx, yaw) in enumerate(palm_specs):
+        base_y = float(evaluate_surface_height(tx, tz)) - 0.28
+        segs = 26 if height >= 20.0 else 20
+        rings = 12
+        ring_verts = []
+        t_samples = [(s / segs) ** 1.35 for s in range(segs + 1)]
+        flare_scale = 0.96 + 0.14 * (0.5 + 0.5 * math.sin(idx * 4.3 + 0.7))
+        taper_factor = 0.306 + 0.085 * min(1.0, max(0.0, (height - 15.0) / 13.0))
+
+        def trunk_pt(t_val):
+            cx = tx + lean_x * (t_val ** 1.65) + s_cx * math.sin(t_val * math.pi)
+            cz = tz + lean_z * (t_val ** 1.55)
+            cy = base_y + height * t_val
+            return Vector((cx, -cz, cy))
+
+        for s, t in enumerate(t_samples):
+            p = trunk_pt(t)
+            h_m = t * height
+            flare = 0.285 * flare_scale * math.exp(-h_m / 0.66)
+            slender = 0.245 * (1.0 - taper_factor * t)
+            rad = (slender + flare) * (1.0 + 0.022 * math.sin(h_m * 8.5 + idx))
             ring = []
-            for k in range(n_ring):
-                ang = (k / n_ring) * math.tau
-                vx = cx + math.cos(ang) * rad
-                vz = cz + math.sin(ang) * rad
-                ring.append(bm_b.verts.new((vx, -vz, cy)))
+            for k in range(rings):
+                ang = (k / rings) * math.tau + yaw
+                ring.append(bm_trunk.verts.new((p.x + math.cos(ang) * rad, p.y + math.sin(ang) * rad, p.z)))
+            ring_verts.append(ring)
+
+        for s in range(segs):
+            v0 = t_samples[s]
+            v1 = t_samples[s + 1]
+            for k in range(rings):
+                k2 = (k + 1) % rings
+                u0 = k / rings
+                u1 = (k + 1) / rings
+                f = bm_trunk.faces.new((ring_verts[s][k], ring_verts[s][k2], ring_verts[s + 1][k2], ring_verts[s + 1][k]))
+                f.smooth = True
+                f.loops[0][uv_trunk].uv = (u0, v0)
+                f.loops[1][uv_trunk].uv = (u1, v0)
+                f.loops[2][uv_trunk].uv = (u1, v1)
+                f.loops[3][uv_trunk].uv = (u0, v1)
+
+        crown_pos = trunk_pt(1.0)
+        crown_tan = (trunk_pt(1.0) - trunk_pt(0.84)).normalized()
+
+        # --- Tall Shaggy Multi-Tiered Dried-Frond Petticoat Skirt (1.60m - 2.95m) ---
+        skirt_h = min(2.95, 1.55 + (height - 11.8) * 0.11)
+        skirt_layers = 6
+        n_sk = 14
+        for sl in range(skirt_layers):
+            lt = sl / (skirt_layers - 1)
+            t_top = max(0.55, 1.0 - (0.20 + lt * skirt_h * 0.72) / height)
+            p_axis = trunk_pt(t_top)
+            z_top = crown_pos.z - 0.24 - lt * (skirt_h * 0.68)
+            tier_drop = skirt_h * (0.36 + 0.05 * (1.0 - lt))
+            z_mid = z_top - tier_drop * 0.42
+            z_bot = z_top - tier_drop
+
+            r_top = 0.20 + 0.04 * (1.0 - lt)
+            r_outer = (0.74 - 0.34 * (lt ** 1.12)) * (0.94 + 0.08 * math.sin(idx * 2.3 + sl))
+            r_mid = r_top + (r_outer - r_top) * 0.74
+
+            sk_top, sk_mid, sk_bot = [], [], []
+            for k in range(n_sk):
+                ang = (k / n_sk) * math.tau + yaw + sl * 0.23
+                pleat_fold = (0.055 if k % 2 == 0 else -0.045) * (1.0 - 0.3 * lt)
+                jit = 0.07 * math.sin(k * 3.7 + idx * 1.9 + sl * 2.1)
+                drop_jit = 0.16 * (0.5 + 0.5 * math.cos(k * 5.1 + sl * 3.3 + idx))
+                ca, sa = math.cos(ang), math.sin(ang)
+                sk_top.append(bm_thatch.verts.new((p_axis.x + ca * r_top, p_axis.y + sa * r_top, z_top)))
+                sk_mid.append(bm_thatch.verts.new((p_axis.x + ca * (r_mid + pleat_fold * 0.7), p_axis.y + sa * (r_mid + pleat_fold * 0.7), z_mid)))
+                sk_bot.append(bm_thatch.verts.new((p_axis.x + ca * (r_outer + pleat_fold + jit), p_axis.y + sa * (r_outer + pleat_fold + jit), z_bot - drop_jit)))
+
+            for k in range(n_sk):
+                k2 = (k + 1) % n_sk
+                u0 = (k / n_sk) * 2.0
+                u1 = ((k + 1) / n_sk) * 2.0
+                f_hi = bm_thatch.faces.new((sk_mid[k], sk_mid[k2], sk_top[k2], sk_top[k]))
+                f_lo = bm_thatch.faces.new((sk_bot[k], sk_bot[k2], sk_mid[k2], sk_mid[k]))
+                for f, va, vb in ((f_hi, 0.52, 1.0), (f_lo, 0.0, 0.52)):
+                    f.smooth = True
+                    f.loops[0][uv_thatch].uv = (u0, va)
+                    f.loops[1][uv_thatch].uv = (u1, va)
+                    f.loops[2][uv_thatch].uv = (u1, vb)
+                    f.loops[3][uv_thatch].uv = (u0, vb)
+
+        # --- Lush 42-Frond Golden-Angle Washingtonia Crown in 4 Anatomical Tiers ---
+        crown_scale = (0.96 + 0.14 * (0.5 + 0.5 * math.cos(idx * 2.9 + 0.3))) * (0.96 if height >= 20.0 else 1.0)
+        tier_specs = [
+            (8,  54.0, 79.0, 1.00, 1.24, 1.02, 1.20, 0.32, 0.48,  0.24,  0.07, (0.62, 1.00, 0.54)),
+            (14, 18.0, 48.0, 1.22, 1.54, 1.14, 1.34, 0.68, 0.98,  0.07, -0.07, (0.40, 0.74, 0.41)),
+            (11, -12.0, 14.0, 1.25, 1.58, 1.10, 1.28, 0.98, 1.36, -0.08, -0.24, (0.56, 0.75, 0.36)),
+            (9,  -46.0, -76.0, 0.92, 1.22, 1.00, 1.18, 0.65, 0.92, -0.23, -0.38, (1.00, 0.64, 0.62)),
+        ]
+
+        frond_seq = 0
+        for tier_i, (count, p_min, p_max, pet_lo, pet_hi, bl_lo, bl_hi, dr_lo, dr_hi, z_hi, z_lo, tier_lin) in enumerate(tier_specs):
+            for fi in range(count):
+                tf = fi / max(1, count - 1)
+                h1 = 0.5 + 0.5 * math.sin(frond_seq * 12.9898 + idx * 78.233)
+                h2 = 0.5 + 0.5 * math.cos(frond_seq * 39.12 + idx * 17.71)
+                h3 = math.sin(frond_seq * 23.45 + idx * 5.31)
+
+                ang = yaw + frond_seq * golden_angle + 0.11 * h3
+                pitch = math.radians(p_max - (p_max - p_min) * tf + 4.5 * h3)
+                pet_len = (pet_lo + (pet_hi - pet_lo) * h1) * crown_scale
+                blade_len = (bl_lo + (bl_hi - bl_lo) * h2) * crown_scale
+                droop = (dr_lo + (dr_hi - dr_lo) * (0.4 + 0.6 * tf)) * crown_scale
+                z_off = z_hi + (z_lo - z_hi) * tf
+
+                stem_root = crown_pos + crown_tan * z_off + Vector((math.cos(ang) * 0.08, math.sin(ang) * 0.08, 0.0))
+                fwd_xy = Vector((math.cos(ang), math.sin(ang), 0.0))
+                side_xy = Vector((-math.sin(ang), math.cos(ang), 0.0))
+                roll = 0.24 * math.sin(frond_seq * 3.17 + idx * 1.7 + tier_i)
+
+                var = 0.92 + 0.14 * h2
+                leaf_lin = (
+                    min(1.0, tier_lin[0] * var),
+                    min(1.0, tier_lin[1] * (0.94 + 0.12 * h1)),
+                    min(1.0, tier_lin[2] * var),
+                )
+                pet_lin = (0.96, 0.85, 0.72) if tier_i == 3 else (0.86, 0.84, 0.78)
+                leaf_col = to_bmesh_col(leaf_lin)
+                pet_col = to_bmesh_col(pet_lin)
+                core_col = to_bmesh_col((leaf_lin[0] * 0.88, leaf_lin[1] * 0.92, leaf_lin[2] * 0.88))
+
+                pet_pts = []
+                for pt_t in (0.0, 0.5, 1.0):
+                    dist_h = pet_len * math.cos(pitch) * pt_t
+                    rise_z = pet_len * (math.sin(pitch) * pt_t - 0.13 * (pt_t ** 2))
+                    pet_pts.append(stem_root + fwd_xy * dist_h + up_world * rise_z)
+
+                hastula_pos = pet_pts[-1]
+                bf = (pet_pts[-1] - pet_pts[1]).normalized()
+                bs_raw = bf.cross(up_world)
+                if bs_raw.length < 1e-4:
+                    bs_raw = side_xy
+                else:
+                    bs_raw.normalize()
+                bn_raw = bs_raw.cross(bf).normalized()
+                cr, sr = math.cos(roll), math.sin(roll)
+                bs = (bs_raw * cr + bn_raw * sr).normalized()
+                bn = bs.cross(bf).normalized()
+
+                pet_rows = []
+                for pt_i, pt_t in enumerate((0.0, 0.5, 1.0)):
+                    p_c = pet_pts[pt_i]
+                    w_p = 0.044 * (1.0 - 0.35 * pt_t)
+                    pet_rows.append((bm_fronds.verts.new(p_c - bs * w_p), bm_fronds.verts.new(p_c + bs * w_p)))
+
+                for ls in range(2):
+                    v0 = (ls / 2.0) * 0.28
+                    v1 = ((ls + 1) / 2.0) * 0.28
+                    c0 = pet_col
+                    c1 = pet_col if ls == 0 else core_col
+                    l0, r0 = pet_rows[ls]
+                    l1, r1 = pet_rows[ls + 1]
+                    f = bm_fronds.faces.new((l0, r0, r1, l1))
+                    f.smooth = True
+                    f.loops[0][uv_fronds].uv = (0.455, v0)
+                    f.loops[1][uv_fronds].uv = (0.545, v0)
+                    f.loops[2][uv_fronds].uv = (0.545, v1)
+                    f.loops[3][uv_fronds].uv = (0.455, v1)
+                    f.loops[0][col_fronds] = c0
+                    f.loops[1][col_fronds] = c0
+                    f.loops[2][col_fronds] = c1
+                    f.loops[3][col_fronds] = c1
+
+                fan_grid, fan_uvs, fan_cols = [], [], []
+                for ri, rf in enumerate(r_rings):
+                    ring_verts_f, ring_uvs_f, ring_cols_f = [], [], []
+                    weep_t = max(0.0, (rf - 0.20) / 0.80)
+                    col_r = core_col if ri == 0 else leaf_col
+                    for ci, th_a in enumerate(ang_cols):
+                        r_uv = rf * r_envs_uv[ci]
+                        u_uv = 0.5 + r_uv * math.sin(th_a)
+                        v_uv = max(0.01, min(0.99, 0.28 + r_uv * math.cos(th_a)))
+
+                        r_phys = rf * blade_len * r_envs_phys_scale[ci]
+                        rad_dir = bf * math.cos(th_a) + bs * math.sin(th_a)
+
+                        ang_norm_a = abs(th_a) / max_fan_ang
+                        cup_z = (0.13 * math.sin(rf * math.pi * 0.95) - 0.14 * (ang_norm_a ** 1.35) * rf) * crown_scale
+                        pleat_z = (0.044 if ci % 2 == 0 else -0.044) * math.sin(rf * math.pi * 0.85) * crown_scale
+                        weep_z = -droop * (weep_t ** 2.05) * (0.72 + 0.36 * ang_norm_a)
+
+                        pos = hastula_pos + rad_dir * r_phys + bn * (cup_z + pleat_z) + up_world * weep_z
+                        ring_verts_f.append(bm_fronds.verts.new(pos))
+                        ring_uvs_f.append((u_uv, v_uv))
+                        ring_cols_f.append(col_r)
+                    fan_grid.append(ring_verts_f)
+                    fan_uvs.append(ring_uvs_f)
+                    fan_cols.append(ring_cols_f)
+
+                for ri in range(len(r_rings) - 1):
+                    for ci in range(len(ang_cols) - 1):
+                        v00 = fan_grid[ri][ci]
+                        v10 = fan_grid[ri][ci + 1]
+                        v11 = fan_grid[ri + 1][ci + 1]
+                        v01 = fan_grid[ri + 1][ci]
+                        f = bm_fronds.faces.new((v00, v10, v11, v01))
+                        f.smooth = True
+                        f.loops[0][uv_fronds].uv = fan_uvs[ri][ci]
+                        f.loops[1][uv_fronds].uv = fan_uvs[ri][ci + 1]
+                        f.loops[2][uv_fronds].uv = fan_uvs[ri + 1][ci + 1]
+                        f.loops[3][uv_fronds].uv = fan_uvs[ri + 1][ci]
+                        f.loops[0][col_fronds] = fan_cols[ri][ci]
+                        f.loops[1][col_fronds] = fan_cols[ri][ci + 1]
+                        f.loops[2][col_fronds] = fan_cols[ri + 1][ci + 1]
+                        f.loops[3][col_fronds] = fan_cols[ri + 1][ci]
+
+                frond_seq += 1
+
+    for name, bm, mat in [
+        ("Dogtown_Palm_Trunks", bm_trunk, bark_mat),
+        ("Dogtown_Palm_Thatch", bm_thatch, thatch_mat),
+        ("Dogtown_Palm_Fronds", bm_fronds, frond_mat),
+    ]:
+        m = bpy.data.meshes.new(name)
+        o = bpy.data.objects.new(name, m)
+        bpy.context.collection.objects.link(o)
+        bm.normal_update()
+        bm.to_mesh(m)
+        bm.free()
+        o.data.materials.append(mat)
+
+    # --- Clean Coastal Agave & Redwood Planter Beds (replaces ALL faceted bougainvillea blobs!) ---
+    land_mesh = bpy.data.meshes.new("Dogtown_Coastal_Landscaping")
+    land_obj = bpy.data.objects.new("Dogtown_Coastal_Landscaping", land_mesh)
+    bpy.context.collection.objects.link(land_obj)
+    for m in (agave_mat, soil_mat, redwood_mat):
+        land_obj.data.materials.append(m)
+
+    bm_l = bmesh.new()
+    uv_l = bm_l.loops.layers.uv.new("UVMap")
+
+    # Dark soil strip along the top of the South brick planter bed (y=1.60, z=17.45)
+    add_box_uv(bm_l, uv_l, (1.0, 1.59, 17.45), (22.6, 0.06, 1.32), mat_idx=1, uv_scale=0.8)
+    # 7 realistic multi-bladed architectural California Agaves grounded in the South brick planter
+    for i, ax in enumerate([-8.8, -5.6, -2.4, 1.0, 4.4, 7.6, 10.6]):
+        sc = 1.15 + 0.25 * math.sin(i * 1.9 + 0.5)
+        _add_agave_rosette(bm_l, uv_l, (ax, 1.61, 17.48), scale=sc, mat_idx=0, seed=500 + i)
+
+    # Two low grounded redwood planter boxes along the West & East fence corners (well outside skate lines)
+    for bx, bz, sx, sz, n_ag in [(-19.65, -4.5, 1.15, 3.4, 3), (19.65, -11.5, 1.15, 3.2, 3)]:
+        add_box_uv(bm_l, uv_l, (bx, 0.22, bz), (sx, 0.44, sz), mat_idx=2, uv_scale=0.65)
+        add_box_uv(bm_l, uv_l, (bx, 0.43, bz), (sx - 0.14, 0.04, sz - 0.14), mat_idx=1, uv_scale=0.8)
+        for k in range(n_ag):
+            az_pos = bz + (k - 1) * (sz * 0.28)
+            _add_agave_rosette(bm_l, uv_l, (bx, 0.44, az_pos), scale=0.88 + 0.12 * (k % 2), mat_idx=0, seed=550 + k * 7 + int(bx))
+
+    bm_l.normal_update()
+    bm_l.to_mesh(land_mesh)
+    bm_l.free()
+
+
+# ---------------------------------------------------------------------------
+# 6. Iconic 1975 Dogtown Backyard Flavor Props (High-Detail Realism!)
+# ---------------------------------------------------------------------------
+def _add_lathe_mesh(bm, uv_layer, center_three, profile_rz, segments=24, mat_idx=0, smooth=True):
+    """Revolves a 2D (radius, y_height) profile around vertical Y axis in Three.js coords."""
+    cx, cy, cz = center_three
+    rings = []
+    for r, y in profile_rz:
+        if r < 1e-5:
+            rings.append([bm.verts.new((cx, -cz, cy + y))])
+        else:
+            ring = []
+            for k in range(segments):
+                ang = (k / segments) * math.tau
+                ring.append(bm.verts.new((cx + math.cos(ang) * r, -(cz + math.sin(ang) * r), cy + y)))
             rings.append(ring)
 
-        for s_i in range(n_seg):
-            for k in range(n_ring):
-                k2 = (k + 1) % n_ring
-                f = bm_b.faces.new((rings[s_i][k], rings[s_i][k2], rings[s_i + 1][k2], rings[s_i + 1][k]))
-                f.smooth = True
-                f.loops[0][uv_b].uv = (k / n_ring, s_i * 0.5)
-                f.loops[1][uv_b].uv = ((k + 1) / n_ring, s_i * 0.5)
-                f.loops[2][uv_b].uv = ((k + 1) / n_ring, (s_i + 1) * 0.5)
-                f.loops[3][uv_b].uv = (k / n_ring, (s_i + 1) * 0.5)
-
-        # Crown of 18 lush curved palm fan fronds
-        top_x, top_z, top_y = px + lx, pz + lz, h
-        n_fronds = 18
-        for fi in range(n_fronds):
-            az = (fi / n_fronds) * math.tau + float(rng.uniform(-0.15, 0.15))
-            pitch = float(rng.uniform(-0.28, 0.55))
-            f_len = float(rng.uniform(2.6, 3.6)) * sc
-            f_w = f_len * 0.58
-            ca, sa = math.cos(az), math.sin(az)
-            # 3-quad arched frond strip
-            f_rows = []
-            for seg in range(4):
-                u_s = seg / 3.0
-                dist = u_s * f_len
-                arch_y = math.sin(pitch) * dist - 0.42 * f_len * (u_s ** 2.1)
-                w_cur = f_w * (0.25 + 0.75 * math.sin(u_s * math.pi * 0.85))
-                rx = top_x + ca * dist
-                rz = top_z + sa * dist
-                ry = top_y + arch_y
-                # Lateral vector perpendicular to azimuth
-                px_l, pz_l = -sa * w_cur * 0.5, ca * w_cur * 0.5
-                v_l = bm_f.verts.new((rx - px_l, -(rz - pz_l), ry - 0.10 * u_s))
-                v_m = bm_f.verts.new((rx, -rz, ry + 0.08 * u_s))
-                v_r = bm_f.verts.new((rx + px_l, -(rz + pz_l), ry - 0.10 * u_s))
-                f_rows.append((v_l, v_m, v_r, u_s))
-            for seg in range(3):
-                l0, m0, r0, u0 = f_rows[seg]
-                l1, m1, r1, u1 = f_rows[seg + 1]
-                for quad, (ua, ub) in [((l0, m0, m1, l1), (0.0, 0.5)), ((m0, r0, r1, m1), (0.5, 1.0))]:
-                    ff = bm_f.faces.new(quad)
-                    ff.smooth = True
-                    ff.loops[0][uv_f].uv = (ua, u0)
-                    ff.loops[1][uv_f].uv = (ub, u0)
-                    ff.loops[2][uv_f].uv = (ub, u1)
-                    ff.loops[3][uv_f].uv = (ua, u1)
-
-    bm_b.normal_update()
-    bm_b.to_mesh(bark_mesh)
-    bm_b.free()
-
-    bm_f.normal_update()
-    bm_f.to_mesh(frond_mesh)
-    bm_f.free()
-
-    # --- Lush Magenta Bougainvillea Bushes along South Planter & West/East Fences ---
-    bush_mesh = bpy.data.meshes.new("Dogtown_Bougainvillea")
-    bush_obj = bpy.data.objects.new("Dogtown_Bougainvillea", bush_mesh)
-    bpy.context.collection.objects.link(bush_obj)
-    bush_obj.data.materials.append(boug_leaf_mat)
-    bush_obj.data.materials.append(boug_flower_mat)
-    bm_g = bmesh.new()
-    rng_g = np.random.default_rng(75)
-
-    bush_spots = [
-        (-9.5, 1.85, 17.8, 1.5), (-4.0, 1.90, 17.9, 1.7), (2.5, 1.85, 17.8, 1.6),
-        (9.0, 1.90, 17.9, 1.5), (-19.8, 1.95, 12.0, 1.4), (-19.8, 1.85, -4.5, 1.3),
-        (19.8, 1.95, -11.0, 1.3), (19.8, 1.90, 13.5, 1.4),
-    ]
-    for bx, by, bz, brad in bush_spots:
-        for _ in range(7):
-            ox = bx + float(rng_g.uniform(-brad * 0.85, brad * 0.85))
-            oy = by + float(rng_g.uniform(-0.35, 0.65))
-            oz = bz + float(rng_g.uniform(-0.55, 0.55))
-            r_blob = float(rng_g.uniform(0.45, 0.95))
-            ret = bmesh.ops.create_icosphere(bm_g, subdivisions=1, radius=r_blob)
-            bmesh.ops.transform(bm_g, matrix=Matrix.Translation((ox, -oz, oy)), verts=ret["verts"])
-            vset = set(ret["verts"])
-            mat_i = 1 if rng_g.random() < 0.58 else 0
-            for f in bm_g.faces:
-                if all(v in vset for v in f.verts):
-                    f.material_index = mat_i
-                    f.smooth = True
-
-    bm_g.normal_update()
-    bm_g.to_mesh(bush_mesh)
-    bm_g.free()
+    n_p = len(profile_rz)
+    for i in range(n_p - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        v0 = i / max(1, n_p - 1)
+        v1 = (i + 1) / max(1, n_p - 1)
+        if len(r0) == 1 and len(r1) > 1:
+            for k in range(segments):
+                k2 = (k + 1) % segments
+                f = bm.faces.new((r0[0], r1[k], r1[k2]))
+                f.material_index = mat_idx
+                f.smooth = smooth
+                for lp in f.loops:
+                    lp[uv_layer].uv = (k / segments, v1)
+        elif len(r0) > 1 and len(r1) == 1:
+            for k in range(segments):
+                k2 = (k + 1) % segments
+                f = bm.faces.new((r0[k2], r0[k], r1[0]))
+                f.material_index = mat_idx
+                f.smooth = smooth
+                for lp in f.loops:
+                    lp[uv_layer].uv = (k / segments, v0)
+        elif len(r0) > 1 and len(r1) > 1:
+            for k in range(segments):
+                k2 = (k + 1) % segments
+                f = bm.faces.new((r0[k], r1[k], r1[k2], r0[k2]))
+                f.material_index = mat_idx
+                f.smooth = smooth
+                f.loops[0][uv_layer].uv = (k / segments, v0)
+                f.loops[1][uv_layer].uv = (k / segments, v1)
+                f.loops[2][uv_layer].uv = ((k + 1) / segments, v1)
+                f.loops[3][uv_layer].uv = ((k + 1) / segments, v0)
 
 
-# ---------------------------------------------------------------------------
-# 6. Iconic 1975 Dogtown Backyard Flavor Props
-# ---------------------------------------------------------------------------
+def _add_tube_along_path(bm, uv_layer, pts_three, radius, radial_segs=10, mat_idx=0, cap_ends=True):
+    """Sweeps a smooth circular tube along a 3D path of Three.js (tx, ty, tz) points."""
+    b_pts = [Vector((p[0], -p[2], p[1])) for p in pts_three]
+    n = len(b_pts)
+    rings = []
+    prev_n = None
+    for i in range(n):
+        if i == 0:
+            tan = (b_pts[1] - b_pts[0]).normalized()
+        elif i == n - 1:
+            tan = (b_pts[-1] - b_pts[-2]).normalized()
+        else:
+            tan = (b_pts[i + 1] - b_pts[i - 1]).normalized()
+
+        if prev_n is None:
+            ref = Vector((0.0, 0.0, 1.0)) if abs(tan.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+            n_vec = tan.cross(ref).normalized()
+        else:
+            # Parallel transport frame to prevent twist
+            n_vec = (prev_n - tan * prev_n.dot(tan))
+            if n_vec.length < 1e-5:
+                n_vec = tan.cross(Vector((0.0, 0.0, 1.0))).normalized()
+            else:
+                n_vec.normalize()
+        b_vec = tan.cross(n_vec).normalized()
+        prev_n = n_vec
+
+        ring = []
+        for k in range(radial_segs):
+            ang = (k / radial_segs) * math.tau
+            off = (n_vec * math.cos(ang) + b_vec * math.sin(ang)) * radius
+            ring.append(bm.verts.new(b_pts[i] + off))
+        rings.append(ring)
+
+    for i in range(n - 1):
+        for k in range(radial_segs):
+            k2 = (k + 1) % radial_segs
+            f = bm.faces.new((rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]))
+            f.material_index = mat_idx
+            f.smooth = True
+            f.loops[0][uv_layer].uv = (k / radial_segs, i * 0.1)
+            f.loops[1][uv_layer].uv = ((k + 1) / radial_segs, i * 0.1)
+            f.loops[2][uv_layer].uv = ((k + 1) / radial_segs, (i + 1) * 0.1)
+            f.loops[3][uv_layer].uv = (k / radial_segs, (i + 1) * 0.1)
+
+    if cap_ends:
+        f0 = bm.faces.new(list(reversed(rings[0])))
+        f0.material_index = mat_idx
+        f1 = bm.faces.new(rings[-1])
+        f1.material_index = mat_idx
+
+
 def build_backyard_props(mats):
     """
-    Places authentic 1975 backyard props cleanly along the yard/patio perimeter:
-    - Black Weber kettle BBQ grill
-    - Coiled green garden hose & white bucket (from draining the pool!)
-    - Striped 1970s beach umbrella
-    - Vintage 1970s single-fin surfboard leaning against the house
-    - Pink lawn flamingo
-    - Silver 1970s boombox on the patio
-    mats: [bbq_black, chrome, hose_green, white_plastic, umb_orange, umb_cream, board_yellow, flamingo_pink, boombox_silver, terracotta]
+    Places realistic, high-detail 1975 backyard props cleanly along the yard/patio perimeter:
+    - Detailed Black Weber kettle BBQ grill (bowl, domed lid, vent, handle, 3 legs, 2 wheels, ash tray)
+    - Continuous smooth helical green garden hose with golden brass coupler & spray nozzle
+    - Hollow tapered galvanized metal bucket with rolled rim, residual pool water & wire bail handle
+    - Profiled terracotta pots with dark potting soil & 22-blade 3D agave rosettes
+    - Striped 1970s beach umbrella with pole & base
+    - Pointed 1970s single-fin surfboard with dorsal fin leaning against the house
+    - Detailed 1970s silver boombox with twin circular speakers, handle & antenna
+    - Smooth pink lawn flamingo with curved S-neck
+    mats: [
+      0: bbq_black, 1: chrome, 2: hose_green, 3: galv_metal, 4: umb_orange,
+      5: umb_cream, 6: board_yellow, 7: flamingo_pink, 8: boombox_silver, 9: terracotta,
+      10: agave_mat, 11: soil_mat, 12: brass_mat, 13: water_puddle_mat, 14: wood_grip_mat
+    ]
     """
     mesh = bpy.data.meshes.new("Dogtown_Backyard_Props")
     obj = bpy.data.objects.new("Dogtown_Backyard_Props", mesh)
@@ -1448,71 +2210,242 @@ def build_backyard_props(mats):
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Black Weber Kettle BBQ Grill at (-16.8, 0.0, -16.0)
+    # 1. Detailed Black Weber Kettle BBQ Grill at (-16.8, 0.0, -16.0)
     qx, qz = -16.8, -16.0
-    ret = bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.42)
-    bmesh.ops.transform(bm, matrix=Matrix.Translation((qx, -qz, 0.82)) @ Matrix.Diagonal((1.0, 1.0, 0.85, 1.0)), verts=ret["verts"])
-    vset = set(ret["verts"])
-    for f in bm.faces:
-        if all(v in vset for v in f.verts):
-            f.material_index = 0
-            f.smooth = True
-    for lx_off, lz_off in [(-0.24, -0.20), (0.24, -0.20), (0.0, 0.28)]:
-        add_cyl_uv(bm, uv_layer, (qx + lx_off, 0.36, qz + lz_off), 0.022, 0.72, segments=8, axis="Y", mat_idx=1)
+    # Lathed glossy black porcelain kettle bowl + rim bead + domed lid
+    kettle_prof = [
+        (0.0, 0.56), (0.14, 0.57), (0.28, 0.62), (0.37, 0.71), (0.41, 0.80),
+        (0.425, 0.81), (0.41, 0.825), (0.38, 0.92), (0.30, 1.02), (0.18, 1.09), (0.0, 1.12),
+    ]
+    _add_lathe_mesh(bm, uv_layer, (qx, 0.0, qz), kettle_prof, segments=22, mat_idx=0, smooth=True)
+    # Top silver vent disc & lid handle
+    add_cyl_uv(bm, uv_layer, (qx + 0.14, 1.08, qz), 0.055, 0.014, segments=12, axis="Y", mat_idx=1)
+    add_box_uv(bm, uv_layer, (qx, 1.16, qz), (0.18, 0.025, 0.032), mat_idx=14)
+    add_cyl_uv(bm, uv_layer, (qx - 0.07, 1.135, qz), 0.008, 0.05, segments=8, axis="Y", mat_idx=1)
+    add_cyl_uv(bm, uv_layer, (qx + 0.07, 1.135, qz), 0.008, 0.05, segments=8, axis="Y", mat_idx=1)
+    # 3 splayed chrome legs + 2 black wheels on back legs + bottom ash-catcher pan
+    leg_angles = [math.radians(30), math.radians(150), math.radians(270)]
+    for li, la in enumerate(leg_angles):
+        top_p = (qx + math.cos(la) * 0.21, 0.61, qz + math.sin(la) * 0.21)
+        bot_p = (qx + math.cos(la) * 0.34, 0.04, qz + math.sin(la) * 0.34)
+        _add_tube_along_path(bm, uv_layer, [top_p, bot_p], 0.015, radial_segs=8, mat_idx=1)
+        if li in (0, 1):
+            add_cyl_uv(bm, uv_layer, (bot_p[0], 0.085, bot_p[2]), 0.085, 0.035, segments=14, axis="X", mat_idx=0)
+            add_cyl_uv(bm, uv_layer, (bot_p[0], 0.085, bot_p[2]), 0.035, 0.042, segments=10, axis="X", mat_idx=1)
+    add_cyl_uv(bm, uv_layer, (qx, 0.24, qz), 0.24, 0.016, segments=16, axis="Y", mat_idx=3)
 
-    # 2. Coiled Green Garden Hose & White Drain Bucket at (15.2, 0.0, -15.4)
+    # 2. Continuous Smooth Coiled Green Garden Hose with Brass Fittings & Nozzle at (15.2, 0.0, -15.4)
     hx, hz = 15.2, -15.4
-    for ring_i in range(3):
-        rad_h = 0.28 + ring_i * 0.075
-        n_h = 16
-        for k in range(n_h):
-            a0 = (k / n_h) * math.tau
-            a1 = ((k + 1) / n_h) * math.tau
-            mx = hx + math.cos(0.5 * (a0 + a1)) * rad_h
-            mz = hz + math.sin(0.5 * (a0 + a1)) * rad_h
-            add_box_uv(bm, uv_layer, (mx, 0.04 + ring_i * 0.025, mz), (0.14, 0.045, 0.045), mat_idx=2, rot_y=-(a0 + 0.1))
-    # White drain bucket right beside the hose
-    add_cyl_uv(bm, uv_layer, (hx + 0.82, 0.22, hz + 0.15), 0.20, 0.44, segments=14, axis="Y", mat_idx=3)
+    hose_r = 0.017
+    hose_pts = []
+    # 3.6 smooth helical turns neatly coiled on the patio, with slight organic overlap
+    n_turns = 3.6
+    n_steps = 128
+    for i in range(n_steps):
+        t = i / float(n_steps - 1)
+        ang = t * n_turns * math.tau
+        rad_coil = 0.25 + 0.18 * t + 0.014 * math.sin(ang * 2.0)
+        # Inner 2 turns sit on floor (y=hose_r), outer turns nestle slightly higher (y=hose_r..3*hose_r)
+        layer_y = hose_r + (0.022 * max(0.0, (t - 0.45) / 0.55)) * (0.5 + 0.5 * math.sin(ang * 1.5))
+        hose_pts.append((hx + math.cos(ang) * rad_coil, layer_y, hz + math.sin(ang) * rad_coil))
+    # Smooth lead-out tail resting flat on the concrete toward the brass spray nozzle
+    last_x, last_y, last_z = hose_pts[-1]
+    end_ang = n_turns * math.tau
+    tx_dir, tz_dir = -math.sin(end_ang), math.cos(end_ang)
+    for k in range(1, 9):
+        kt = k / 8.0
+        px_t = last_x + tx_dir * (0.34 * kt) + math.cos(end_ang) * (0.06 * kt * kt)
+        pz_t = last_z + tz_dir * (0.34 * kt) + math.sin(end_ang) * (0.06 * kt * kt)
+        py_t = last_y * (1.0 - kt) + hose_r * kt
+        hose_pts.append((px_t, py_t, pz_t))
+    _add_tube_along_path(bm, uv_layer, hose_pts, hose_r, radial_segs=10, mat_idx=2, cap_ends=True)
 
-    # 3. Striped 1970s Beach Umbrella at SW Patio Corner (-17.4, 0.0, 14.5)
+    # Golden brass coupler collar & tapered twist spray nozzle at the end of the hose!
+    noz_p0 = Vector(hose_pts[-2])
+    noz_p1 = Vector(hose_pts[-1])
+    noz_dir = (noz_p1 - noz_p0).normalized()
+    noz_pts = [
+        tuple(noz_p1),
+        tuple(noz_p1 + noz_dir * 0.035),
+    ]
+    _add_tube_along_path(bm, uv_layer, noz_pts, 0.024, radial_segs=8, mat_idx=12, cap_ends=True)
+    # Tapered brass nozzle tip
+    noz_tip_pts = [
+        tuple(noz_p1 + noz_dir * 0.032),
+        tuple(noz_p1 + noz_dir * 0.115),
+    ]
+    _add_tube_along_path(bm, uv_layer, noz_tip_pts, 0.015, radial_segs=10, mat_idx=12, cap_ends=True)
+
+    # 3. Hollow Tapered Galvanized Metal Bucket with Rolled Rim, Water Puddle & Wire Bail Handle
+    bx, bz = hx + 0.88, hz + 0.14
+    # Lathed hollow thin-walled profile: outer bottom -> flared outer wall with 2 stiffening beads ->
+    # rolled top rim -> inner wall descending -> inner bottom floor
+    bucket_prof = [
+        (0.0, 0.002),
+        (0.145, 0.002),
+        (0.150, 0.015),
+        (0.165, 0.120),
+        (0.171, 0.132),  # Lower stiffening rib
+        (0.167, 0.144),
+        (0.181, 0.235),
+        (0.187, 0.247),  # Upper stiffening rib
+        (0.184, 0.258),
+        (0.196, 0.335),
+        (0.205, 0.346),  # Rolled wire-reinforced top rim
+        (0.200, 0.354),
+        (0.189, 0.348),  # Inner lip
+        (0.185, 0.332),
+        (0.140, 0.018),  # Inner tapered wall down to bottom
+        (0.0, 0.016),
+    ]
+    _add_lathe_mesh(bm, uv_layer, (bx, 0.0, bz), bucket_prof, segments=24, mat_idx=3, smooth=True)
+    # Shallow dark glossy residual pool water inside the bottom of the bucket!
+    add_cyl_uv(bm, uv_layer, (bx, 0.055, bz), 0.144, 0.006, segments=20, axis="Y", mat_idx=13, smooth=True)
+    # Riveted side handle ears + curved steel wire bail handle draped over the rim + turned wood grip
+    for side_s in (-1.0, 1.0):
+        add_box_uv(bm, uv_layer, (bx + side_s * 0.202, 0.330, bz), (0.022, 0.045, 0.036), mat_idx=3)
+    bail_pts = []
+    grip_pts = []
+    n_bail = 20
+    for i in range(n_bail):
+        t = i / float(n_bail - 1)
+        a = t * math.pi  # 0 (+X ear) -> pi (-X ear), draped forward over +Z rim at ~58 deg tilt
+        rx_b = math.cos(a) * 0.212
+        arc_r = math.sin(a) * 0.225
+        # Tilted forward/upward at 48 degrees so it rests realistically above/over the rim
+        ry_b = 0.335 + arc_r * math.sin(math.radians(42.0))
+        rz_b = arc_r * math.cos(math.radians(42.0))
+        pt = (bx + rx_b, ry_b, bz + rz_b)
+        bail_pts.append(pt)
+        if 0.36 <= t <= 0.64:
+            grip_pts.append(pt)
+    _add_tube_along_path(bm, uv_layer, bail_pts, 0.0045, radial_segs=8, mat_idx=1, cap_ends=True)
+    _add_tube_along_path(bm, uv_layer, grip_pts, 0.014, radial_segs=10, mat_idx=14, cap_ends=True)
+
+    # 4. Striped 1970s Beach Umbrella at SW Patio Corner (-17.4, 0.0, 14.5)
     ux, uz = -17.4, 14.5
-    add_cyl_uv(bm, uv_layer, (ux, 1.25, uz), 0.032, 2.50, segments=10, axis="Y", mat_idx=1)
-    n_panels = 8
-    apex = bm.verts.new((ux, -uz, 2.58))
+    add_cyl_uv(bm, uv_layer, (ux, 0.05, uz), 0.28, 0.10, segments=16, axis="Y", mat_idx=0)
+    add_cyl_uv(bm, uv_layer, (ux, 1.28, uz), 0.026, 2.50, segments=10, axis="Y", mat_idx=1)
+    n_panels = 10
+    apex = bm.verts.new((ux, -uz, 2.60))
+    mid_verts = []
     rim_verts = []
     for k in range(n_panels):
         ang = (k / n_panels) * math.tau
-        rim_verts.append(bm.verts.new((ux + math.cos(ang) * 1.45, -(uz + math.sin(ang) * 1.45), 2.12)))
+        mid_verts.append(bm.verts.new((ux + math.cos(ang) * 0.85, -(uz + math.sin(ang) * 0.85), 2.40)))
+        rim_verts.append(bm.verts.new((ux + math.cos(ang) * 1.48, -(uz + math.sin(ang) * 1.48), 2.08)))
     for k in range(n_panels):
-        f = bm.faces.new((apex, rim_verts[k], rim_verts[(k + 1) % n_panels]))
-        f.material_index = 4 if (k % 2 == 0) else 5
-        f.smooth = False
+        k2 = (k + 1) % n_panels
+        mi = 4 if (k % 2 == 0) else 5
+        f1 = bm.faces.new((apex, mid_verts[k], mid_verts[k2]))
+        f2 = bm.faces.new((mid_verts[k], rim_verts[k], rim_verts[k2], mid_verts[k2]))
+        f1.material_index = mi
+        f2.material_index = mi
+        f1.smooth = False
+        f2.smooth = False
 
-    # 4. Vintage 1970s Single-Fin Surfboard leaning against Ranch House at (-12.0, 0.0, -18.0)
-    add_box_uv(bm, uv_layer, (-12.0, 1.15, -17.95), (0.54, 2.25, 0.07), mat_idx=6, rot_x=0.18, rot_y=0.06)
-    add_box_uv(bm, uv_layer, (-12.0, 1.15, -17.92), (0.12, 2.15, 0.078), mat_idx=4, rot_x=0.18, rot_y=0.06)
+    # 5. Vintage 1970s Single-Fin Surfboard leaning against Ranch House at (-12.0, 0.0, -18.0)
+    # Tapered pointed teardrop silhouette built from cross-section slices
+    sb_cx, sb_cz = -12.0, -17.95
+    sb_tilt = 0.17
+    sb_yaw = 0.06
+    sb_len = 2.24
+    sb_stations = [
+        (0.00, 0.02, 0.018),
+        (0.10, 0.16, 0.032),
+        (0.25, 0.25, 0.038),
+        (0.50, 0.28, 0.040),
+        (0.75, 0.25, 0.036),
+        (0.90, 0.15, 0.028),
+        (1.00, 0.02, 0.015),
+    ]
+    sb_rings = []
+    sb_rot = Matrix.Rotation(sb_yaw, 4, "Z") @ Matrix.Rotation(sb_tilt, 4, "X")
+    sb_orig = Vector((sb_cx, -sb_cz, 0.04))
+    for frac, hw, ht in sb_stations:
+        y_loc = frac * sb_len
+        ring_pts = [(-hw, 0.0), (-hw * 0.65, ht), (0.0, ht * 1.15), (hw * 0.65, ht),
+                    (hw, 0.0), (hw * 0.65, -ht * 0.8), (0.0, -ht * 0.9), (-hw * 0.65, -ht * 0.8)]
+        ring = []
+        for lx, lz in ring_pts:
+            p_b = sb_orig + (sb_rot @ Vector((lx, -lz, y_loc)))
+            ring.append(bm.verts.new(p_b))
+        sb_rings.append(ring)
+    for i in range(len(sb_rings) - 1):
+        for k in range(8):
+            k2 = (k + 1) % 8
+            f = bm.faces.new((sb_rings[i][k], sb_rings[i][k2], sb_rings[i + 1][k2], sb_rings[i + 1][k]))
+            # Center orange racing stripe on top face (k in (1, 2))
+            f.material_index = 4 if k in (1, 2) else 6
+            f.smooth = True
+    # Dorsal single-fin on the back of the surfboard
+    add_box_uv(bm, uv_layer, (sb_cx, 0.34, sb_cz - 0.10), (0.018, 0.24, 0.18), mat_idx=4, rot_x=sb_tilt, rot_y=sb_yaw)
 
-    # 5. Pink Lawn Flamingo in SW Corner (-18.6, 0.0, 16.2)
+    # 6. Smooth Pink Lawn Flamingo in SW Corner (-18.6, 0.0, 16.2)
     fx, fz = -18.6, 16.2
-    add_cyl_uv(bm, uv_layer, (fx, 0.28, fz), 0.014, 0.56, segments=6, axis="Y", mat_idx=1)
-    add_box_uv(bm, uv_layer, (fx, 0.62, fz), (0.34, 0.20, 0.16), mat_idx=7, rot_y=0.6)
-    add_cyl_uv(bm, uv_layer, (fx + 0.14, 0.86, fz - 0.08), 0.032, 0.34, segments=8, axis="Y", mat_idx=7)
-    add_box_uv(bm, uv_layer, (fx + 0.18, 1.02, fz - 0.11), (0.14, 0.10, 0.09), mat_idx=7, rot_y=0.6)
+    add_cyl_uv(bm, uv_layer, (fx - 0.03, 0.28, fz), 0.008, 0.56, segments=6, axis="Y", mat_idx=1)
+    add_cyl_uv(bm, uv_layer, (fx + 0.03, 0.28, fz), 0.008, 0.56, segments=6, axis="Y", mat_idx=1)
+    # Teardrop smooth flamingo body
+    ret = bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=10, radius=0.14)
+    bmesh.ops.transform(
+        bm,
+        matrix=Matrix.Translation((fx, -fz, 0.60)) @ Matrix.Rotation(0.55, 4, "Z") @ Matrix.Diagonal((1.45, 0.85, 0.92, 1.0)),
+        verts=ret["verts"],
+    )
+    vset = set(ret["verts"])
+    for f in bm.faces:
+        if all(v in vset for v in f.verts):
+            f.material_index = 7
+            f.smooth = True
+    # Graceful curved S-neck + head + beak
+    neck_pts = [
+        (fx + 0.11, 0.63, fz - 0.06),
+        (fx + 0.19, 0.72, fz - 0.10),
+        (fx + 0.15, 0.88, fz - 0.08),
+        (fx + 0.19, 1.00, fz - 0.10),
+    ]
+    _add_tube_along_path(bm, uv_layer, neck_pts, 0.024, radial_segs=8, mat_idx=7)
+    _add_tube_along_path(bm, uv_layer, [(fx + 0.19, 1.00, fz - 0.10), (fx + 0.27, 0.96, fz - 0.14)], 0.018, radial_segs=8, mat_idx=0)
 
-    # 6. Silver 1970s Boombox on the patio ledge at (0.6, 0.0, -17.3)
-    add_box_uv(bm, uv_layer, (0.6, 0.18, -17.3), (0.64, 0.32, 0.20), mat_idx=8, rot_y=-0.15)
-    add_box_uv(bm, uv_layer, (0.6, 0.18, -17.19), (0.54, 0.22, 0.02), mat_idx=0, rot_y=-0.15)
+    # 7. Detailed 1970s Silver Boombox on the patio ledge at (0.6, 0.0, -17.3)
+    bbx, bbz = 0.6, -17.3
+    bbyaw = -0.15
+    add_box_uv(bm, uv_layer, (bbx, 0.17, bbz), (0.64, 0.30, 0.18), mat_idx=8, rot_y=bbyaw)
+    # Center cassette deck window
+    add_box_uv(bm, uv_layer, (bbx, 0.17, bbz + 0.092), (0.16, 0.14, 0.014), mat_idx=0, rot_y=bbyaw)
+    # Twin circular speaker cones + chrome trim rings
+    ca_b, sa_b = math.cos(bbyaw), math.sin(bbyaw)
+    for sp_off in (-0.21, 0.21):
+        sx_w = bbx + sp_off * ca_b + 0.094 * sa_b
+        sz_w = bbz - sp_off * sa_b + 0.094 * ca_b
+        add_cyl_uv(bm, uv_layer, (sx_w, 0.16, sz_w), 0.105, 0.016, segments=16, axis="Z", mat_idx=1, rot_y=bbyaw)
+        add_cyl_uv(bm, uv_layer, (sx_w, 0.16, sz_w + 0.004), 0.088, 0.014, segments=16, axis="Z", mat_idx=0, rot_y=bbyaw)
+    # Top carrying handle bar & telescoping chrome antenna
+    add_box_uv(bm, uv_layer, (bbx, 0.365, bbz), (0.46, 0.024, 0.028), mat_idx=1, rot_y=bbyaw)
+    for h_off in (-0.22, 0.22):
+        add_box_uv(bm, uv_layer, (bbx + h_off * ca_b, 0.34, bbz - h_off * sa_b), (0.024, 0.055, 0.028), mat_idx=1, rot_y=bbyaw)
+    _add_tube_along_path(bm, uv_layer, [(bbx + 0.26, 0.32, bbz - 0.05), (bbx + 0.44, 0.78, bbz - 0.12)], 0.005, radial_segs=6, mat_idx=1)
 
-    # 7. Terracotta Citrus Planters flanking the patio doors
-    for px, pz in [(-14.5, -17.5), (12.8, -17.5), (-18.2, 6.0)]:
-        add_cyl_uv(bm, uv_layer, (px, 0.32, pz), 0.36, 0.64, segments=12, axis="Y", mat_idx=9)
-        ret = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.52)
-        bmesh.ops.transform(bm, matrix=Matrix.Translation((px, -pz, 0.95)), verts=ret["verts"])
-        vset = set(ret["verts"])
-        for f in bm.faces:
-            if all(v in vset for v in f.verts):
-                f.material_index = 2
-                f.smooth = True
+    # 8. Realistic Profiled Terracotta Pots with Dark Soil & 22-Blade Agave Rosettes!
+    # Replaces the coarse green icosphere on a cylinder!
+    pot_prof = [
+        (0.0, 0.002),
+        (0.24, 0.002),
+        (0.25, 0.020),
+        (0.35, 0.480),
+        (0.388, 0.495),  # Thick rolled terracotta upper collar
+        (0.394, 0.540),
+        (0.388, 0.575),
+        (0.365, 0.585),  # Rounded rim top
+        (0.342, 0.575),
+        (0.336, 0.485),  # Recessed inner wall down to soil level
+    ]
+    for idx_p, (px, pz) in enumerate([(-14.5, -17.5), (12.8, -17.5), (-18.2, 6.0)]):
+        _add_lathe_mesh(bm, uv_layer, (px, 0.0, pz), pot_prof, segments=22, mat_idx=9, smooth=True)
+        # Dark rich potting soil disc inside the pot
+        add_cyl_uv(bm, uv_layer, (px, 0.495, pz), 0.336, 0.03, segments=20, axis="Y", mat_idx=11, smooth=True)
+        # Lush 22-blade 3D California Agave rosette emerging from the soil!
+        _add_agave_rosette(bm, uv_layer, (px, 0.505, pz), scale=1.05, mat_idx=10, seed=610 + idx_p * 17)
 
     bm.normal_update()
     bm.to_mesh(mesh)
@@ -1631,7 +2564,7 @@ def main():
     tile_alb, tile_norm, tile_rough = generate_cobalt_pool_tile_textures()
     coping_alb, coping_norm = generate_coping_textures()
     wood_alb, wood_norm, brick_alb, brick_norm = generate_wood_and_brick_textures()
-    frond_img, bark_img, bark_norm = generate_palm_textures()
+    bark_alb, bark_norm, bark_rough, thatch_rgba, thatch_norm, frond_rgba, frond_norm, frond_rough = generate_palm_textures()
 
     # Terrain & Pool Materials
     pool_mat = make_pbr_mat(
@@ -1715,37 +2648,71 @@ def main():
         emission_strength=3.5,
     )
 
-    # Greenery & Prop Materials
-    bark_mat = make_pbr_mat("Dogtown_PalmBark_Mat", albedo_img=bark_img, normal_img=bark_norm, normal_strength=1.0, roughness=0.92)
+    # Greenery & Prop Materials (Exact Pacifica Photorealistic Palms + Realistic Patio Props)
+    bark_mat = make_pbr_mat(
+        "Dogtown_PalmBark_Mat",
+        albedo_img=bark_alb,
+        normal_img=bark_norm,
+        normal_strength=1.25,
+        rough_img=bark_rough,
+        roughness=0.88,
+        tex_extend="REPEAT",
+    )
+    thatch_mat = make_pbr_mat(
+        "Dogtown_PalmThatch_Mat",
+        albedo_img=thatch_rgba,
+        normal_img=thatch_norm,
+        normal_strength=1.15,
+        roughness=0.92,
+        tex_extend="REPEAT",
+        alpha_cutoff=0.40,
+        double_sided=True,
+    )
     frond_mat = make_pbr_mat(
         "Dogtown_Palm_Fronds_Mat",
-        albedo_img=frond_img,
-        roughness=0.68,
+        albedo_img=frond_rgba,
+        normal_img=frond_norm,
+        normal_strength=1.25,
+        rough_img=frond_rough,
+        roughness=0.46,
+        tex_extend="EXTEND",
+        use_vertex_color=True,
         alpha_cutoff=0.42,
         double_sided=True,
-        tex_extend="CLIP",
+        specular_ior=0.40,
+        subsurface_weight=0.35,
     )
-    boug_leaf_mat = make_pbr_mat("Dogtown_BougLeaf_Mat", base_color=(0.08, 0.24, 0.08, 1.0), roughness=0.78)
-    boug_flower_mat = make_pbr_mat("Dogtown_BougMagenta_Mat", base_color=(0.78, 0.06, 0.34, 1.0), roughness=0.62)
 
-    bbq_black = make_pbr_mat("Dogtown_BBQ_Mat", base_color=(0.03, 0.03, 0.035, 1.0), roughness=0.22, metallic=0.35)
-    hose_green = make_pbr_mat("Dogtown_Hose_Mat", base_color=(0.10, 0.42, 0.16, 1.0), roughness=0.45)
-    white_plastic = make_pbr_mat("Dogtown_Bucket_Mat", base_color=(0.90, 0.89, 0.86, 1.0), roughness=0.35)
+    steel_plate_mat = make_pbr_mat("Dogtown_SteelPlate_Mat", base_color=(0.56, 0.58, 0.60, 1.0), roughness=0.38, metallic=0.82)
+    dark_timber_mat = make_pbr_mat("Dogtown_DarkTimber_Mat", base_color=(0.32, 0.19, 0.12, 1.0), normal_img=wood_norm, normal_strength=0.80, roughness=0.84)
+
+    bbq_black = make_pbr_mat("Dogtown_BBQ_Mat", base_color=(0.03, 0.03, 0.035, 1.0), roughness=0.20, metallic=0.35)
+    hose_green = make_pbr_mat("Dogtown_Hose_Mat", base_color=(0.08, 0.36, 0.14, 1.0), roughness=0.28, specular_ior=0.62)
+    galv_metal = make_pbr_mat("Dogtown_GalvBucket_Mat", base_color=(0.74, 0.77, 0.79, 1.0), roughness=0.36, metallic=0.86)
     umb_orange = make_pbr_mat("Dogtown_UmbrellaOrange_Mat", base_color=(0.88, 0.34, 0.08, 1.0), roughness=0.72, double_sided=True)
     umb_cream = make_pbr_mat("Dogtown_UmbrellaCream_Mat", base_color=(0.94, 0.89, 0.78, 1.0), roughness=0.72, double_sided=True)
     board_yellow = make_pbr_mat("Dogtown_Surfboard_Mat", base_color=(0.94, 0.72, 0.12, 1.0), roughness=0.16, specular_ior=0.65)
     flamingo_pink = make_pbr_mat("Dogtown_Flamingo_Mat", base_color=(0.96, 0.26, 0.56, 1.0), roughness=0.32)
     boombox_silver = make_pbr_mat("Dogtown_Boombox_Mat", base_color=(0.74, 0.76, 0.78, 1.0), roughness=0.32, metallic=0.78)
-    terracotta = make_pbr_mat("Dogtown_Terracotta_Mat", base_color=(0.64, 0.26, 0.14, 1.0), roughness=0.85)
+    terracotta = make_pbr_mat("Dogtown_Terracotta_Mat", base_color=(0.64, 0.27, 0.14, 1.0), roughness=0.82)
+    agave_mat = make_pbr_mat("Dogtown_Agave_Mat", base_color=(0.24, 0.38, 0.28, 1.0), roughness=0.54, double_sided=True)
+    soil_mat = make_pbr_mat("Dogtown_Soil_Mat", base_color=(0.14, 0.09, 0.06, 1.0), roughness=0.96)
+    brass_mat = make_pbr_mat("Dogtown_Brass_Mat", base_color=(0.84, 0.66, 0.26, 1.0), roughness=0.24, metallic=0.92)
+    water_puddle_mat = make_pbr_mat("Dogtown_WaterPuddle_Mat", base_color=(0.06, 0.20, 0.24, 1.0), roughness=0.06, specular_ior=0.85)
+    wood_grip_mat = make_pbr_mat("Dogtown_WoodGrip_Mat", base_color=(0.48, 0.28, 0.14, 1.0), roughness=0.62)
 
-    print("2/4 Building 3D meshes (kidney pool, skateable backyard objects, ranch house, fences, palms, 1975 props)...")
+    print("2/4 Building 3D meshes (kidney pool, crisp planar wooden ramps, ranch house, fences, Pacifica palms, realistic 1975 props)...")
     build_terrain_mesh(pool_mat, patio_mat, wood_surf_mat, brick_surf_mat, grass_mat, conc_actual_lin)
     build_pool_tiles_and_coping(tile_mat, coping_mat)
     build_pool_hardware([fiberglass_white, chrome_mat, dark_grip_mat, drain_mat])
-    build_skateable_object_details([cinderblock_mat, wood_surf_mat, brick_surf_mat, coping_mat])
+    build_skateable_object_details([cinderblock_mat, wood_surf_mat, brick_surf_mat, coping_mat, steel_plate_mat, patio_mat, dark_timber_mat], conc_actual_lin)
     build_ranch_house_and_fences([stucco_mat, cedar_mat, roof_mat, glass_glow_mat, alum_frame_mat, fence_redwood_mat, bulb_glow_mat])
-    build_socal_greenery(bark_mat, frond_mat, boug_leaf_mat, boug_flower_mat)
-    build_backyard_props([bbq_black, chrome_mat, hose_green, white_plastic, umb_orange, umb_cream, board_yellow, flamingo_pink, boombox_silver, terracotta])
+    build_socal_greenery(bark_mat, thatch_mat, frond_mat, agave_mat, soil_mat, fence_redwood_mat)
+    build_backyard_props([
+        bbq_black, chrome_mat, hose_green, galv_metal, umb_orange,
+        umb_cream, board_yellow, flamingo_pink, boombox_silver, terracotta,
+        agave_mat, soil_mat, brass_mat, water_puddle_mat, wood_grip_mat,
+    ])
 
     print("3/4 Exporting & verifying dogtown_pool_lidar.json...")
     export_and_verify_lidar_json()
