@@ -63,6 +63,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/nazare_farol_thumb.png',
   'textures/nazare_skybox_360.jpeg',
   'textures/nazare_skybox_360_mobile.jpeg',
+  'textures/nazare_wave_loop.mp4',
   'textures/night_sky_alps.jpg',
   'textures/pacific_park_landing_page_background.jpeg',
   'textures/pacifica_bowl_thumb.png',
