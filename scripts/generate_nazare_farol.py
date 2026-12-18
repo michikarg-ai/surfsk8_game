@@ -73,20 +73,32 @@ OCEAN_Y = -18.0
 # Fortress Turnaround Plaza center (preserved at exact existing bottom coordinates!)
 PLAZA_CENTER_Z = 35.5
 
-# 7 Crisp Alternating Roadside Quarterpipes along Estrada do Farol
+# 7 Crisp Alternating CONCAVE Roadside Quarterpipes along Estrada do Farol
 # (side: +1 = East/Left downhill, -1 = West/Right downhill)
 QUARTERPIPE_SPECS = [
-    {"name": "QP_01_UpperEast",   "side":  1, "z_center": -90.0, "length": 11.0, "h": 1.72},
-    {"name": "QP_02_UpperWest",   "side": -1, "z_center": -72.0, "length": 11.0, "h": 1.78},
-    {"name": "QP_03_MidHighEast", "side":  1, "z_center": -54.0, "length": 11.5, "h": 1.85},
-    {"name": "QP_04_MidWest",     "side": -1, "z_center": -36.0, "length": 11.5, "h": 1.82},
-    {"name": "QP_05_MidLowEast",  "side":  1, "z_center": -18.0, "length": 11.5, "h": 1.88},
-    {"name": "QP_06_LowerWest",   "side": -1, "z_center":   0.0, "length": 11.5, "h": 1.85},
-    {"name": "QP_07_PlazaEast",   "side":  1, "z_center":  16.0, "length": 10.5, "h": 1.75},
+    {"name": "QP_01_UpperEast",   "side":  1, "z_center": -90.0, "length": 8.2, "h": 1.68},
+    {"name": "QP_02_UpperWest",   "side": -1, "z_center": -72.0, "length": 8.2, "h": 1.72},
+    {"name": "QP_03_MidHighEast", "side":  1, "z_center": -56.5, "length": 8.2, "h": 1.76},
+    {"name": "QP_04_MidWest",     "side": -1, "z_center": -36.0, "length": 8.4, "h": 1.76},
+    {"name": "QP_05_MidLowEast",  "side":  1, "z_center": -18.0, "length": 8.4, "h": 1.80},
+    {"name": "QP_06_LowerWest",   "side": -1, "z_center":   0.0, "length": 8.4, "h": 1.78},
+    {"name": "QP_07_PlazaEast",   "side":  1, "z_center":  16.0, "length": 8.0, "h": 1.70},
 ]
-QP_X_IN = 5.2    # flush with road asphalt edge
-QP_X_LIP = 8.8   # top steel coping lip (3.6m wide smooth C2 transition, max slope ~0.98)
-QP_X_BACK = 10.4 # flat top deck behind coping
+QP_X_IN = 5.2    # flush & tangent with road asphalt edge
+QP_X_LIP = 8.6   # top steel coping lip (3.4m wide STRICTLY CONCAVE u^2.2 transition, steepest right at lip!)
+QP_X_BACK = 10.4 # flat horizontal top deck behind coping
+QP_CONCAVE_EXP = 2.2  # h(u) = H * u^2.2 -> h'(0)=0, h''(u)>0 strictly concave, max slope ~1.16 at coping!
+
+# Detailed Surf Pickup / Flatbed Truck parked RIGHT ON Estrada do Farol with rideable wooden tailgate ramp planks!
+ROAD_TRUCK_SPEC = {
+    "x": 2.35,          # parked cleanly in one lane, leaving the opposite lane wide open to pass
+    "z": -44.0,         # mid-upper downhill straightaway
+    "bed_h": 0.96,      # flatbed deck height above road asphalt
+    "half_w": 1.12,     # rideable ramp planks & flatbed half-width (2.24m wide!)
+    "plank_z0": -51.35, # uphill road entry of wooden ramp planks (4.7m long -> ~11.5° smooth launch!)
+    "plank_z1": -46.65, # open rear tailgate lip meeting flatbed deck
+    "bed_z1": -43.40,   # front edge of flatbed deck behind cab
+}
 
 # 3 Surf Van Pullouts + Crisp Straight Planar Wooden Ramps tucked cleanly opposite the Quarterpipes
 PULLOUT_SPECS = [
@@ -198,11 +210,11 @@ def evaluate_surface_details(x, z):
             pullout_west_cut = np.maximum(pullout_west_cut, mz)
         else:
             pullout_east_cut = np.maximum(pullout_east_cut, mz)
-    # Also carve clean roadside pockets in the rock halfpipe walls for the 7 wooden Quarterpipes
+    # Also carve clean roadside pockets in the rock halfpipe walls for the 7 wooden CONCAVE Quarterpipes
     for qp in QUARTERPIPE_SPECS:
         zc = qp["z_center"]
         half_l = 0.5 * qp["length"]
-        mz = 1.0 - smoothstep5((np.abs(z - zc) - (half_l - 0.5)) / 4.2)
+        mz = 1.0 - smoothstep5((np.abs(z - zc) - (half_l + 1.2)) / 4.2)
         if qp["side"] < 0:
             pullout_west_cut = np.maximum(pullout_west_cut, mz)
         else:
@@ -247,27 +259,46 @@ def evaluate_surface_details(x, z):
         ramp_y = np.maximum(ramp_y, this_ramp)
         ramp_mask = np.maximum(ramp_mask, np.where(in_z & (x >= x0) & (x <= x1), 1.0, 0.0))
 
-    # 2b. 7 Crisp Alternating Roadside Quarterpipes (smooth C2 transition + flat deck, max |grad| <= 1.15!)
+    # 2b. 7 Crisp Alternating TRUE CONCAVE Roadside Quarterpipes (h(u) = H * u^2.2, steepest at steel coping!)
+    #     Inside |z - zc| <= half_l: 100% uniform concave profile (ZERO Z pillowing!).
+    #     Outside the vertical wooden side walls (|z - zc| > half_l): smooth LiDAR skirt so max slope <= 1.42.
     qp_y = np.zeros_like(x, dtype=np.float64)
+    qp_hole_mask = np.zeros_like(x, dtype=np.float64)
     for qp in QUARTERPIPE_SPECS:
         side = qp["side"]
         zc = qp["z_center"]
         half_l = 0.5 * qp["length"]
         qh = qp["h"]
         sx = x * side  # positive going outward from road center toward this QP
-        # Smooth C2 transition from QP_X_IN (5.2m) -> QP_X_LIP (8.8m), flat deck -> QP_X_BACK (10.4m), back slope -> 13.2m
+        # Strictly CONCAVE transition: u^2.2 from QP_X_IN (5.2m) -> QP_X_LIP (8.6m), flat deck -> QP_X_BACK (10.4m)
         u_up = np.clip((sx - QP_X_IN) / (QP_X_LIP - QP_X_IN), 0.0, 1.0)
-        u_bk = np.clip((13.2 - sx) / (13.2 - QP_X_BACK), 0.0, 1.0)
-        prof_x = smoothstep5(u_up) * np.where(sx > QP_X_BACK, smoothstep5(u_bk), 1.0)
-        # Smooth C2 Z ends (2.75m flank -> max end slope <= 1.28, 100% skateable!)
+        u_bk = np.clip((13.4 - sx) / (13.4 - QP_X_BACK), 0.0, 1.0)
+        prof_x = np.power(u_up, QP_CONCAVE_EXP) * np.where(sx > QP_X_BACK, smoothstep5(u_bk), 1.0)
         dz_abs = np.abs(z - zc)
-        prof_z = 1.0 - smoothstep5((dz_abs - (half_l - 2.75)) / 2.75)
+        # Uniform height across the entire visual quarterpipe span (<= half_l), smooth LiDAR skirt outside
+        prof_z = np.where(dz_abs <= half_l, 1.0, 1.0 - smoothstep5((dz_abs - half_l) / 2.75))
         this_qp = qh * prof_x * prof_z
         qp_y = np.maximum(qp_y, this_qp)
-        ramp_mask = np.maximum(
-            ramp_mask,
-            np.where((dz_abs <= half_l - 0.15) & (sx >= QP_X_IN + 0.1) & (sx <= QP_X_BACK + 0.2), 1.0, 0.0),
+        # Mark terrain mesh cutout inside the exact visual 3D Quarterpipe footprint (so ZERO grey terrain pokes through!)
+        qp_hole_mask = np.maximum(
+            qp_hole_mask,
+            np.where((dz_abs <= half_l - 0.05) & (sx >= QP_X_IN + 0.05) & (sx <= QP_X_BACK + 0.15), 1.0, 0.0),
         )
+
+    # 2c. Rideable Wooden Tailgate Ramp Planks + Flatbed Deck on the Road Surf Pickup Truck!
+    tx_c = ROAD_TRUCK_SPEC["x"]
+    tb_h = ROAD_TRUCK_SPEC["bed_h"]
+    th_w = ROAD_TRUCK_SPEC["half_w"]
+    pz0 = ROAD_TRUCK_SPEC["plank_z0"]
+    pz1 = ROAD_TRUCK_SPEC["plank_z1"]
+    bz1 = ROAD_TRUCK_SPEC["bed_z1"]
+    # Linear ramp up the wooden planks (pz0 -> pz1), flat across flatbed (pz1 -> bz1), smooth drop past cab edge
+    t_up = np.clip((z - pz0) / (pz1 - pz0), 0.0, 1.0)
+    t_dn = np.clip((bz1 + 1.45 - z) / 1.45, 0.0, 1.0)
+    truck_prof_z = np.minimum(t_up, t_dn)
+    dx_tr = np.abs(x - tx_c)
+    truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 1.05, 0.0, 1.0))
+    truck_ramp_y = np.where((z >= pz0) & (z <= bz1 + 1.45), tb_h * truck_prof_z * truck_lat, 0.0)
 
     # 3. Fortress Turnaround Plaza & 180° Cliffside Banked Bowl (centered at (0, 35.5))
     dx_p = x
@@ -284,12 +315,32 @@ def evaluate_surface_details(x, z):
     # Top-of-hill backstop berm (z < -111.0)
     top_berm_y = 1.65 * smoothstep5((-110.8 - z) / 2.8)
 
-    y = road_y + crown + np.maximum(np.maximum(rock_y, bowl_y), np.maximum(np.maximum(ramp_y, qp_y), top_berm_y)) + island_y
+    y_base_terrain = (
+        road_y
+        + crown
+        + np.maximum(
+            np.maximum(rock_y, bowl_y),
+            np.maximum(ramp_y, top_berm_y),
+        )
+        + island_y
+    )
+    y = (
+        road_y
+        + crown
+        + np.maximum(
+            np.maximum(rock_y, bowl_y),
+            np.maximum(np.maximum(ramp_y, qp_y), np.maximum(truck_ramp_y, top_berm_y)),
+        )
+        + island_y
+    )
     plaza_floor_mask = smoothstep5((z - 24.0) / 3.0)
 
     return y, {
         "rock": rock_mask,
         "ramp": ramp_mask,
+        "qp_hole": qp_hole_mask,
+        "truck_ramp": np.where((z >= pz0) & (z <= bz1 + 1.45) & (dx_tr <= th_w + 1.05), 1.0, 0.0),
+        "y_base_terrain": y_base_terrain,
         "bowl": bowl_mask,
         "plaza": plaza_floor_mask,
         "road_y": road_y,
@@ -988,7 +1039,10 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
     xs = np.linspace(LIDAR_MIN_X, LIDAR_MAX_X, LIDAR_NX)
     zs = np.linspace(LIDAR_MIN_Z, LIDAR_MAX_Z, LIDAR_NZ)
     XX, ZZ = np.meshgrid(xs, zs)  # shape (NZ, NX)
-    YY, masks = evaluate_surface_details(XX, ZZ)
+    _, masks = evaluate_surface_details(XX, ZZ)
+    # Visual terrain uses flat asphalt under the road pickup truck & crisp ground around the 3D concave Quarterpipes
+    # (while nazare_farol_lidar.json carries the exact 3D concave QP & wooden truck ramp heights < 1 mm!)
+    YY = masks["y_base_terrain"]
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -1465,40 +1519,229 @@ def build_surf_vans_and_ramp_carpentry(mats):
                 pass
         van_bm.free()
 
-    # Crisp Carpentry for the 7 Alternating Roadside Quarterpipes:
-    # Glossy steel coping pipe along top lip, steel entry threshold plate, dark timber side cheeks & back posts!
+    # ------------------------------------------------------------------
+    # 7 Authentic TRUE CONCAVE Wooden Skate Quarterpipes along Estrada do Farol!
+    #   - 16-segment strictly CONCAVE curve h(u) = H * u^2.2 (flat & tangent to road, steepest at coping!)
+    #   - Flat horizontal birch top deck behind the steel coping pipe
+    #   - Crisp vertical dark-framed plywood side walls & rear wall (ZERO convex S-bump, ZERO pillow taper!)
+    # ------------------------------------------------------------------
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    n_curve = 16
     for qp in QUARTERPIPE_SPECS:
         side = qp["side"]
         zc = qp["z_center"]
         length = qp["length"]
         qh = qp["h"]
-        z0 = zc - 0.5 * length + 1.85
-        z1 = zc + 0.5 * length - 1.85
+        z0 = zc - 0.5 * length
+        z1 = zc + 0.5 * length
         eff_len = z1 - z0
         y_z0 = float(evaluate_road_base_y(z0))
         y_z1 = float(evaluate_road_base_y(z1))
         y_mid = 0.5 * (y_z0 + y_z1)
         pitch_qp = math.atan2(y_z0 - y_z1, eff_len)
 
+        # Build exact 2D concave profile cross-section at both Z ends (z0 and z1)
+        # Profile stations along local outward X: 17 concave ramp points (QP_X_IN -> QP_X_LIP) + rear deck edge (QP_X_BACK)
+        prof_x_vals = [QP_X_IN + (QP_X_LIP - QP_X_IN) * (k / float(n_curve)) for k in range(n_curve + 1)]
+        prof_h_vals = [qh * ((k / float(n_curve)) ** QP_CONCAVE_EXP) for k in range(n_curve + 1)]
+        prof_x_vals.append(QP_X_BACK)
+        prof_h_vals.append(qh)
+
+        # Top riding surface + flat top deck vertices at z0 and z1
+        ring0 = []
+        ring1 = []
+        for sx_v, sh_v in zip(prof_x_vals, prof_h_vals):
+            wx = side * sx_v
+            ring0.append(bm.verts.new(_to_blender(wx, y_z0 + sh_v, z0)))
+            ring1.append(bm.verts.new(_to_blender(wx, y_z1 + sh_v, z1)))
+
+        # Bottom grounded corners for crisp vertical side walls & rear wall
+        bot0_in = bm.verts.new(_to_blender(side * QP_X_IN, y_z0 - 0.12, z0))
+        bot0_bk = bm.verts.new(_to_blender(side * QP_X_BACK, y_z0 - 0.12, z0))
+        bot1_in = bm.verts.new(_to_blender(side * QP_X_IN, y_z1 - 0.12, z1))
+        bot1_bk = bm.verts.new(_to_blender(side * QP_X_BACK, y_z1 - 0.12, z1))
+
+        # Concave wooden riding surface & flat top deck quads (birch plywood, mat_idx=0)
+        # Outward/upward facing CCW winding in Blender Z-up (bx=tx, by=-tz, bz=ty)!
+        for k in range(len(prof_x_vals) - 1):
+            quad = (ring0[k], ring1[k], ring1[k + 1], ring0[k + 1]) if side > 0 else (ring0[k], ring0[k + 1], ring1[k + 1], ring1[k])
+            f = bm.faces.new(quad)
+            f.material_index = 0
+            f.smooth = k < n_curve  # smooth across concave curve, crisp sharp crease at coping lip & deck!
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (abs(co.x) * 0.42, -co.y * 0.25)
+
+        # Crisp vertical rear plywood wall (dark timber, mat_idx=1)
+        rear_quad = (ring0[-1], ring1[-1], bot1_bk, bot0_bk) if side > 0 else (ring0[-1], bot0_bk, bot1_bk, ring1[-1])
+        f_rear = bm.faces.new(rear_quad)
+        f_rear.material_index = 1
+        f_rear.smooth = False
+
+        # Bottom closing quad so every Quarterpipe is a 100% watertight solid manifold!
+        bot_quad = (bot0_in, bot0_bk, bot1_bk, bot1_in) if side > 0 else (bot0_in, bot1_in, bot1_bk, bot0_bk)
+        f_bot_qp = bm.faces.new(bot_quad)
+        f_bot_qp.material_index = 1
+        f_bot_qp.smooth = False
+
+        # Crisp vertical planar side walls capping BOTH Z ends (z0 and z1) — ZERO pillowing!
+        side0_poly = [bot0_in] + ring0 + [bot0_bk]
+        side1_poly = [bot1_in] + ring1 + [bot1_bk]
+        f_s0 = bm.faces.new(side0_poly if side > 0 else list(reversed(side0_poly)))
+        f_s0.material_index = 1
+        f_s0.smooth = False
+        f_s1 = bm.faces.new(list(reversed(side1_poly)) if side > 0 else side1_poly)
+        f_s1.material_index = 1
+        f_s1.smooth = False
+
         # Steel entry threshold plate flush with asphalt road edge
-        _add_box(bm, (side * (QP_X_IN + 0.14), y_mid + 0.014, zc), (0.28, 0.024, eff_len), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
-        # Galvanized steel coping pipe running cleanly along the entire top lip!
-        p_cop0 = (side * QP_X_LIP, y_z0 + qh + 0.025, z0)
-        p_cop1 = (side * QP_X_LIP, y_z1 + qh + 0.025, z1)
-        _add_cable_segment(bm, p_cop0, p_cop1, radius=0.055, mat_idx=2)
-        # Rear deck edge timber fascia & back safety railing posts
-        _add_box(bm, (side * QP_X_BACK, y_mid + qh - 0.06, zc), (0.14, 0.14, eff_len + 0.10), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=1)
-        # Dark timber side cheek framing posts at both Z ends
-        for z_end, y_end in ((z0, y_z0), (z1, y_z1)):
-            _add_box(bm, (side * QP_X_LIP, y_end + qh * 0.5, z_end), (0.14, qh, 0.14), mat_idx=1)
-            _add_box(bm, (side * QP_X_BACK, y_end + qh * 0.5, z_end), (0.14, qh, 0.14), mat_idx=1)
-            _add_box(bm, (side * 0.5 * (QP_X_LIP + QP_X_BACK), y_end + qh - 0.06, z_end), (QP_X_BACK - QP_X_LIP, 0.12, 0.12), mat_idx=1)
+        _add_box(bm, (side * (QP_X_IN + 0.14), y_mid + 0.012, zc), (0.30, 0.022, eff_len + 0.04), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+        # Galvanized steel coping pipe running cleanly along the sharp top lip!
+        p_cop0 = (side * QP_X_LIP, y_z0 + qh + 0.028, z0 - 0.03)
+        p_cop1 = (side * QP_X_LIP, y_z1 + qh + 0.028, z1 + 0.03)
+        _add_cable_segment(bm, p_cop0, p_cop1, radius=0.058, mat_idx=2)
         # Rear tubular steel safety rail along back of quarterpipe deck
         for k_post in range(4):
-            zp = z0 + eff_len * (k_post / 3.0)
+            zp = z0 + 0.12 + (eff_len - 0.24) * (k_post / 3.0)
             yp = float(evaluate_road_base_y(zp)) + qh
             _add_box(bm, (side * (QP_X_BACK - 0.06), yp + 0.48, zp), (0.045, 0.96, 0.045), mat_idx=2)
-        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.94, zc), (0.048, 0.048, eff_len + 0.08), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.94, zc), (0.048, 0.048, eff_len - 0.16), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.50, zc), (0.036, 0.036, eff_len - 0.16), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+
+    # ------------------------------------------------------------------
+    # Detailed European Surf Pickup / Flatbed Truck Parked RIGHT ON Estrada do Farol
+    # with Wide Rideable Wooden Tailgate Ramp Planks!
+    # ------------------------------------------------------------------
+    tr_x = ROAD_TRUCK_SPEC["x"]
+    tr_z = ROAD_TRUCK_SPEC["z"]
+    tr_bed_h = ROAD_TRUCK_SPEC["bed_h"]
+    tr_hw = ROAD_TRUCK_SPEC["half_w"]
+    pz0 = ROAD_TRUCK_SPEC["plank_z0"]
+    pz1 = ROAD_TRUCK_SPEC["plank_z1"]
+    bz1 = ROAD_TRUCK_SPEC["bed_z1"]
+
+    tr_y = float(evaluate_road_base_y(tr_z))
+    y_tr_fwd = float(evaluate_road_base_y(tr_z + 1.5))
+    y_tr_bwd = float(evaluate_road_base_y(tr_z - 1.5))
+    tr_pitch = math.atan2(y_tr_bwd - y_tr_fwd, 3.0)
+
+    tr_bm = bmesh.new()
+    # 1. Steel chassis frame rails & rear bumper under flatbed (local z: -2.65 rear .. +2.75 front nose)
+    _add_box(tr_bm, (0.0, 0.52, 0.05), (1.42, 0.24, 5.10), mat_idx=5)
+    _add_box(tr_bm, (0.0, 0.44, 2.74), (2.16, 0.20, 0.18), mat_idx=17)  # front bumper
+    _add_box(tr_bm, (0.0, 0.42, -2.68), (2.16, 0.18, 0.16), mat_idx=17) # rear bumper
+    _add_box(tr_bm, (0.0, 0.46, 2.84), (0.52, 0.12, 0.02), mat_idx=16)  # front plate
+    _add_box(tr_bm, (0.0, 0.44, -2.77), (0.52, 0.12, 0.02), mat_idx=16) # rear plate
+
+    # 2. Sculpted Two-Tone Coastal Blue & Cream Pickup Cab (local z: +0.62 .. +2.72)
+    cab_lower = [
+        (0.42, 0.62),
+        (0.42, 2.60),
+        (0.54, 2.74),
+        (0.92, 2.74),
+        (1.22, 2.60),
+        (1.22, 0.62),
+    ]
+    _add_extruded_van_section(tr_bm, cab_lower, lambda ly, lz: 1.00 if ly < 0.55 else 1.05, mat_idx=10, smooth=False)
+    cab_upper = [
+        (1.22, 0.64),
+        (1.22, 2.52),
+        (1.36, 2.34),
+        (1.94, 1.88),
+        (2.04, 1.62),
+        (2.04, 0.72),
+    ]
+    _add_extruded_van_section(
+        tr_bm,
+        cab_upper,
+        lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.82)),
+        mat_idx=3,
+        smooth=False,
+    )
+    # Sloped front windshield + cab side windows + rear cab window + wing mirrors
+    ws_ang_tr = -math.atan2(2.34 - 1.88, 1.94 - 1.36)
+    _add_box(tr_bm, (0.0, 1.65, 2.12), (1.78, 0.68, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=5)
+    _add_box(tr_bm, (0.0, 1.65, 2.135), (1.68, 0.58, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=4)
+    _add_box(tr_bm, (0.0, 1.62, 0.64), (1.42, 0.46, 0.05), mat_idx=4)  # rear cab window
+    for side_s in (-1, 1):
+        _add_box(tr_bm, (side_s * 0.96, 1.60, 1.46), (0.045, 0.52, 0.92), rot_euler=(0.0, 0.0, -side_s * 0.14), mat_idx=5)
+        _add_box(tr_bm, (side_s * 0.97, 1.60, 1.46), (0.040, 0.44, 0.82), rot_euler=(0.0, 0.0, -side_s * 0.14), mat_idx=4)
+        _add_box(tr_bm, (side_s * 1.12, 1.26, 1.88), (0.18, 0.035, 0.035), mat_idx=5)
+        _add_box(tr_bm, (side_s * 1.22, 1.34, 1.86), (0.07, 0.24, 0.14), mat_idx=5)
+    # Front grille, headlights, amber turn signals & rear taillights
+    _add_box(tr_bm, (0.0, 0.90, 2.74), (1.18, 0.28, 0.06), mat_idx=5)
+    for hx in (-1, 1):
+        _add_box(tr_bm, (hx * 0.72, 0.90, 2.745), (0.28, 0.22, 0.06), mat_idx=13)
+        _add_box(tr_bm, (hx * 0.92, 0.90, 2.725), (0.12, 0.21, 0.06), mat_idx=14)
+        _add_box(tr_bm, (hx * 0.94, 0.72, -2.67), (0.20, 0.26, 0.06), mat_idx=15)
+    # Cab roof surf rack + yellow big-wave surfboard
+    _add_box(tr_bm, (0.0, 2.11, 1.18), (1.56, 0.035, 0.045), mat_idx=5)
+    _add_box(tr_bm, (0.0, 2.11, 1.68), (1.56, 0.035, 0.045), mat_idx=5)
+    _add_big_wave_surfboard(tr_bm, 0.0, 2.17, 1.35, 2.45, 0.48, 0.072, 7, 1, 5)
+
+    # 3. Rideable Flatbed Cargo Deck (local z: -2.65 .. +0.60, exact height = tr_bed_h = 0.96m!)
+    _add_box(tr_bm, (0.0, tr_bed_h - 0.05, -1.025), (tr_hw * 2.0, 0.10, 3.28), mat_idx=0)
+    # Steel perimeter frame & low side rails flanking flatbed (leaving rear tailgate wide open!)
+    for side_s in (-1, 1):
+        _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.09, -1.025), (0.08, 0.28, 3.30), mat_idx=10)
+        _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.24, -1.025), (0.09, 0.04, 3.32), mat_idx=2)
+    # Open fold-down rear tailgate hinged horizontally at rear edge (local z: -2.65 .. -3.10)
+    _add_box(tr_bm, (0.0, tr_bed_h - 0.08, -2.86), (tr_hw * 2.0, 0.08, 0.44), rot_euler=(-0.18, 0.0, 0.0), mat_idx=10)
+
+    # 4. 4 Detailed Multi-Piece Wheels grounded at y = 0.0!
+    for side_s in (-1, 1):
+        for wz in (-1.62, 1.72):
+            _add_detailed_wheel(tr_bm, side_s * 0.94, 0.37, wz, tire_mat_idx=5, rim_mat_idx=6, side_sign=side_s)
+
+    tr_xform = (
+        Matrix.Translation(Vector(_to_blender(tr_x, tr_y, tr_z)))
+        @ Euler((tr_pitch, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+    )
+    bmesh.ops.transform(tr_bm, matrix=tr_xform, verts=tr_bm.verts)
+    vmap_tr = {v.index: bm.verts.new(v.co) for v in tr_bm.verts}
+    for f in tr_bm.faces:
+        try:
+            nf = bm.faces.new([vmap_tr[v.index] for v in f.verts])
+            nf.material_index = f.material_index
+            nf.smooth = f.smooth
+            if nf.material_index == 0:
+                for loop in nf.loops:
+                    co = loop.vert.co
+                    loop[uv_layer].uv = (co.x * 0.35, -co.y * 0.35)
+        except ValueError:
+            pass
+    tr_bm.free()
+
+    # 5. Wide Rideable Wooden Tailgate Ramp Planks (3 sturdy birch planks leaning from road pz0 -> tailgate pz1!)
+    y_p0 = float(evaluate_road_base_y(pz0))
+    y_p1 = float(evaluate_road_base_y(pz1)) + tr_bed_h
+    plank_len = math.hypot(pz1 - pz0, y_p1 - y_p0)
+    plank_pitch = math.atan2(y_p0 - y_p1, pz1 - pz0)
+    p_mid_y = 0.5 * (y_p0 + y_p1)
+    p_mid_z = 0.5 * (pz0 + pz1)
+
+    # 3 wide side-by-side wooden ramp boards with crisp dark gaps + timber side edge rails + steel entry plate!
+    plank_w = (tr_hw * 2.0 - 0.08) / 3.0
+    for p_idx in range(3):
+        px = tr_x - tr_hw + 0.04 + plank_w * (p_idx + 0.5)
+        p_verts = _add_box(bm, (px, p_mid_y - 0.035, p_mid_z), (plank_w - 0.03, 0.07, plank_len), rot_euler=(plank_pitch, 0.0, 0.0), mat_idx=0)
+        pvset = set(p_verts)
+        for f in bm.faces:
+            if all(v in pvset for v in f.verts):
+                for loop in f.loops:
+                    co = loop.vert.co
+                    loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.32)
+    # Dark timber side edge cleats & underside support struts
+    for side_s in (-1, 1):
+        _add_box(bm, (tr_x + side_s * (tr_hw - 0.03), p_mid_y + 0.03, p_mid_z), (0.07, 0.09, plank_len), rot_euler=(plank_pitch, 0.0, 0.0), mat_idx=1)
+        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), y_p1 - tr_bed_h * 0.55, pz1 - 0.45), (0.10, tr_bed_h * 0.90, 0.10), mat_idx=1)
+        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), p_mid_y - 0.28, p_mid_z), (0.10, 0.48, 0.10), mat_idx=1)
+    # Crisp steel entry threshold plate flush with road asphalt
+    _add_box(bm, (tr_x, y_p0 + 0.012, pz0 + 0.12), (tr_hw * 2.0, 0.024, 0.28), mat_idx=2)
+
+    # Recalculate outward normals across all vans, Quarterpipes & road truck ramp so zero faces are ever backface-culled!
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
 
     mesh = bpy.data.meshes.new("Nazare_SurfVans_And_Ramps")
     bm.to_mesh(mesh)
@@ -2728,7 +2971,8 @@ def verify_glb_against_lidar():
             start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
             count = acc["count"]
             coords = np.frombuffer(bin_data, dtype=np.float32, count=count * 3, offset=start).reshape(-1, 3)
-            pred_y = evaluate_surface_height(coords[:, 0], coords[:, 2])
+            _, det = evaluate_surface_details(coords[:, 0], coords[:, 2])
+            pred_y = det["y_base_terrain"]
             err_mm = float(np.max(np.abs(coords[:, 1] - pred_y)) * 1000.0)
             max_err_mm = max(max_err_mm, err_mm)
             checked_verts += count

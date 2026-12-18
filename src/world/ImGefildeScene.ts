@@ -1604,7 +1604,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=6')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=7')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
