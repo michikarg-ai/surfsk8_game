@@ -59,6 +59,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/dogtown_pool_thumb.png',
   'textures/im_gefilde_thumb.png',
   'textures/landing_page_background.jpeg',
+  'textures/landing_page_nazare.jpeg',
   'textures/nazare_farol_thumb.png',
   'textures/nazare_skybox_360.jpeg',
   'textures/nazare_skybox_360_mobile.jpeg',

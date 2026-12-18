@@ -162,6 +162,7 @@ export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', '
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
 const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
 const PACIFICA_LANDING_BG = 'textures/pacific_park_landing_page_background.jpeg';
+const NAZARE_LANDING_BG = 'textures/landing_page_nazare.jpeg';
 
 export class LandingPage {
   public isVisible = true;
@@ -596,7 +597,9 @@ export class LandingPage {
 
   private updateLandingBackground(parkId: string): void {
     const bgPath =
-      parkId === 'pacifica_bowl' || parkId === 'dogtown_pool' || parkId === 'nazare_farol'
+      parkId === 'nazare_farol'
+        ? NAZARE_LANDING_BG
+        : parkId === 'pacifica_bowl' || parkId === 'dogtown_pool'
         ? PACIFICA_LANDING_BG
         : DEFAULT_LANDING_BG;
     const bgUrl = resolveAssetUrl(bgPath);
@@ -607,7 +610,7 @@ export class LandingPage {
   }
 
   private preloadAlternativeBackground(): void {
-    for (const bgPath of [DEFAULT_LANDING_BG, PACIFICA_LANDING_BG]) {
+    for (const bgPath of [DEFAULT_LANDING_BG, PACIFICA_LANDING_BG, NAZARE_LANDING_BG]) {
       const bgUrl = resolveAssetUrl(bgPath);
       if (this.preloadedLandingBgs.has(bgUrl)) continue;
       this.preloadedLandingBgs.add(bgUrl);
