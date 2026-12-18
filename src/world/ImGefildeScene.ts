@@ -103,6 +103,7 @@ export class ImGefildeScene {
   // Exact world direction of the visible sunset sun in `textures/airport_golden_hour_bg.jpg`
   // (inverse-mapped from skyDome shader: az ≈ 0.8074, elev ≈ 5.9° above horizon)
   private static readonly GOLDEN_SKY_SUN_DIR = new THREE.Vector3(-0.35069, 0.10367, 0.93065).normalize();
+  private static readonly NAZARE_DAY_SUN_DIR = new THREE.Vector3(-0.46, 0.56, 0.68).normalize();
   private static readonly PACIFICA_MOON_DIR = new THREE.Vector3(0.42, 0.32, 0.85).normalize();
   private static readonly SKY_DOME_SUN_DIST = 148;
 
@@ -125,6 +126,7 @@ export class ImGefildeScene {
   private floodLights: THREE.SpotLight[] = [];
   private skyDome: THREE.Mesh;
   private pacificaSkyDome: THREE.Mesh;
+  private nazareSkyDome: THREE.Mesh;
   private nightCityBackdrop: THREE.Mesh;
   private sunLensFlare: SunLensFlare;
   private skyUniforms: {
@@ -139,6 +141,11 @@ export class ImGefildeScene {
     uTime: { value: number };
     uMoonDir: { value: THREE.Vector3 };
   };
+  private nazareSkyUniforms: {
+    uNightFactor: { value: number };
+    uSunDir: { value: THREE.Vector3 };
+    uMoonDir: { value: THREE.Vector3 };
+  };
   private pacificaTimeUniform = { value: 0.0 };
   private pacificaSunDirUniform = { value: ImGefildeScene.GOLDEN_SKY_SUN_DIR.clone() };
   private pacificaNightFactorUniform = { value: 0.0 };
@@ -149,6 +156,7 @@ export class ImGefildeScene {
 
   private nightEnvMap: THREE.Texture | null = null;
   private goldenEnvMap: THREE.Texture | null = null;
+  private nazareDayEnvMap: THREE.Texture | null = null;
   private pacificaSkyTex: THREE.Texture | null = null;
   private pacificaGoldenEnvRT: THREE.WebGLRenderTarget | null = null;
   private pacificaNightEnvRT: THREE.WebGLRenderTarget | null = null;
@@ -363,6 +371,76 @@ export class ImGefildeScene {
     this.pacificaSkyDome.visible = false;
     this.scene.add(this.pacificaSkyDome);
 
+    // 2c. Dedicated Crisp Portuguese Atlantic Coastal Daylight Sky Dome for `nazare_farol`
+    this.nazareSkyUniforms = {
+      uNightFactor: { value: 0.0 },
+      uSunDir: { value: ImGefildeScene.NAZARE_DAY_SUN_DIR.clone() },
+      uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
+    };
+    const nazareSkyGeo = new THREE.SphereGeometry(950, 48, 24);
+    const nazareSkyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: this.nazareSkyUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uNightFactor;
+        uniform vec3 uSunDir;
+        uniform vec3 uMoonDir;
+        varying vec3 vWorldPos;
+
+        void main() {
+          vec3 d = normalize(vWorldPos);
+          float elev = max(0.0, d.y);
+
+          // Crisp sunny Portuguese Atlantic coastal sky (rich cerulean-azure matching real Nazaré photos)
+          vec3 dayZenith = vec3(0.06, 0.25, 0.62);
+          vec3 dayMid = vec3(0.18, 0.45, 0.79);
+          vec3 dayHorizon = vec3(0.48, 0.68, 0.86);
+          vec3 dayCol = mix(dayHorizon, dayMid, smoothstep(0.0, 0.20, elev));
+          dayCol = mix(dayCol, dayZenith, smoothstep(0.16, 0.72, elev));
+
+          // Natural crisp Atlantic sun halo + disc
+          float sunDot = max(0.0, dot(d, normalize(uSunDir)));
+          dayCol += vec3(1.0, 0.97, 0.88) * (pow(sunDot, 12.0) * 0.14 + pow(sunDot, 180.0) * 0.45 + smoothstep(0.9985, 0.9996, sunDot) * 1.4);
+
+          // Subtle marine lower hemisphere matching Atlantic sapphire ocean
+          if (d.y < 0.0) {
+            vec3 seaLow = vec3(0.08, 0.24, 0.42);
+            dayCol = mix(dayHorizon * 0.88, seaLow, smoothstep(0.0, -0.18, d.y));
+          }
+
+          // Atlantic moonlit night sky
+          vec3 nightZenith = vec3(0.008, 0.018, 0.048);
+          vec3 nightHorizon = vec3(0.025, 0.052, 0.105);
+          vec3 nightCol = mix(nightHorizon, nightZenith, pow(elev, 0.55));
+          float moonDot = max(0.0, dot(d, normalize(uMoonDir)));
+          nightCol += vec3(0.55, 0.74, 1.0) * (pow(moonDot, 18.0) * 0.12 + pow(moonDot, 220.0) * 0.55);
+          if (d.y < 0.0) {
+            nightCol = mix(nightHorizon * 0.7, vec3(0.006, 0.014, 0.032), smoothstep(0.0, -0.16, d.y));
+          }
+
+          vec3 col = mix(dayCol, nightCol, uNightFactor);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.nazareSkyDome = new THREE.Mesh(nazareSkyGeo, nazareSkyMat);
+    this.nazareSkyDome.name = 'Nazare_Atlantic_SkyDome';
+    this.nazareSkyDome.renderOrder = -100;
+    this.nazareSkyDome.visible = false;
+    this.scene.add(this.nazareSkyDome);
+
     // Keep a dummy hidden mesh reference for compatibility
     this.nightCityBackdrop = new THREE.Mesh();
     this.nightCityBackdrop.visible = false;
@@ -391,6 +469,7 @@ export class ImGefildeScene {
     this.withPMREM((pmrem) => {
       this.nightEnvMap = this.buildNightIBL(pmrem);
       this.goldenEnvMap = this.buildGoldenIBL(pmrem);
+      this.nazareDayEnvMap = this.buildNazareDayIBL(pmrem);
     });
 
     this.sunLensFlare = new SunLensFlare(this.scene);
@@ -447,6 +526,36 @@ export class ImGefildeScene {
         void main() {
           vec3 sky = mix(vec3(0.08, 0.14, 0.25), vec3(0.01, 0.02, 0.05), max(0.0, vDir.y));
           vec3 ground = vec3(0.12, 0.14, 0.18);
+          vec3 col = vDir.y >= 0.0 ? sky : ground;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(geo, mat));
+    const rt = pmrem.fromScene(envScene, 0.03);
+    geo.dispose();
+    mat.dispose();
+    return rt.texture;
+  }
+
+  private buildNazareDayIBL(pmrem: THREE.PMREMGenerator): THREE.Texture {
+    const envScene = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(20, 32, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          // Crisp sunny Portuguese Atlantic sky + sunlit limestone ground bounce
+          vec3 sky = mix(vec3(0.72, 0.85, 0.95), vec3(0.16, 0.44, 0.78), pow(max(0.0, vDir.y), 0.65));
+          vec3 ground = vec3(0.34, 0.31, 0.27);
           vec3 col = vDir.y >= 0.0 ? sky : ground;
           gl_FragColor = vec4(col, 1.0);
         }
@@ -709,6 +818,7 @@ export class ImGefildeScene {
         uniform float uTime;
         uniform float uWaveTime;
         uniform float uBigSwellFactor;
+        uniform float uIsNazare;
         uniform vec3 uSunDir;
         uniform vec3 uMoonDir;
         uniform vec3 uSunColor;
@@ -852,7 +962,7 @@ export class ImGefildeScene {
           // Exact physical shoreline at z = 28.98m (OCEAN_WATERLINE_Z) + gentle organic swash curve
           float shoreLineZ = 28.98 + 0.25 * sin(0.13 * vWorldPos.x + 0.4) + 0.12 * cos(0.29 * vWorldPos.x - 0.7);
           float shoreDist = vWorldPos.z - shoreLineZ;
-          float waterDepth = max(0.0, shoreDist * 0.145 + vWaveHeight * 0.65);
+          float waterDepth = mix(max(0.0, shoreDist * 0.145 + vWaveHeight * 0.65), 18.0, uIsNazare);
 
           // 1. Multi-octave animated capillary wave normals
           vec3 cap = evalCapillaryWaveNormals(vWorldPos.xz, dist, uTime, uWaveTime, uBigSwellFactor);
@@ -916,7 +1026,11 @@ export class ImGefildeScene {
           if (reflDir.y < 0.005) {
             reflDir = normalize(vec3(reflDir.x, 0.005 + abs(reflDir.y) * 0.12, reflDir.z));
           }
-          vec3 skyRefl = samplePacificaSky(uSkyTex, reflDir, uNightFactor, uMoonDir, 0.0);
+          vec3 pacificaSkyRefl = samplePacificaSky(uSkyTex, reflDir, uNightFactor, uMoonDir, 0.0);
+          vec3 nazareDaySkyRefl = mix(vec3(0.62, 0.80, 0.93), vec3(0.11, 0.36, 0.74), pow(clamp(reflDir.y, 0.0, 1.0), 0.55));
+          vec3 nazareNightSkyRefl = mix(vec3(0.02, 0.045, 0.095), vec3(0.008, 0.018, 0.045), pow(clamp(reflDir.y, 0.0, 1.0), 0.55));
+          vec3 nazareSkyRefl = mix(nazareDaySkyRefl, nazareNightSkyRefl, uNightFactor);
+          vec3 skyRefl = mix(pacificaSkyRefl, nazareSkyRefl, uIsNazare);
 
           vec3 col = mix(waterBody, skyRefl, clamp(fresnel, 0.02, 0.96));
 
@@ -1008,21 +1122,22 @@ export class ImGefildeScene {
           );
 
           float foamSunLit = clamp(dot(N, L) * 1.15 + 0.32 + (laceFine - 0.5) * 0.65 + vWaveCrest * 1.35, 0.0, 1.0);
-          vec3 foamShadow = vec3(0.58, 0.68, 0.78) * mix(0.60, 0.80, bubbleTexture);
-          vec3 foamDayCol = mix(foamShadow, vec3(1.0, 0.94, 0.86), foamSunLit) * (0.84 + 0.16 * laceMicro);
+          vec3 foamShadow = mix(vec3(0.58, 0.68, 0.78), vec3(0.68, 0.78, 0.88), uIsNazare) * mix(0.60, 0.80, bubbleTexture);
+          vec3 foamDayCol = mix(foamShadow, mix(vec3(1.0, 0.94, 0.86), vec3(0.98, 0.99, 1.0), uIsNazare), foamSunLit) * (0.84 + 0.16 * laceMicro);
           vec3 foamNightCol = mix(vec3(0.05, 0.09, 0.17), vec3(0.24, 0.34, 0.50) * (1.0 + uBigSwellFactor * 0.22), foamSunLit);
           vec3 foamCol = mix(foamDayCol, foamNightCol, uNightFactor);
           col = mix(col, foamCol, foamMask * mix(0.82, 0.92, uBigSwellFactor));
 
           // 7. Seamless far-horizon atmospheric mist matching the 360 skybox horizon azimuth
-          float horizonMist = smoothstep(205.0, 420.0, dist);
+          float horizonMist = smoothstep(mix(205.0, 290.0, uIsNazare), mix(420.0, 460.0, uIsNazare), dist);
           if (horizonMist > 0.001) {
             vec3 horSampleDir = normalize(vec3(vWorldPos.x - cameraPosition.x, 0.002, vWorldPos.z - cameraPosition.z));
-            vec3 horizonSkyCol = mix(
+            vec3 pacificaHorCol = mix(
               samplePacificaSky(uSkyTex, horSampleDir, uNightFactor, uMoonDir, 0.0),
               uSkyHorizonColor,
               0.12
             );
+            vec3 horizonSkyCol = mix(pacificaHorCol, uSkyHorizonColor, uIsNazare);
             col = mix(col, horizonSkyCol, horizonMist);
           }
 
@@ -1033,7 +1148,7 @@ export class ImGefildeScene {
           float waterClearance = max(0.0, vWorldPos.y - sandY);
           float nearShoreZone = 1.0 - smoothstep(29.8, 31.5, vWorldPos.z);
           float clearanceAlpha = mix(1.0, smoothstep(0.0, 0.032, waterClearance), nearShoreZone);
-          float edgeAlpha = smoothstep(-0.35, 0.45, shoreDist) * clearanceAlpha;
+          float edgeAlpha = mix(smoothstep(-0.35, 0.45, shoreDist) * clearanceAlpha, 1.0, uIsNazare);
           if (edgeAlpha <= 0.004) {
             discard;
           }
@@ -1434,7 +1549,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=1')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=2')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1787,7 +1902,12 @@ export class ImGefildeScene {
       });
     }
 
-    if (isGolden && usesCalSky) {
+    if (isGolden && isNazare) {
+      // Crisp bright sunny Portuguese Atlantic coastal daylight (natural shadows, zero muddy orange cast)
+      this.sunLight.intensity *= 1.02;
+      this.hemiLight.intensity *= 1.18;
+      this.fillLight.intensity *= 0.95;
+    } else if (isGolden && usesCalSky) {
       // Cinematic 1975 SoCal Golden Hour contrast: deeper pool shadows + punchy warm sunset key
       this.sunLight.intensity *= isDogtown ? 1.12 : 1.08;
       this.hemiLight.intensity *= isDogtown ? 0.80 : 0.72;
@@ -1805,12 +1925,48 @@ export class ImGefildeScene {
     const isPacifica = this.currentParkId === 'pacifica_bowl';
     const isDogtown = this.currentParkId === 'dogtown_pool';
     const isNazare = this.currentParkId === 'nazare_farol';
-    const usesCalSky = isPacifica || isDogtown || isNazare;
+    const usesCalSky = isPacifica || isDogtown;
 
-    this.skyDome.visible = !usesCalSky;
+    this.skyDome.visible = !usesCalSky && !isNazare;
     this.pacificaSkyDome.visible = usesCalSky;
+    this.nazareSkyDome.visible = isNazare;
 
     if (mode === 'golden_hour') {
+      if (isNazare) {
+        // Crisp sunny Portuguese Atlantic coastal daylight (matching real Nazaré location photos)
+        this.renderer.toneMappingExposure = 1.04;
+        this.nazareSkyUniforms.uNightFactor.value = 0.0;
+        this.pacificaNightFactorUniform.value = 0.0;
+        this.pacificaSunDirUniform.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
+        this.scene.environment = this.nazareDayEnvMap ?? this.goldenEnvMap;
+        this.scene.environmentIntensity = 0.88;
+        // Subtle crisp Atlantic marine horizon haze (clear Atlantic blue, lets ocean & Fort stay razor sharp!)
+        this.scene.fog = new THREE.FogExp2(0x8bb3d6, 0.00055);
+        // Bright azure sky hemisphere + natural sunlit limestone/asphalt ground bounce
+        this.hemiLight.color.setHex(0x78b2ee);
+        this.hemiLight.groundColor.setHex(0x5c544a);
+        // Natural crisp afternoon Atlantic sunlight (high-angle warm-white)
+        this.sunLight.color.setHex(0xfff4e2);
+        this.sunLight.position.set(-34.0, 44.0, 42.0);
+        // Cool Atlantic sky bounce fill
+        this.fillLight.color.setHex(0x7fb2e6);
+        this.fillLight.position.set(24, 18, -28);
+        if (this.pacificaOceanMat) {
+          const u = this.pacificaOceanMat.uniforms;
+          u.uNightFactor.value = 0.0;
+          u.uSunDir.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
+          u.uSunColor.value.setHex(0xfff8eb);
+          u.uSkyHorizonColor.value.setHex(0x5e90c0);
+          u.uShallowColor.value.setHex(0x166d94);
+          u.uDeepColor.value.setHex(0x093464);
+        }
+        this.nightCityBackdrop.visible = false;
+        this.sunLensFlare.setEnabled(false);
+        this.applyParkMaterialMood(true);
+        this.applyLightingForCurrentState();
+        return;
+      }
+
       // Warm, well-readable Golden Hour exposure tailored per park while preserving contrast
       this.renderer.toneMappingExposure =
         this.currentParkId === 'airport_skatepark'
@@ -1821,9 +1977,7 @@ export class ImGefildeScene {
               ? 0.95
               : isDogtown
                 ? 1.04
-                : isNazare
-                  ? 1.06
-                  : 1.14;
+                : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
       this.pacificaNightFactorUniform.value = 0.0;
@@ -1832,19 +1986,17 @@ export class ImGefildeScene {
         usesCalSky && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
           : this.goldenEnvMap;
-      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : isNazare ? 0.90 : 1.0;
+      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : 1.0;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
       this.scene.fog = usesCalSky
-        ? new THREE.FogExp2(0xb4704c, isNazare ? 0.0020 : isDogtown ? 0.0024 : 0.0032)
+        ? new THREE.FogExp2(0xb4704c, isDogtown ? 0.0024 : 0.0032)
         : new THREE.FogExp2(0xb87648, 0.0022);
       // Deep cool dusk sky/ground shadow fill for rich pool transition contrast
       this.hemiLight.color.setHex(usesCalSky ? 0x2e416a : 0x3a4d78);
       this.hemiLight.groundColor.setHex(usesCalSky ? 0x13192c : 0x1d2236);
       // Warm low-angle sunset key light aligned with Golden Hour sun azimuth
       this.sunLight.color.setHex(usesCalSky ? 0xff9442 : 0xff9c4a);
-      if (isNazare) {
-        this.sunLight.position.set(-28.0, 15.5, 58.0);
-      } else if (isPacifica) {
+      if (isPacifica) {
         this.sunLight.position.set(-18.2, 11.4, 48.3);
       } else if (isDogtown) {
         this.sunLight.position.set(-20.0, 13.5, 40.0);
@@ -1870,9 +2022,10 @@ export class ImGefildeScene {
     }
 
     // Night mode: cinematic warm-floodlight vs cool-moonlight contrast with clean ACESFilmic depth
-    this.renderer.toneMappingExposure = usesCalSky ? 0.94 : 0.98;
+    this.renderer.toneMappingExposure = usesCalSky || isNazare ? 0.94 : 0.98;
     this.skyUniforms.uMode.value = 1.0;
     this.pacificaSkyUniforms.uNightFactor.value = 1.0;
+    this.nazareSkyUniforms.uNightFactor.value = 1.0;
     this.pacificaNightFactorUniform.value = 1.0;
     this.scene.environment =
       usesCalSky && this.pacificaNightEnvRT
@@ -1915,8 +2068,11 @@ export class ImGefildeScene {
     skyMat.dispose();
     this.pacificaSkyDome.geometry.dispose();
     (this.pacificaSkyDome.material as THREE.Material).dispose();
+    this.nazareSkyDome.geometry.dispose();
+    (this.nazareSkyDome.material as THREE.Material).dispose();
     this.nightEnvMap?.dispose();
     this.goldenEnvMap?.dispose();
+    this.nazareDayEnvMap?.dispose();
     this.sunLensFlare.dispose();
     this.renderer.renderLists.dispose();
   }

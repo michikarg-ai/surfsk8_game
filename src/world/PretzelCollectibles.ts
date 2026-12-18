@@ -66,7 +66,16 @@ interface CassetteAssets {
   screwMat: THREE.MeshStandardMaterial;
 }
 
-type CollectibleTheme = 'pretzel' | 'taco' | 'tape';
+interface SurfFinAssets {
+  bladeGeo: THREE.ExtrudeGeometry;
+  bladeMat: THREE.MeshStandardMaterial;
+  stripeGeo: THREE.BoxGeometry;
+  stripeMat: THREE.MeshStandardMaterial;
+  baseGeo: THREE.BoxGeometry;
+  baseMat: THREE.MeshStandardMaterial;
+}
+
+type CollectibleTheme = 'pretzel' | 'taco' | 'tape' | 'fin';
 
 export class PretzelCollectibles {
   public readonly group = new THREE.Group();
@@ -84,6 +93,7 @@ export class PretzelCollectibles {
   private saltMaterial: THREE.MeshStandardMaterial;
   private tacoAssets: TacoAssets | null = null;
   private cassetteAssets: CassetteAssets | null = null;
+  private surfFinAssets: SurfFinAssets | null = null;
   private collectibleTheme: CollectibleTheme = 'pretzel';
   private ringGeometry: THREE.TorusGeometry;
   private particleGeometry: THREE.IcosahedronGeometry;
@@ -780,6 +790,89 @@ export class PretzelCollectibles {
     return cassette;
   }
 
+  private getOrCreateSurfFinAssets(): SurfFinAssets {
+    if (this.surfFinAssets) return this.surfFinAssets;
+
+    // Iconic swept-back Nazaré Big-Wave Single Surf Fin silhouette
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.46, -0.45); // Front base
+    shape.quadraticCurveTo(-0.34, 0.18, 0.08, 0.56); // Swept leading edge to tip
+    shape.quadraticCurveTo(0.42, 0.72, 0.54, 0.58); // Rounded big-wave tip
+    shape.quadraticCurveTo(0.32, 0.20, 0.24, -0.18); // Concave trailing edge
+    shape.quadraticCurveTo(0.22, -0.36, 0.34, -0.45); // Trailing base flare
+    shape.lineTo(-0.46, -0.45);
+
+    const bladeGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.09,
+      bevelEnabled: true,
+      bevelThickness: 0.035,
+      bevelSize: 0.032,
+      bevelSegments: 3,
+    });
+    bladeGeo.center();
+
+    const bladeMat = new THREE.MeshStandardMaterial({
+      color: 0x0ec5d0, // Luminous Atlantic turquoise-emerald resin
+      roughness: 0.18,
+      metalness: 0.16,
+      emissive: new THREE.Color(0x067f8c),
+      emissiveIntensity: 0.42,
+    });
+
+    const stripeGeo = new THREE.BoxGeometry(0.14, 0.76, 0.175);
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0xe62418, // Farol da Nazaré iconic lighthouse crimson stripe
+      roughness: 0.24,
+      metalness: 0.08,
+      emissive: new THREE.Color(0x8c120a),
+      emissiveIntensity: 0.32,
+    });
+
+    const baseGeo = new THREE.BoxGeometry(0.86, 0.14, 0.18);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0xf5c542, // Brushed gold trophy fin-box base
+      roughness: 0.24,
+      metalness: 0.65,
+      emissive: new THREE.Color(0x8a6408),
+      emissiveIntensity: 0.25,
+    });
+
+    this.surfFinAssets = {
+      bladeGeo,
+      bladeMat,
+      stripeGeo,
+      stripeMat,
+      baseGeo,
+      baseMat,
+    };
+    return this.surfFinAssets;
+  }
+
+  private buildSurfFinMesh(): THREE.Group {
+    const assets = this.getOrCreateSurfFinAssets();
+    const fin = new THREE.Group();
+    fin.scale.set(
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE,
+      PretzelCollectibles.PRETZEL_SCALE
+    );
+
+    const blade = new THREE.Mesh(assets.bladeGeo, assets.bladeMat);
+    blade.castShadow = true;
+    fin.add(blade);
+
+    const stripe = new THREE.Mesh(assets.stripeGeo, assets.stripeMat);
+    stripe.position.set(0.02, 0.02, 0);
+    stripe.rotation.z = -0.34;
+    fin.add(stripe);
+
+    const base = new THREE.Mesh(assets.baseGeo, assets.baseMat);
+    base.position.set(-0.04, -0.54, 0);
+    fin.add(base);
+
+    return fin;
+  }
+
   private spawnPretzels(): void {
     const configs = PretzelCollectibles.IM_GEFILDE_SPOTS;
 
@@ -901,7 +994,9 @@ export class PretzelCollectibles {
           ? 'taco.allBonus'
           : this.collectibleTheme === 'tape'
             ? 'tape.allBonus'
-            : 'pretzel.allBonus';
+            : this.collectibleTheme === 'fin'
+              ? 'fin.allBonus'
+              : 'pretzel.allBonus';
       this.hud.showTrickBanner(t(allKey), true);
     } else {
       // 50 points per collectible
@@ -911,7 +1006,9 @@ export class PretzelCollectibles {
           ? 'taco.single'
           : this.collectibleTheme === 'tape'
             ? 'tape.single'
-            : 'pretzel.single';
+            : this.collectibleTheme === 'fin'
+              ? 'fin.single'
+              : 'pretzel.single';
       this.hud.showTrickBanner(
         t(singleKey, {
           count: this.collectedCount,
@@ -997,7 +1094,13 @@ export class PretzelCollectibles {
 
   public setPark(parkId: string, parkSurface?: ParkSurface): void {
     const nextTheme: CollectibleTheme =
-      parkId === 'pacifica_bowl' ? 'taco' : parkId === 'dogtown_pool' ? 'tape' : 'pretzel';
+      parkId === 'pacifica_bowl'
+        ? 'taco'
+        : parkId === 'dogtown_pool'
+          ? 'tape'
+          : parkId === 'nazare_farol'
+            ? 'fin'
+            : 'pretzel';
     if (nextTheme !== this.collectibleTheme) {
       this.collectibleTheme = nextTheme;
       for (const item of this.items) {
@@ -1007,7 +1110,9 @@ export class PretzelCollectibles {
             ? this.buildTacoMesh()
             : nextTheme === 'tape'
               ? this.buildCassetteMesh()
-              : this.buildPretzelMesh();
+              : nextTheme === 'fin'
+                ? this.buildSurfFinMesh()
+                : this.buildPretzelMesh();
         item.container.add(replacement);
         item.mesh = replacement;
       }

@@ -85,11 +85,12 @@ interface MissionTemplate {
   unit?: string;
 }
 
-type CollectibleTheme = 'pretzel' | 'taco' | 'tape';
+type CollectibleTheme = 'pretzel' | 'taco' | 'tape' | 'fin';
 
 function getCollectibleTheme(parkId: string): CollectibleTheme {
   if (parkId === 'pacifica_bowl') return 'taco';
   if (parkId === 'dogtown_pool') return 'tape';
+  if (parkId === 'nazare_farol') return 'fin';
   return 'pretzel';
 }
 
@@ -100,6 +101,9 @@ function resolveMissionTextBaseId(baseId: string, theme: CollectibleTheme): stri
   } else if (theme === 'tape') {
     if (baseId === 'l1_pretzels_3') return 'l1_tapes_3';
     if (baseId === 'l3_pretzels_5') return 'l3_tapes_5';
+  } else if (theme === 'fin') {
+    if (baseId === 'l1_pretzels_3') return 'l1_fins_3';
+    if (baseId === 'l3_pretzels_5') return 'l3_fins_5';
   }
   return baseId;
 }

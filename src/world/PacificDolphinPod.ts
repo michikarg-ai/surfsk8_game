@@ -164,6 +164,23 @@ export class PacificDolphinPod {
 
   private enabled = false;
   private disposed = false;
+  private activeParkId: 'pacifica_bowl' | 'nazare_farol' = 'pacifica_bowl';
+  private oceanY = PacificDolphinPod.OCEAN_Y;
+  private submergeHideY = PacificDolphinPod.SUBMERGE_HIDE_Y;
+  private foamRingY = PacificDolphinPod.FOAM_RING_Y;
+  private sightlineXMin = PacificDolphinPod.SIGHTLINE_X_MIN;
+  private sightlineXMax = PacificDolphinPod.SIGHTLINE_X_MAX;
+  private sightlineZMin = PacificDolphinPod.SIGHTLINE_Z_MIN;
+  private sightlineZMax = PacificDolphinPod.SIGHTLINE_Z_MAX;
+  private leapHeightMin = PacificDolphinPod.LEAP_HEIGHT_MIN_M;
+  private leapHeightMax = PacificDolphinPod.LEAP_HEIGHT_MAX_M;
+  private scaleMultiplier = 1.0;
+  private foamRingMaxRadius = PacificDolphinPod.FOAM_RING_MAX_RADIUS;
+  private initialDelayMin = PacificDolphinPod.INITIAL_DELAY_MIN_SEC;
+  private initialDelayMax = PacificDolphinPod.INITIAL_DELAY_MAX_SEC;
+  private repeatIntervalMin = PacificDolphinPod.REPEAT_INTERVAL_MIN_SEC;
+  private repeatIntervalMax = PacificDolphinPod.REPEAT_INTERVAL_MAX_SEC;
+  private minPodSize = 1;
   private podActive = false;
   private isFirstBreach = true;
   private waitTimer = 0;
@@ -206,6 +223,55 @@ export class PacificDolphinPod {
     this.resetToInitialState();
   }
 
+  public setPark(parkId: string): void {
+    if (this.disposed) return;
+    if (parkId === 'nazare_farol') {
+      this.activeParkId = 'nazare_farol';
+      this.oceanY = -18.0;
+      this.submergeHideY = -19.8;
+      this.foamRingY = -17.75;
+      // Open Atlantic ocean window right in front of the Praia do Norte big waves (clear of Fort bastion)
+      this.sightlineXMin = -64.0;
+      this.sightlineXMax = -42.0;
+      this.sightlineZMin = 64.0;
+      this.sightlineZMax = 88.0;
+      this.leapHeightMin = 3.5;
+      this.leapHeightMax = 5.2;
+      this.scaleMultiplier = 2.15;
+      this.foamRingMaxRadius = 10.5;
+      this.initialDelayMin = 3.5;
+      this.initialDelayMax = 6.0;
+      this.repeatIntervalMin = 12.0;
+      this.repeatIntervalMax = 20.0;
+      this.minPodSize = 2;
+      this.enabled = true;
+      this.resetToInitialState();
+    } else if (parkId === 'pacifica_bowl') {
+      this.activeParkId = 'pacifica_bowl';
+      this.oceanY = PacificDolphinPod.OCEAN_Y;
+      this.submergeHideY = PacificDolphinPod.SUBMERGE_HIDE_Y;
+      this.foamRingY = PacificDolphinPod.FOAM_RING_Y;
+      this.sightlineXMin = PacificDolphinPod.SIGHTLINE_X_MIN;
+      this.sightlineXMax = PacificDolphinPod.SIGHTLINE_X_MAX;
+      this.sightlineZMin = PacificDolphinPod.SIGHTLINE_Z_MIN;
+      this.sightlineZMax = PacificDolphinPod.SIGHTLINE_Z_MAX;
+      this.leapHeightMin = PacificDolphinPod.LEAP_HEIGHT_MIN_M;
+      this.leapHeightMax = PacificDolphinPod.LEAP_HEIGHT_MAX_M;
+      this.scaleMultiplier = 1.0;
+      this.foamRingMaxRadius = PacificDolphinPod.FOAM_RING_MAX_RADIUS;
+      this.initialDelayMin = PacificDolphinPod.INITIAL_DELAY_MIN_SEC;
+      this.initialDelayMax = PacificDolphinPod.INITIAL_DELAY_MAX_SEC;
+      this.repeatIntervalMin = PacificDolphinPod.REPEAT_INTERVAL_MIN_SEC;
+      this.repeatIntervalMax = PacificDolphinPod.REPEAT_INTERVAL_MAX_SEC;
+      this.minPodSize = 1;
+      this.enabled = true;
+      this.resetToInitialState();
+    } else {
+      this.enabled = false;
+      this.resetToInitialState();
+    }
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -228,7 +294,10 @@ export class PacificDolphinPod {
   public update(dt: number, currentParkId?: string): void {
     if (this.disposed) return;
 
-    const parkMatches = currentParkId === undefined || currentParkId === 'pacifica_bowl';
+    const parkMatches =
+      currentParkId === undefined ||
+      currentParkId === 'pacifica_bowl' ||
+      currentParkId === 'nazare_farol';
     if (!this.enabled || !parkMatches) {
       if (
         this.podActive ||
@@ -299,22 +368,21 @@ export class PacificDolphinPod {
 
     // Alternate or randomize parallel-to-shore direction (East-to-West or West-to-East)
     this.travelDirection = Math.random() < 0.5 ? 1 : -1;
-    const podCount = 1 + Math.floor(Math.random() * PacificDolphinPod.MAX_POD_SIZE);
+    const podCount =
+      this.minPodSize +
+      Math.floor(Math.random() * (PacificDolphinPod.MAX_POD_SIZE - this.minPodSize + 1));
     const leapCount = Math.random() < 0.45 ? 2 : 3;
 
-    const baseSpeedRaw = this.randomRange(5.4, 6.5);
+    const baseSpeedRaw = this.randomRange(5.4, 6.5) * (this.activeParkId === 'nazare_farol' ? 1.2 : 1.0);
     const coastAngle = this.randomRange(-0.09, 0.09);
 
-    // Pre-pick leap heights and gaps for the pod template so entire span stays within [-28, +28]
+    // Pre-pick leap heights and gaps for the pod template so entire span stays within sightline
     const gapDurations = [this.randomRange(0.28, 0.5), this.randomRange(0.28, 0.5)];
     let templateSpanTime = 0;
     const templateHeights: number[] = [];
 
     for (let k = 0; k < leapCount; k++) {
-      const h = this.randomRange(
-        PacificDolphinPod.LEAP_HEIGHT_MIN_M,
-        PacificDolphinPod.LEAP_HEIGHT_MAX_M
-      );
+      const h = this.randomRange(this.leapHeightMin, this.leapHeightMax);
       const tTot = Math.sqrt(
         (2 * (h + PacificDolphinPod.SUBMERGE_OFFSET_M)) / PacificDolphinPod.GRAVITY
       );
@@ -323,8 +391,9 @@ export class PacificDolphinPod {
     }
 
     const marginX = 2.4; // Room for staggered pod spread
-    const minBoundX = PacificDolphinPod.SIGHTLINE_X_MIN + marginX;
-    const maxBoundX = PacificDolphinPod.SIGHTLINE_X_MAX - marginX;
+    const minBoundX = this.sightlineXMin + marginX;
+    const maxBoundX = this.sightlineXMax - marginX;
+    const midX = 0.5 * (minBoundX + maxBoundX);
     const maxSpanX = maxBoundX - minBoundX;
     const maxSafeVx = maxSpanX / Math.max(1.0, templateSpanTime * Math.cos(coastAngle));
     const baseSpeed = Math.min(baseSpeedRaw, maxSafeVx * 0.96);
@@ -336,18 +405,19 @@ export class PacificDolphinPod {
     const xOffsetBias = this.randomRange(-availableShift * 0.5, availableShift * 0.5);
 
     const startCenterX =
-      this.travelDirection > 0
+      midX +
+      (this.travelDirection > 0
         ? -totalTravelX * 0.5 + xOffsetBias
-        : totalTravelX * 0.5 + xOffsetBias;
-    const baseZ = this.randomRange(42.5, 56.5);
+        : totalTravelX * 0.5 + xOffsetBias);
+    const baseZ = this.randomRange(this.sightlineZMin + 4.5, this.sightlineZMax - 5.5);
 
     // Lateral pod formation offsets (strictly clamped to sightline Z)
-    const lateralOffsets = [0, this.randomRange(2.1, 3.3), -this.randomRange(2.1, 3.3)];
-    const xFormationOffsets = [0, -this.travelDirection * this.randomRange(0.5, 1.4), this.travelDirection * this.randomRange(0.4, 1.3)];
+    const lateralOffsets = [0, this.randomRange(2.4, 3.8), -this.randomRange(2.4, 3.8)];
+    const xFormationOffsets = [0, -this.travelDirection * this.randomRange(0.6, 1.6), this.travelDirection * this.randomRange(0.5, 1.5)];
     const podScales = [
-      this.randomRange(0.98, 1.04),
-      this.randomRange(0.92, 0.99),
-      this.randomRange(0.86, 0.94),
+      this.randomRange(0.98, 1.04) * this.scaleMultiplier,
+      this.randomRange(0.92, 0.99) * this.scaleMultiplier,
+      this.randomRange(0.86, 0.94) * this.scaleMultiplier,
     ];
 
     let staggerAccum = 0;
@@ -359,7 +429,7 @@ export class PacificDolphinPod {
         actor.active = false;
         actor.leapCount = 0;
         actor.rig.root.visible = false;
-        actor.rig.root.position.y = PacificDolphinPod.SUBMERGE_HIDE_Y - 0.5;
+        actor.rig.root.position.y = this.submergeHideY - 0.5;
         continue;
       }
 
@@ -375,7 +445,7 @@ export class PacificDolphinPod {
       actor.scale = podScales[i];
       actor.rig.root.scale.setScalar(actor.scale);
       actor.rig.root.visible = false;
-      actor.rig.root.position.y = PacificDolphinPod.SUBMERGE_HIDE_Y - 0.5;
+      actor.rig.root.position.y = this.submergeHideY - 0.5;
 
       const speedVar = i === 0 ? 1.0 : this.randomRange(0.97, 1.03);
       const vx = baseVx * speedVar;
@@ -385,8 +455,8 @@ export class PacificDolphinPod {
       const actorStartX = startCenterX + xFormationOffsets[i];
       const actorStartZ = THREE.MathUtils.clamp(
         baseZ + lateralOffsets[i],
-        PacificDolphinPod.SIGHTLINE_Z_MIN + 1.5,
-        PacificDolphinPod.SIGHTLINE_Z_MAX - 1.5
+        this.sightlineZMin + 1.5,
+        this.sightlineZMax - 1.5
       );
 
       for (let k = 0; k < leapCount; k++) {
@@ -394,8 +464,8 @@ export class PacificDolphinPod {
         const heightScale = i === 0 ? 1.0 : this.randomRange(0.9, 1.06);
         const h = THREE.MathUtils.clamp(
           templateHeights[k] * heightScale,
-          PacificDolphinPod.LEAP_HEIGHT_MIN_M,
-          PacificDolphinPod.LEAP_HEIGHT_MAX_M
+          this.leapHeightMin,
+          this.leapHeightMax
         );
         const tAir = Math.sqrt((2 * h) / PacificDolphinPod.GRAVITY);
         const tTot = Math.sqrt(
@@ -413,13 +483,13 @@ export class PacificDolphinPod {
         leap.vz = vz;
         leap.apexX = THREE.MathUtils.clamp(
           actorStartX + vx * elapsedSinceActorStart,
-          PacificDolphinPod.SIGHTLINE_X_MIN + 0.5,
-          PacificDolphinPod.SIGHTLINE_X_MAX - 0.5
+          this.sightlineXMin + 0.5,
+          this.sightlineXMax - 0.5
         );
         leap.apexZ = THREE.MathUtils.clamp(
           actorStartZ + vz * elapsedSinceActorStart,
-          PacificDolphinPod.SIGHTLINE_Z_MIN + 0.5,
-          PacificDolphinPod.SIGHTLINE_Z_MAX - 0.5
+          this.sightlineZMin + 0.5,
+          this.sightlineZMax - 0.5
         );
 
         // Alternate subtle outward/inward roll bank so sunlit backs catch golden sunset
@@ -446,12 +516,9 @@ export class PacificDolphinPod {
     for (let i = 0; i < this.actors.length; i++) {
       this.actors[i].active = false;
       this.actors[i].rig.root.visible = false;
-      this.actors[i].rig.root.position.y = PacificDolphinPod.SUBMERGE_HIDE_Y - 0.5;
+      this.actors[i].rig.root.position.y = this.submergeHideY - 0.5;
     }
-    this.nextDelaySec = this.randomRange(
-      PacificDolphinPod.REPEAT_INTERVAL_MIN_SEC,
-      PacificDolphinPod.REPEAT_INTERVAL_MAX_SEC
-    );
+    this.nextDelaySec = this.randomRange(this.repeatIntervalMin, this.repeatIntervalMax);
   }
 
   private resetToInitialState(): void {
@@ -465,7 +532,7 @@ export class PacificDolphinPod {
       this.actors[i].active = false;
       this.actors[i].leapCount = 0;
       this.actors[i].rig.root.visible = false;
-      this.actors[i].rig.root.position.y = PacificDolphinPod.SUBMERGE_HIDE_Y - 0.5;
+      this.actors[i].rig.root.position.y = this.submergeHideY - 0.5;
     }
 
     this.activeParticleCount = 0;
@@ -485,10 +552,7 @@ export class PacificDolphinPod {
       slot.uniforms.uOpacity.value = 0;
     }
 
-    this.nextDelaySec = this.randomRange(
-      PacificDolphinPod.INITIAL_DELAY_MIN_SEC,
-      PacificDolphinPod.INITIAL_DELAY_MAX_SEC
-    );
+    this.nextDelaySec = this.randomRange(this.initialDelayMin, this.initialDelayMax);
   }
 
   private updatePodActors(elapsed: number): void {
@@ -528,17 +592,17 @@ export class PacificDolphinPod {
 
       if (!activeLeap) {
         actor.rig.root.visible = false;
-        actor.rig.root.position.y = PacificDolphinPod.SUBMERGE_HIDE_Y - 0.5;
+        actor.rig.root.position.y = this.submergeHideY - 0.5;
         continue;
       }
 
       const u = elapsed - activeLeap.apexTime;
       const y =
-        PacificDolphinPod.OCEAN_Y +
+        this.oceanY +
         activeLeap.peakHeight -
         0.5 * PacificDolphinPod.GRAVITY * u * u;
 
-      if (y < PacificDolphinPod.SUBMERGE_HIDE_Y) {
+      if (y < this.submergeHideY) {
         actor.rig.root.visible = false;
         actor.rig.root.position.y = y;
         continue;
@@ -589,24 +653,17 @@ export class PacificDolphinPod {
     dolphinVz: number,
     isExit: boolean
   ): void {
-    const clampedX = THREE.MathUtils.clamp(
-      x,
-      PacificDolphinPod.SIGHTLINE_X_MIN,
-      PacificDolphinPod.SIGHTLINE_X_MAX
-    );
-    const clampedZ = THREE.MathUtils.clamp(
-      z,
-      PacificDolphinPod.SIGHTLINE_Z_MIN,
-      PacificDolphinPod.SIGHTLINE_Z_MAX
-    );
+    const clampedX = THREE.MathUtils.clamp(x, this.sightlineXMin, this.sightlineXMax);
+    const clampedZ = THREE.MathUtils.clamp(z, this.sightlineZMin, this.sightlineZMax);
 
-    // 1. Expanding horizontal Ocean Foam Ring at y = -0.36m
+    // 1. Expanding horizontal Ocean Foam Ring
     this.acquireFoamRing(clampedX, clampedZ, isExit);
 
-    // 2. White Sea-Spray Splash Plume (1.05m - 1.8m tall spray crown)
+    // 2. White Sea-Spray Splash Plume (scaled up on Nazaré for clear cliffside visibility)
     const count = PacificDolphinPod.SPLASH_DROPS_PER_EVENT;
-    const minPeakH = isExit ? 1.05 : 1.25;
-    const maxPeakH = isExit ? 1.45 : 1.8;
+    const sprayScale = this.scaleMultiplier;
+    const minPeakH = (isExit ? 1.05 : 1.25) * sprayScale;
+    const maxPeakH = (isExit ? 1.45 : 1.8) * sprayScale;
 
     for (let n = 0; n < count; n++) {
       const idx = this.splashCursor;
@@ -614,12 +671,12 @@ export class PacificDolphinPod {
 
       const i3 = idx * 3;
       const angle = (n / count) * Math.PI * 2 + this.randomRange(-0.22, 0.22);
-      const radialRadius = this.randomRange(0.1, 0.45);
+      const radialRadius = this.randomRange(0.1, 0.45) * sprayScale;
       const isMist = n % 3 === 0 ? 1 : 0;
 
       const spawnLift = this.randomRange(0.0, 0.08);
       this.splashPositions[i3] = clampedX + Math.cos(angle) * radialRadius;
-      this.splashPositions[i3 + 1] = PacificDolphinPod.OCEAN_Y + spawnLift;
+      this.splashPositions[i3 + 1] = this.oceanY + spawnLift;
       this.splashPositions[i3 + 2] = clampedZ + Math.sin(angle) * radialRadius;
 
       const peakH = this.randomRange(minPeakH, maxPeakH);
@@ -682,7 +739,7 @@ export class PacificDolphinPod {
       this.splashPositions[i3 + 2] += this.splashVelZ[i] * dt;
 
       // Cull droplets once they fall cleanly back below the ocean surface
-      if (this.splashPositions[i3 + 1] < PacificDolphinPod.OCEAN_Y - 0.15 && this.splashVelY[i] < 0) {
+      if (this.splashPositions[i3 + 1] < this.oceanY - 0.15 && this.splashVelY[i] < 0) {
         this.splashLifetime[i] = 0;
         this.splashAlphas[i] = 0;
         continue;
@@ -730,7 +787,7 @@ export class PacificDolphinPod {
     chosen.active = true;
     chosen.age = 0;
     chosen.duration = PacificDolphinPod.FOAM_RING_DURATION_SEC;
-    chosen.mesh.position.set(x, PacificDolphinPod.FOAM_RING_Y, z);
+    chosen.mesh.position.set(x, this.foamRingY, z);
     chosen.mesh.rotation.y = Math.random() * Math.PI * 2;
     chosen.mesh.scale.setScalar(PacificDolphinPod.FOAM_RING_MIN_RADIUS);
     chosen.mesh.visible = true;
@@ -760,7 +817,7 @@ export class PacificDolphinPod {
       const easeOut = 1.0 - Math.pow(1.0 - t, 1.85);
       const radius = THREE.MathUtils.lerp(
         PacificDolphinPod.FOAM_RING_MIN_RADIUS,
-        PacificDolphinPod.FOAM_RING_MAX_RADIUS,
+        this.foamRingMaxRadius,
         easeOut
       );
       slot.mesh.scale.setScalar(radius);

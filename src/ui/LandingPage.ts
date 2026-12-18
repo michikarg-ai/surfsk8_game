@@ -150,8 +150,8 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
   {
     id: 'nazare_farol',
     name: 'NAZARÉ FAROL',
-    subtitle: 'Estrada do Farol • Big-Wave Cliffs',
-    thumbUrl: 'textures/nazare_farol_thumb.png?v=1',
+    subtitle: 'NAZARÉ FAROL',
+    thumbUrl: 'textures/nazare_farol_thumb.png?v=2',
     modelUrl: 'models/nazare_farol_game.glb',
     lidarUrl: 'models/nazare_farol_lidar.json',
   },

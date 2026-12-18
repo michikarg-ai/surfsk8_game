@@ -19,6 +19,7 @@ import { PacificBeachLife } from './world/PacificBeachLife';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
+import { NazareBigWaves } from './world/NazareBigWaves';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -59,6 +60,7 @@ class SurfskateMunichGame {
   public pacificSwellEvent: PacificSwellEvent;
   public tacoChefQuest: PacificTacoChefQuest;
   public dogtownNeighbor: DogtownNeighborEvent;
+  public nazareBigWaves: NazareBigWaves;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -229,6 +231,7 @@ class SurfskateMunichGame {
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.tacoChefQuest = new PacificTacoChefQuest(this.scene, this.parkSurface);
     this.dogtownNeighbor = new DogtownNeighborEvent(this.scene, this.parkSurface);
+    this.nazareBigWaves = new NazareBigWaves(this.scene);
     this.hud.setOnChefBriefingAccept(() => this.acceptLiveQuestBriefing());
     this.scooterRider = new ScooterRiderNPC(this.scene, this.parkSurface, this.hud, this.audio);
     this.landingPage = new LandingPage(
@@ -360,11 +363,12 @@ class SurfskateMunichGame {
         : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
     this.pelicanFlyover.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
-    this.dolphinPod.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
+    this.dolphinPod.setPark(initialParkId);
     this.beachLife.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(this.landingPage.getSelectedPark().id === 'dogtown_pool');
+    this.nazareBigWaves.setEnabled(initialParkId === 'nazare_farol');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.parkCrew.rootGroup.visible =
       initialParkId !== 'dogtown_pool' && initialParkId !== 'nazare_farol';
@@ -410,11 +414,12 @@ class SurfskateMunichGame {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
     this.pelicanFlyover.setEnabled(parkId === 'pacifica_bowl');
-    this.dolphinPod.setEnabled(parkId === 'pacifica_bowl');
+    this.dolphinPod.setPark(parkId);
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
+    this.nazareBigWaves.setEnabled(parkId === 'nazare_farol');
     this.hud.updateTacoQuestStatus(
       parkId === 'dogtown_pool'
         ? this.dogtownNeighbor.getHUDState()
@@ -2069,6 +2074,20 @@ class SurfskateMunichGame {
     this.pelicanFlyover.update(dt, activeParkId);
     this.dolphinPod.update(dt, activeParkId);
     this.beachLife.update(dt, activeParkId);
+    const nazareEvents = this.nazareBigWaves.update(
+      dt,
+      this.controller.position,
+      isGameplayActive && !this.controller.isBailing,
+      activeParkId
+    );
+    if (nazareEvents.justTriggeredLoopPad) {
+      this.controller.resetToSpawn();
+      this.controller.speed = 4.2;
+      this.skaterVisuals.resetTrail();
+      this.surfCamera.reset(this.controller);
+      this.audio.playManeuverChime();
+      this.hud.showTrickBanner('⬆️ TOP OF ESTRADA DO FAROL — DROP IN!', true, 'hype');
+    }
     this.scooterRider.update(dt, timeSec, activeParkId);
 
     const tacoEvents = this.tacoChefQuest.update(

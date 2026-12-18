@@ -62,7 +62,7 @@ export class SurfHUD {
   private pretzelBlockEl: HTMLElement | null = null;
   private pretzelLabelEl: HTMLElement | null = null;
   private summaryPretzelsLabelEl: HTMLElement | null = null;
-  private collectibleTheme: 'pretzel' | 'taco' | 'tape' = 'pretzel';
+  private collectibleTheme: 'pretzel' | 'taco' | 'tape' | 'fin' = 'pretzel';
   private lastCollectedCount = 0;
   private lastTotalCount = 5;
   private timerEl: HTMLElement;
@@ -1613,7 +1613,13 @@ export class SurfHUD {
 
   public setParkTheme(parkId: string): void {
     this.collectibleTheme =
-      parkId === 'pacifica_bowl' ? 'taco' : parkId === 'dogtown_pool' ? 'tape' : 'pretzel';
+      parkId === 'pacifica_bowl'
+        ? 'taco'
+        : parkId === 'dogtown_pool'
+          ? 'tape'
+          : parkId === 'nazare_farol'
+            ? 'fin'
+            : 'pretzel';
     this.applyCollectibleLabels();
     this.updatePretzelCount(this.lastCollectedCount, this.lastTotalCount);
   }
@@ -1624,19 +1630,25 @@ export class SurfHUD {
         ? 'hud.tacos'
         : this.collectibleTheme === 'tape'
           ? 'hud.tapes'
-          : 'hud.pretzels';
+          : this.collectibleTheme === 'fin'
+            ? 'hud.fins'
+            : 'hud.pretzels';
     const titleKey: TranslationKey =
       this.collectibleTheme === 'taco'
         ? 'hud.tacoTitle'
         : this.collectibleTheme === 'tape'
           ? 'hud.tapeTitle'
-          : 'hud.pretzelTitle';
+          : this.collectibleTheme === 'fin'
+            ? 'hud.finTitle'
+            : 'hud.pretzelTitle';
     const summaryKey: TranslationKey =
       this.collectibleTheme === 'taco'
         ? 'summary.tacos'
         : this.collectibleTheme === 'tape'
           ? 'summary.tapes'
-          : 'summary.pretzels';
+          : this.collectibleTheme === 'fin'
+            ? 'summary.fins'
+            : 'summary.pretzels';
 
     if (this.pretzelLabelEl) {
       this.pretzelLabelEl.setAttribute('data-i18n', labelKey);
@@ -1660,7 +1672,9 @@ export class SurfHUD {
         ? '🌮'
         : this.collectibleTheme === 'tape'
           ? '📼'
-          : '🥨';
+          : this.collectibleTheme === 'fin'
+            ? '🌊'
+            : '🥨';
     if (this.pretzelCountEl) {
       this.pretzelCountEl.textContent = `${icon} ${collected}/${total}`;
       if (collected > 0) {
