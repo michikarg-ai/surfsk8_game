@@ -1604,7 +1604,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=4')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=5')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1875,16 +1875,17 @@ export class ImGefildeScene {
         mat.envMapIntensity = 0.72;
       }
     }
+    const isNazarePark = this.currentParkId === 'nazare_farol';
     for (const { mat, kind } of this.pacificaParkMaterials) {
       if (kind === 'palm_fronds') {
         mat.envMapIntensity = isGolden ? 0.24 : 0.45;
       } else if (kind === 'palm_thatch') {
         mat.envMapIntensity = isGolden ? 0.28 : 0.55;
       } else if (kind === 'glossy') {
-        mat.envMapIntensity = isGolden ? 0.80 : 0.88;
+        mat.envMapIntensity = isGolden ? (isNazarePark ? 0.56 : 0.80) : 0.88;
       } else {
-        // Reduce ambient skybox reflection fill on concrete & sand so deep bowl pockets stay moody & contrasty
-        mat.envMapIntensity = isGolden ? 0.42 : 0.82;
+        // Reduce ambient skybox reflection fill on concrete, cliffs & Fort masonry so shadows stay moody & contrasty
+        mat.envMapIntensity = isGolden ? (isNazarePark ? 0.30 : 0.42) : 0.82;
       }
     }
     if (this.activeOuterGroundMat) {
@@ -1960,10 +1961,10 @@ export class ImGefildeScene {
     }
 
     if (isGolden && isNazare) {
-      // Moody cinematic Atlantic storm-day lighting: soft dramatic sun break + rich cool overcast hemisphere
-      this.sunLight.intensity *= 0.78;
-      this.hemiLight.intensity *= 1.24;
-      this.fillLight.intensity *= 0.92;
+      // Brooding dramatic Portuguese Atlantic storm-day lighting (~25-30% darker & richer contrast)
+      this.sunLight.intensity *= 0.62;
+      this.hemiLight.intensity *= 0.78;
+      this.fillLight.intensity *= 0.60;
     } else if (isGolden && usesCalSky) {
       // Cinematic 1975 SoCal Golden Hour contrast: deeper pool shadows + punchy warm sunset key
       this.sunLight.intensity *= isDogtown ? 1.12 : 1.08;
@@ -1990,34 +1991,34 @@ export class ImGefildeScene {
 
     if (mode === 'golden_hour') {
       if (isNazare) {
-        // Cinematic moody Atlantic storm-day lighting matching the 360° storm skybox & Nazaré video
-        this.renderer.toneMappingExposure = 1.02;
+        // Brooding, high-contrast Portuguese Atlantic storm-day lighting matching the stormy Nazaré video
+        this.renderer.toneMappingExposure = 0.78;
         this.nazareSkyUniforms.uNightFactor.value = 0.0;
         this.pacificaNightFactorUniform.value = 0.0;
         this.pacificaSunDirUniform.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
         this.scene.environment = this.nazareDayEnvRT
           ? this.nazareDayEnvRT.texture
           : (this.nazareDayEnvMap ?? this.goldenEnvMap);
-        this.scene.environmentIntensity = 0.95;
-        // Subtle Atlantic marine aerial perspective mist matching skybox horizon seamlessly
-        this.scene.fog = new THREE.FogExp2(0x8ea3b0, 0.00145);
-        // Cool silver-blue overcast sky bounce + damp slate-asphalt/cliff ground bounce
-        this.hemiLight.color.setHex(0x9fb6c8);
-        this.hemiLight.groundColor.setHex(0x3f4448);
-        // Dramatic oblique Atlantic sunlight grazing across the displaced craggy cliffs & boulders
-        this.sunLight.color.setHex(0xedf2f7);
+        this.scene.environmentIntensity = 0.68;
+        // Deep stormy Atlantic marine aerial perspective mist matching skybox horizon seamlessly
+        this.scene.fog = new THREE.FogExp2(0x637684, 0.00165);
+        // Deep cool slate-blue storm sky bounce + dark damp tarmac/cliff ground bounce
+        this.hemiLight.color.setHex(0x7c96aa);
+        this.hemiLight.groundColor.setHex(0x282d32);
+        // Dramatic oblique Atlantic sunlight grazing across the displaced craggy cliffs, Fort & boulders
+        this.sunLight.color.setHex(0xdbe5ef);
         this.sunLight.position.set(-44.0, 27.0, 38.0);
         // Cool Atlantic marine sky bounce fill
-        this.fillLight.color.setHex(0x7c97ad);
+        this.fillLight.color.setHex(0x5c7489);
         this.fillLight.position.set(24, 18, -28);
         if (this.pacificaOceanMat) {
           const u = this.pacificaOceanMat.uniforms;
           u.uNightFactor.value = 0.0;
           u.uSunDir.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
-          u.uSunColor.value.setHex(0xdce6ee);
-          u.uSkyHorizonColor.value.setHex(0x8ea3b0);
-          u.uShallowColor.value.setHex(0x26525c);
-          u.uDeepColor.value.setHex(0x132b36);
+          u.uSunColor.value.setHex(0xc8d4df);
+          u.uSkyHorizonColor.value.setHex(0x637684);
+          u.uShallowColor.value.setHex(0x1d424b);
+          u.uDeepColor.value.setHex(0x0d202a);
         }
         this.nightCityBackdrop.visible = false;
         this.sunLensFlare.setEnabled(false);

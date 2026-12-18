@@ -1470,10 +1470,14 @@ def build_forte_sao_miguel(mats):
     n = len(bastion_poly)
     for i in range(n):
         j = (i + 1) % n
-        f = bm.faces.new((bot_verts[i], bot_verts[j], top_verts[j], top_verts[i]))
+        # Outward-facing CCW winding in Blender Z-up (bx=tx, by=-tz, bz=ty):
+        # Front wall faces -Z (Blender +Y) toward Estrada do Farol!
+        f = bm.faces.new((bot_verts[i], top_verts[i], top_verts[j], bot_verts[j]))
         f.material_index = 0
-    f_top = bm.faces.new(top_verts)
+    f_top = bm.faces.new(list(reversed(top_verts)))
     f_top.material_index = 1
+    f_bot = bm.faces.new(bot_verts)
+    f_bot.material_index = 0
 
     # Perimeter stone parapet wall + weathered limestone coping cap (flush with bastion top, no overhang)
     for i in range(n):
@@ -1499,10 +1503,10 @@ def build_forte_sao_miguel(mats):
         )
 
     # Central Recessed Arched Stone Entrance Doorway facing Estrada do Farol (Photo 3!)
-    # Arched stone surround + dark recessed interior tunnel
-    arch_z = 54.25
-    # Dark interior doorway opening
-    _add_box(bm, (0.0, 1.45, arch_z + 0.35), (2.25, 2.70, 0.70), mat_idx=2)
+    # Mounted cleanly flush against the solid front entrance stone wall (z ≈ 54.22..54.40) with zero z-fighting!
+    arch_z = 54.18
+    # Dark recessed interior doorway opening sitting cleanly proud of the tapered stone face
+    _add_box(bm, (0.0, 1.45, arch_z + 0.02), (2.25, 2.70, 0.34), mat_idx=2)
     # Semicircular stone voussoir arch ring (10 radial stone wedges)
     arch_cy = 2.45
     arch_r = 1.25
@@ -1512,19 +1516,19 @@ def build_forte_sao_miguel(mats):
         vy = arch_cy + math.sin(ang) * arch_r
         _add_box(
             bm,
-            (vx, vy, arch_z - 0.05),
-            (0.42, 0.32, 0.42),
+            (vx, vy, arch_z - 0.10),
+            (0.42, 0.32, 0.44),
             rot_euler=(0.0, 0.0, ang - math.pi * 0.5),
             mat_idx=1,
         )
     # Flanking stone jamb pilasters
     for jx in (-1.28, 1.28):
-        _add_box(bm, (jx, 1.35, arch_z - 0.04), (0.36, 2.35, 0.38), mat_idx=1)
+        _add_box(bm, (jx, 1.35, arch_z - 0.08), (0.36, 2.35, 0.40), mat_idx=1)
 
     # Two narrow carved stone niches & royal coat-of-arms plaque above the archway (Photo 3!)
-    _add_box(bm, (0.0, 4.75, arch_z - 0.06), (1.75, 1.25, 0.24), mat_idx=1)
+    _add_box(bm, (0.0, 4.75, arch_z + 0.02), (1.75, 1.25, 0.36), mat_idx=1)
     for nx in (-0.42, 0.42):
-        _add_box(bm, (nx, 4.75, arch_z - 0.16), (0.34, 0.86, 0.14), mat_idx=2)
+        _add_box(bm, (nx, 4.75, arch_z - 0.14), (0.34, 0.86, 0.14), mat_idx=2)
 
     # Low front stone retaining flank wall on the West side of the entrance (Photo 3 & 4)
     _add_box(bm, (-14.8, 1.6, 54.5), (3.4, 3.2, 4.6), mat_idx=0)
@@ -1586,6 +1590,22 @@ def build_forte_sao_miguel(mats):
         for k in range(n_posts):
             px = seg_x0 + (seg_x1 - seg_x0) * (k / float(n_posts - 1))
             _add_box(bm, (px, y_parapet + 0.30, seg_z), (0.04, 0.56, 0.04), mat_idx=6)
+
+    # Recalculate & verify outward normals across ALL Fort bastion, parapet, archway & lighthouse meshes!
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+
+    # Explicitly assert all 3 front-facing bastion wall faces point OUTWARD toward -Z (Blender +Y) facing Estrada do Farol
+    front_walls_checked = 0
+    for f in bm.faces:
+        if f.material_index == 0:
+            cy_b = sum(v.co.y for v in f.verts) / len(f.verts)
+            cz_b = sum(v.co.z for v in f.verts) / len(f.verts)
+            if -55.0 <= cy_b <= -51.0 and cz_b < 0.0 and f.calc_area() > 20.0 and abs(f.normal.y) > abs(f.normal.x):
+                assert f.normal.y > 0.7, f"Fort front bastion wall normal inverted! normal={f.normal}"
+                front_walls_checked += 1
+    assert front_walls_checked >= 3, f"Expected >= 3 front bastion walls verified, got {front_walls_checked}"
+    print(f"  Fort bastion normals verified: all {front_walls_checked} front walls face outward (-Z / Blender +Y)!")
 
     # Box-project UVs + Two-Tone Vertex Colors (darker left wing, paler sunlit right wing like Photo 3!)
     uv_layer = bm.loops.layers.uv.new("UVMap")
