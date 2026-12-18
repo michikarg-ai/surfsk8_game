@@ -50,44 +50,60 @@ REF_PHOTO_SCRUB = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b31
 
 # ---------------------------------------------------------------------------
 # Park Dimensions & LiDAR Bounds (Three.js World Coordinates, meters)
+# Extended 160m steeper Estrada do Farol downhill corridor (-114m .. +50m)
 # ---------------------------------------------------------------------------
 LIDAR_MIN_X = -18.0
 LIDAR_MAX_X = 18.0
-LIDAR_MIN_Z = -50.0
+LIDAR_MIN_Z = -114.0
 LIDAR_MAX_Z = 50.0
-LIDAR_STEP = 0.25
-LIDAR_NX = int(round((LIDAR_MAX_X - LIDAR_MIN_X) / LIDAR_STEP)) + 1  # 145
-LIDAR_NZ = int(round((LIDAR_MAX_Z - LIDAR_MIN_Z) / LIDAR_STEP)) + 1  # 401
+LIDAR_NX = 113  # ~0.321m X step
+LIDAR_NZ = 513  # ~0.320m Z step
+LIDAR_STEP_X = (LIDAR_MAX_X - LIDAR_MIN_X) / (LIDAR_NX - 1)
+LIDAR_STEP_Z = (LIDAR_MAX_Z - LIDAR_MIN_Z) / (LIDAR_NZ - 1)
 
-PLAYABLE_MIN_Z = -48.0
+PLAYABLE_MIN_Z = -112.0
 PLAYABLE_MAX_Z = 48.0
 
-# Player spawn at the top of Estrada do Farol facing straight downhill (+Z) toward the Fort
-PLAYER_SPAWN = (0.0, -44.0)
+# Player spawn at the high top of Estrada do Farol facing straight downhill (+Z) toward the Fort
+PLAYER_SPAWN = (0.0, -106.0)
 
 # Ocean water level deep below the Nazaré promontory cliffs
 OCEAN_Y = -18.0
 
-# Fortress Turnaround Plaza center
+# Fortress Turnaround Plaza center (preserved at exact existing bottom coordinates!)
 PLAZA_CENTER_Z = 35.5
 
-# 3 Surf Van Pullouts + Crisp Straight Planar Wooden Ramps
-# Coordinates strictly preserved for full compatibility with Wave 2 (#117)
+# 7 Crisp Alternating Roadside Quarterpipes along Estrada do Farol
+# (side: +1 = East/Left downhill, -1 = West/Right downhill)
+QUARTERPIPE_SPECS = [
+    {"name": "QP_01_UpperEast",   "side":  1, "z_center": -90.0, "length": 11.0, "h": 1.72},
+    {"name": "QP_02_UpperWest",   "side": -1, "z_center": -72.0, "length": 11.0, "h": 1.78},
+    {"name": "QP_03_MidHighEast", "side":  1, "z_center": -54.0, "length": 11.5, "h": 1.85},
+    {"name": "QP_04_MidWest",     "side": -1, "z_center": -36.0, "length": 11.5, "h": 1.82},
+    {"name": "QP_05_MidLowEast",  "side":  1, "z_center": -18.0, "length": 11.5, "h": 1.88},
+    {"name": "QP_06_LowerWest",   "side": -1, "z_center":   0.0, "length": 11.5, "h": 1.85},
+    {"name": "QP_07_PlazaEast",   "side":  1, "z_center":  16.0, "length": 10.5, "h": 1.75},
+]
+QP_X_IN = 5.2    # flush with road asphalt edge
+QP_X_LIP = 8.8   # top steel coping lip (3.6m wide smooth C2 transition, max slope ~0.98)
+QP_X_BACK = 10.4 # flat top deck behind coping
+
+# 3 Surf Van Pullouts + Crisp Straight Planar Wooden Ramps tucked cleanly opposite the Quarterpipes
 PULLOUT_SPECS = [
-    # 1. Upper-West Pullout: Classic Ocean-Blue & Cream VW Surf Camper + Launch Kicker facing downhill (+Z)
+    # 1. Upper-West Pullout: Classic Ocean-Blue & Cream VW Surf Camper + Launch Kicker
     {
         "name": "UpperWest",
         "side": -1,
-        "z_center": -24.0,
-        "van_x": -11.2,
-        "van_z": -24.0,
+        "z_center": -86.0,
+        "van_x": -11.0,
+        "van_z": -86.0,
         "van_yaw": 0.08,
         "van_color": (0.14, 0.34, 0.52, 1.0),  # classic Atlantic ocean-blue lower body
         "van_upper": "cream",
         "ramp_x0": -8.2,
         "ramp_x1": -5.6,
-        "ramp_z0": -28.0,
-        "ramp_z1": -20.5,
+        "ramp_z0": -90.0,
+        "ramp_z1": -82.5,
         "ramp_h": 0.84,
         "ramp_dir": "downhill",
     },
@@ -95,16 +111,16 @@ PULLOUT_SPECS = [
     {
         "name": "MidEast",
         "side": 1,
-        "z_center": -2.0,
-        "van_x": 11.2,
-        "van_z": -2.0,
+        "z_center": -36.0,
+        "van_x": 11.0,
+        "van_z": -36.0,
         "van_yaw": -0.07,
         "van_color": (0.64, 0.34, 0.20, 1.0),  # warm Portuguese terracotta-sand lower body
         "van_upper": "cream",
         "ramp_x0": 5.6,
         "ramp_x1": 8.4,
-        "ramp_z0": -6.5,
-        "ramp_z1": 2.0,
+        "ramp_z0": -40.5,
+        "ramp_z1": -32.0,
         "ramp_h": 0.92,
         "ramp_dir": "downhill",
     },
@@ -129,7 +145,7 @@ PULLOUT_SPECS = [
 
 
 # ---------------------------------------------------------------------------
-# C2 Smooth Analytical Math Primitives (UNCHANGED for Wave 2 compatibility)
+# C2 Smooth Analytical Math Primitives
 # ---------------------------------------------------------------------------
 def smoothstep5(t):
     t = np.clip(t, 0.0, 1.0)
@@ -138,17 +154,17 @@ def smoothstep5(t):
 
 def evaluate_road_base_y(z):
     """
-    Smooth downhill profile along Estrada do Farol:
-      z = -50 .. -44: gentle crest plateau at y ≈ +5.60m -> +5.45m
-      z = -44 .. +22: exhilarating ~4.7° downhill surfskate grade
-      z = +22 .. +28: smooth transition into y = 0.00m Fortress Turnaround Plaza
-      z >= +28: flat y = 0.00m plaza
+    Longer & steeper downhill profile along Estrada do Farol (140m slope run):
+      z = -114 .. -106: high hilltop crest at y ≈ +17.2m -> +16.51m
+      z = -106 .. +22:  exhilarating ~7.35° avg (~8.0° mid-hill) downhill surfskate grade
+      z = +22  .. +26:  smooth transition into y = 0.00m Fortress Turnaround Plaza
+      z >= +26:         flat y = 0.00m plaza
     """
     z = np.asarray(z, dtype=np.float64)
-    t = np.clip((26.0 - z) / 74.0, 0.0, 1.0)
+    t = np.clip((26.0 - z) / 140.0, 0.0, 1.0)
     s = smoothstep5(t)
-    profile = 0.65 * t + 0.35 * s
-    return 5.60 * profile
+    profile = 0.68 * t + 0.32 * s
+    return 17.20 * profile
 
 
 def evaluate_corridor_half_width(z):
@@ -182,9 +198,18 @@ def evaluate_surface_details(x, z):
             pullout_west_cut = np.maximum(pullout_west_cut, mz)
         else:
             pullout_east_cut = np.maximum(pullout_east_cut, mz)
+    # Also carve clean roadside pockets in the rock halfpipe walls for the 7 wooden Quarterpipes
+    for qp in QUARTERPIPE_SPECS:
+        zc = qp["z_center"]
+        half_l = 0.5 * qp["length"]
+        mz = 1.0 - smoothstep5((np.abs(z - zc) - (half_l - 0.5)) / 4.2)
+        if qp["side"] < 0:
+            pullout_west_cut = np.maximum(pullout_west_cut, mz)
+        else:
+            pullout_east_cut = np.maximum(pullout_east_cut, mz)
 
-    # 1. Natural Coastal Limestone Rock Halfpipe Walls along Estrada do Farol (z < 26)
-    road_corridor_mask = (1.0 - smoothstep5((z - 21.0) / 6.5)) * smoothstep5((z + 49.5) / 4.5)
+    # 1. Natural Coastal Limestone Rock Halfpipe Walls along Estrada do Farol (z in [-113.5..+26])
+    road_corridor_mask = (1.0 - smoothstep5((z - 21.0) / 6.5)) * smoothstep5((z + 113.5) / 4.5)
 
     u_west = np.clip((-x - 6.0) / 4.6, 0.0, 1.0)
     west_h = 2.05 + 0.22 * np.sin(z * 0.14 + 0.6) + 0.10 * np.cos(z * 0.29)
@@ -197,7 +222,7 @@ def evaluate_surface_details(x, z):
     rock_y = np.maximum(rock_west_y, rock_east_y)
     rock_mask = np.clip(rock_y / 0.12, 0.0, 1.0)
 
-    # 2. Crisp STRAIGHT PLANAR Wooden Kicker / Bank Ramps at the 3 Surf Van Pullouts
+    # 2a. Crisp STRAIGHT PLANAR Wooden Kicker / Bank Ramps at the 3 Surf Van Pullouts
     ramp_y = np.zeros_like(x, dtype=np.float64)
     ramp_mask = np.zeros_like(x, dtype=np.float64)
     for spec in PULLOUT_SPECS:
@@ -222,6 +247,28 @@ def evaluate_surface_details(x, z):
         ramp_y = np.maximum(ramp_y, this_ramp)
         ramp_mask = np.maximum(ramp_mask, np.where(in_z & (x >= x0) & (x <= x1), 1.0, 0.0))
 
+    # 2b. 7 Crisp Alternating Roadside Quarterpipes (smooth C2 transition + flat deck, max |grad| <= 1.15!)
+    qp_y = np.zeros_like(x, dtype=np.float64)
+    for qp in QUARTERPIPE_SPECS:
+        side = qp["side"]
+        zc = qp["z_center"]
+        half_l = 0.5 * qp["length"]
+        qh = qp["h"]
+        sx = x * side  # positive going outward from road center toward this QP
+        # Smooth C2 transition from QP_X_IN (5.2m) -> QP_X_LIP (8.8m), flat deck -> QP_X_BACK (10.4m), back slope -> 13.2m
+        u_up = np.clip((sx - QP_X_IN) / (QP_X_LIP - QP_X_IN), 0.0, 1.0)
+        u_bk = np.clip((13.2 - sx) / (13.2 - QP_X_BACK), 0.0, 1.0)
+        prof_x = smoothstep5(u_up) * np.where(sx > QP_X_BACK, smoothstep5(u_bk), 1.0)
+        # Smooth C2 Z ends (2.75m flank -> max end slope <= 1.28, 100% skateable!)
+        dz_abs = np.abs(z - zc)
+        prof_z = 1.0 - smoothstep5((dz_abs - (half_l - 2.75)) / 2.75)
+        this_qp = qh * prof_x * prof_z
+        qp_y = np.maximum(qp_y, this_qp)
+        ramp_mask = np.maximum(
+            ramp_mask,
+            np.where((dz_abs <= half_l - 0.15) & (sx >= QP_X_IN + 0.1) & (sx <= QP_X_BACK + 0.2), 1.0, 0.0),
+        )
+
     # 3. Fortress Turnaround Plaza & 180° Cliffside Banked Bowl (centered at (0, 35.5))
     dx_p = x
     dz_p = z - PLAZA_CENTER_Z
@@ -234,10 +281,10 @@ def evaluate_surface_details(x, z):
     r_island = np.hypot(dx_p, dz_p)
     island_y = 0.44 * (1.0 - smoothstep5(r_island / 3.4)) * bowl_z_mask
 
-    # Top-of-hill backstop berm (z < -47.5)
-    top_berm_y = 1.45 * smoothstep5((-47.0 - z) / 2.6)
+    # Top-of-hill backstop berm (z < -111.0)
+    top_berm_y = 1.65 * smoothstep5((-110.8 - z) / 2.8)
 
-    y = road_y + crown + np.maximum(np.maximum(rock_y, bowl_y), np.maximum(ramp_y, top_berm_y)) + island_y
+    y = road_y + crown + np.maximum(np.maximum(rock_y, bowl_y), np.maximum(np.maximum(ramp_y, qp_y), top_berm_y)) + island_y
     plaza_floor_mask = smoothstep5((z - 24.0) / 3.0)
 
     return y, {
@@ -1418,6 +1465,41 @@ def build_surf_vans_and_ramp_carpentry(mats):
                 pass
         van_bm.free()
 
+    # Crisp Carpentry for the 7 Alternating Roadside Quarterpipes:
+    # Glossy steel coping pipe along top lip, steel entry threshold plate, dark timber side cheeks & back posts!
+    for qp in QUARTERPIPE_SPECS:
+        side = qp["side"]
+        zc = qp["z_center"]
+        length = qp["length"]
+        qh = qp["h"]
+        z0 = zc - 0.5 * length + 1.85
+        z1 = zc + 0.5 * length - 1.85
+        eff_len = z1 - z0
+        y_z0 = float(evaluate_road_base_y(z0))
+        y_z1 = float(evaluate_road_base_y(z1))
+        y_mid = 0.5 * (y_z0 + y_z1)
+        pitch_qp = math.atan2(y_z0 - y_z1, eff_len)
+
+        # Steel entry threshold plate flush with asphalt road edge
+        _add_box(bm, (side * (QP_X_IN + 0.14), y_mid + 0.014, zc), (0.28, 0.024, eff_len), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+        # Galvanized steel coping pipe running cleanly along the entire top lip!
+        p_cop0 = (side * QP_X_LIP, y_z0 + qh + 0.025, z0)
+        p_cop1 = (side * QP_X_LIP, y_z1 + qh + 0.025, z1)
+        _add_cable_segment(bm, p_cop0, p_cop1, radius=0.055, mat_idx=2)
+        # Rear deck edge timber fascia & back safety railing posts
+        _add_box(bm, (side * QP_X_BACK, y_mid + qh - 0.06, zc), (0.14, 0.14, eff_len + 0.10), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=1)
+        # Dark timber side cheek framing posts at both Z ends
+        for z_end, y_end in ((z0, y_z0), (z1, y_z1)):
+            _add_box(bm, (side * QP_X_LIP, y_end + qh * 0.5, z_end), (0.14, qh, 0.14), mat_idx=1)
+            _add_box(bm, (side * QP_X_BACK, y_end + qh * 0.5, z_end), (0.14, qh, 0.14), mat_idx=1)
+            _add_box(bm, (side * 0.5 * (QP_X_LIP + QP_X_BACK), y_end + qh - 0.06, z_end), (QP_X_BACK - QP_X_LIP, 0.12, 0.12), mat_idx=1)
+        # Rear tubular steel safety rail along back of quarterpipe deck
+        for k_post in range(4):
+            zp = z0 + eff_len * (k_post / 3.0)
+            yp = float(evaluate_road_base_y(zp)) + qh
+            _add_box(bm, (side * (QP_X_BACK - 0.06), yp + 0.48, zp), (0.045, 0.96, 0.045), mat_idx=2)
+        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.94, zc), (0.048, 0.048, eff_len + 0.08), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+
     mesh = bpy.data.meshes.new("Nazare_SurfVans_And_Ramps")
     bm.to_mesh(mesh)
     bm.free()
@@ -1725,16 +1807,16 @@ def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
     + horizontal overhang displacement on steep faces) plunging down to Praia do Norte beach.
     Strictly flush/clear of the skateable LiDAR corridor!
     """
-    # Non-uniform high-density grid: tight ~1.2m detail around visible cliffs, coarser in far bg
+    # Non-uniform high-density grid covering the extended 160m steeper Estrada do Farol corridor (-175..+125)
     xs = np.concatenate([
-        np.linspace(-145.0, -56.0, 14, endpoint=False),
-        np.linspace(-56.0, 66.0, 78, endpoint=False),
-        np.linspace(66.0, 145.0, 14),
+        np.linspace(-145.0, -56.0, 12, endpoint=False),
+        np.linspace(-56.0, 66.0, 68, endpoint=False),
+        np.linspace(66.0, 145.0, 12),
     ])
     zs = np.concatenate([
-        np.linspace(-135.0, -68.0, 12, endpoint=False),
-        np.linspace(-68.0, 96.0, 92, endpoint=False),
-        np.linspace(96.0, 125.0, 10),
+        np.linspace(-175.0, -122.0, 12, endpoint=False),
+        np.linspace(-122.0, 96.0, 104, endpoint=False),
+        np.linspace(96.0, 125.0, 8),
     ])
     nx, nz = len(xs), len(zs)
     XX, ZZ = np.meshgrid(xs, zs)
@@ -1753,7 +1835,7 @@ def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
     cliff_drop = np.maximum(west_drop, south_drop)
 
     east_hill = smoothstep5((XX - 18.0) / 48.0) * (1.0 - smoothstep5((ZZ - 34.0) / 34.0))
-    north_hill = smoothstep5((-50.0 - ZZ) / 46.0) * (1.0 - west_drop)
+    north_hill = smoothstep5((-114.0 - ZZ) / 46.0) * (1.0 - west_drop)
 
     beach_mask = smoothstep5((-44.0 - XX) / 14.0) * (1.0 - smoothstep5((ZZ - 55.0) / 35.0))
     beach_y = OCEAN_Y + 2.6 * (1.0 - smoothstep5((-48.0 - XX) / 55.0)) - 1.2 * smoothstep5((-95.0 - XX) / 25.0)
@@ -1888,23 +1970,36 @@ def build_craggy_rock_outcrops(cliff_mat, grass_mat):
     # (tx, tz, rx, ry_height, rz, yaw_rad, y_offset)
     # Carefully positioned strictly outside the skateable corridor & surf-van pullouts!
     outcrop_specs = [
-        # East (+X, screen-left downhill) stratified limestone cliff ledges & upper ridges
+        # Upper East (+X, screen-left downhill) stratified limestone cliff ledges along extended hill (-112..-50)
+        (14.0, -108.0, 4.2, 4.0, 5.8, 0.14, -0.40),
+        (15.6, -96.0, 4.6, 4.8, 6.0, -0.10, -0.45),
+        (14.8, -82.0, 4.0, 4.2, 5.4, 0.12, -0.40),
+        (15.8, -68.0, 4.8, 5.2, 6.2, -0.12, -0.45),
+        (14.6, -56.0, 4.0, 4.0, 5.2, 0.10, -0.35),
+        (23.5, -94.0, 6.5, 7.2, 8.2, 0.16, -0.60),
+        (24.5, -66.0, 6.8, 7.5, 8.5, -0.14, -0.60),
+        # Lower/Mid East (+X) stratified limestone cliff ledges & upper ridges
         (13.6, -44.0, 3.8, 3.2, 5.2, 0.12, -0.35),
-        (15.2, -35.5, 4.4, 4.4, 5.8, -0.08, -0.40),
+        (17.8, -35.5, 4.4, 4.4, 5.8, -0.08, -0.45),  # behind MidEast van pullout (van at x=11.0, z=-36)
         (14.0, -26.0, 3.6, 3.4, 4.8, 0.15, -0.35),
         (14.2, -16.5, 3.8, 3.8, 5.0, -0.10, -0.35),
-        (17.8, -6.5, 4.6, 4.8, 5.6, 0.08, -0.45),   # well behind MidEast van pullout (van at x=11.2, z=-2)
-        (17.6, 4.5, 4.2, 4.2, 5.2, -0.14, -0.40),
+        (14.6, -6.5, 4.2, 4.2, 5.4, 0.08, -0.40),
+        (14.8, 4.5, 4.0, 3.8, 5.0, -0.14, -0.40),
         (14.4, 13.5, 3.8, 3.6, 5.0, 0.10, -0.35),
         (16.8, 22.5, 4.6, 4.0, 5.4, -0.18, -0.40),
         (20.5, 33.0, 5.2, 4.5, 6.2, -0.22, -0.45),
-        (22.5, -28.0, 6.2, 6.8, 7.5, 0.18, -0.60),  # upper hillside dramatic rock bluff
+        (22.5, -28.0, 6.2, 6.8, 7.5, 0.18, -0.60),
         (24.0, -10.0, 6.5, 7.2, 8.0, -0.12, -0.60),
         (23.0, 12.0, 5.8, 6.0, 7.2, 0.14, -0.55),
-        # West (-X, screen-right seaward cliffside) fractured limestone ledges behind parapet/railings
+        # Upper West (-X, screen-right seaward cliffside) fractured limestone ledges along extended hill (-112..-50)
+        (-15.0, -106.0, 3.8, 3.4, 5.2, -0.10, -0.60),
+        (-18.0, -86.0, 4.2, 3.6, 5.6, 0.12, -0.80),  # outside UpperWest van pullout (van at x=-11.0, z=-86)
+        (-15.2, -72.0, 3.8, 3.2, 5.0, -0.14, -0.65),
+        (-14.8, -58.0, 3.6, 3.1, 4.8, 0.10, -0.60),
+        # Lower/Mid West (-X) fractured limestone ledges behind parapet/railings
         (-14.6, -42.5, 3.4, 2.8, 4.8, -0.12, -0.55),
         (-15.0, -33.5, 3.6, 3.0, 4.6, 0.10, -0.65),
-        (-17.8, -23.5, 4.0, 3.2, 5.2, -0.08, -0.80), # outside UpperWest van pullout (van at x=-11.2, z=-24)
+        (-14.8, -23.5, 3.6, 3.0, 5.0, -0.08, -0.60),
         (-14.4, -12.5, 3.4, 2.8, 4.8, 0.14, -0.55),
         (-14.8, -2.5, 3.6, 3.1, 5.0, -0.11, -0.60),
         (-14.6, 6.5, 3.5, 2.9, 4.6, 0.09, -0.60),
@@ -2283,11 +2378,11 @@ def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
         tx, ty, tz = c.x, c.z, -c.y
         nz = poly.normal.z
 
-        # Keep scatter within visible headland corridor (saves triangles far outside camera view!)
-        if tx < -46.0 or tx > 54.0 or tz < -58.0 or tz > 68.0:
+        # Keep scatter within visible headland corridor (extended up to z=-122!)
+        if tx < -46.0 or tx > 54.0 or tz < -122.0 or tz > 68.0:
             continue
-        # Strictly exclude playable road, rock halfpipes, 3 surf-van pullouts, plaza & Fort bastion!
-        if tz < 23.0 and abs(tx) < 12.0:
+        # Strictly exclude playable road, rock halfpipes, 7 Quarterpipes, 3 surf-van pullouts, plaza & Fort bastion!
+        if tz < 23.0 and abs(tx) < 12.2:
             continue
         if 23.0 <= tz <= 50.0 and math.hypot(tx / 1.15, tz - PLAZA_CENTER_Z) < 16.0:
             continue
@@ -2301,7 +2396,7 @@ def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
         if nz > 0.72 and ty > -2.5:
             veg_vals[i] = 1.0
         # Boulder/scree mask: rocky cliff ledges, rims & talus slopes (0.44 < Normal.Z < 0.88)
-        if 0.44 < nz < 0.88 and ty > -9.0 and abs(tx) < 46.0 and -54.0 < tz < 64.0:
+        if 0.44 < nz < 0.88 and ty > -9.0 and abs(tx) < 46.0 and -118.0 < tz < 64.0:
             rock_vals[i] = 1.0
 
     veg_attr.data.foreach_set("value", veg_vals)
@@ -2316,10 +2411,10 @@ def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
         emitter_obj=emit_obj,
         mask_attr_name="scatter_veg_mask",
         asset_collection=veg_coll,
-        distance_min=2.35,
-        density_max=0.22,
-        scale_min=0.65,
-        scale_max=1.25,
+        distance_min=2.75,
+        density_max=0.18,
+        scale_min=0.68,
+        scale_max=1.30,
         tilt_rad=0.20,
         seed=404,
     )
@@ -2328,9 +2423,9 @@ def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
         emitter_obj=emit_obj,
         mask_attr_name="scatter_rock_mask",
         asset_collection=rock_coll,
-        distance_min=2.95,
-        density_max=0.13,
-        scale_min=0.68,
+        distance_min=3.45,
+        density_max=0.11,
+        scale_min=0.70,
         scale_max=1.55,
         tilt_rad=0.35,
         seed=808,
@@ -2416,16 +2511,20 @@ def build_coastal_greenery_and_props(mats):
     #    Iconic real-Nazaré visual signature from Photos 1, 2, 3, 4, 5!
     # ------------------------------------------------------------------
     west_poles = [
-        (-11.8, -42.0),
-        (-11.8, -16.0),
+        (-11.8, -108.0),
+        (-11.8, -79.0),
+        (-11.8, -52.0),
+        (-11.8, -24.0),
         (-12.2, 7.5),
         (-14.6, 29.0),
         (-11.2, 47.5),
     ]
     east_poles = [
-        (12.0, -38.0),
+        (12.0, -104.0),
+        (12.0, -76.0),
+        (12.0, -48.0),
         (12.2, -10.0),
-        (12.6, 16.0),
+        (12.6, 23.0),
         (14.8, 36.5),
     ]
 
@@ -2472,8 +2571,9 @@ def build_coastal_greenery_and_props(mats):
     #    and continuing around the Fortress Plaza rim!
     #    mats: [0:scrub, 1:timber, 2:curb, 3:pole_wood, 4:cable, 5:galv_metal, 6:parapet_stone]
     # ------------------------------------------------------------------
-    # Seaward (-X) low dark-stone parapet wall + galvanized double-bar pipe railing (z = -46 .. +23)
-    seaward_runs = [(-46.0, -30.0), (-18.5, 10.5), (20.5, 25.5)]
+    # Seaward (-X) low dark-stone parapet wall + galvanized double-bar pipe railing (z = -110 .. +25.5)
+    # Cleanly skips the West van pullouts (-86, +15.5) and West Quarterpipes (-72, -36, 0)
+    seaward_runs = [(-110.0, -92.5), (-65.0, -43.5), (-28.5, -7.5), (7.5, 10.5), (20.5, 25.5)]
     for z_start, z_end in seaward_runs:
         n_segs = max(2, int(round((z_end - z_start) / 2.4)))
         for k in range(n_segs):
@@ -2569,7 +2669,7 @@ def export_and_verify_lidar_json():
     XX, ZZ = np.meshgrid(xs, zs)
     YY = evaluate_surface_height(XX, ZZ)
 
-    dz_h, dx_h = np.gradient(YY, LIDAR_STEP, LIDAR_STEP)
+    dz_h, dx_h = np.gradient(YY, LIDAR_STEP_Z, LIDAR_STEP_X)
     slope = np.hypot(dx_h, dz_h)
     half_w = evaluate_corridor_half_width(ZZ)
     playable_mask = (np.abs(XX) <= half_w - 0.5) & (ZZ >= PLAYABLE_MIN_Z) & (ZZ <= PLAYABLE_MAX_Z)

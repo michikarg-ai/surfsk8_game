@@ -408,8 +408,8 @@ class SurfskateMunichGame {
     } else if (parkId === 'dogtown_pool') {
       this.controller.setSpawn(12.6, -7.2, 2.35);
     } else if (parkId === 'nazare_farol') {
-      // Top of Estrada do Farol facing straight downhill (+Z, heading = Math.PI) toward Forte de São Miguel Arcanjo
-      this.controller.setSpawn(0.0, -44.0, Math.PI);
+      // High top of extended Estrada do Farol (y ≈ +16.56m) facing straight downhill (+Z, heading = Math.PI) toward Forte de São Miguel Arcanjo
+      this.controller.setSpawn(0.0, -106.0, Math.PI);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }

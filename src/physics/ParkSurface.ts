@@ -248,7 +248,7 @@ export class ParkSurface {
           : this.parkId === 'dogtown_pool'
             ? (h < -0.05 && h > -0.55) || h > 0.55
             : this.parkId === 'nazare_farol'
-              ? (z > 24.5 && h > 1.15) || (z <= 24.5 && Math.abs(x) > 7.8)
+              ? (z > 24.5 && h > 1.15) || (z <= 24.5 && Math.abs(x) > 7.4)
               : h > 0.35;
 
     return {
@@ -284,8 +284,21 @@ export class ParkSurface {
   private getZoneName(x: number, z: number, h: number): string {
     if (this.parkId === 'nazare_farol') {
       if (z > 24.5) return 'Forte de São Miguel Plaza';
-      const inUpperWest = x < -5.0 && z >= -29.5 && z <= -18.5;
-      const inMidEast = x > 5.0 && z >= -7.5 && z <= 3.5;
+      // 7 Alternating Roadside Quarterpipes along Estrada do Farol
+      const inEastQP =
+        x > 5.0 &&
+        ((z >= -96.0 && z <= -84.0) ||
+          (z >= -60.0 && z <= -48.0) ||
+          (z >= -24.0 && z <= -12.0) ||
+          (z >= 10.5 && z <= 21.5));
+      const inWestQP =
+        x < -5.0 &&
+        ((z >= -78.0 && z <= -66.0) ||
+          (z >= -42.0 && z <= -30.0) ||
+          (z >= -6.0 && z <= 6.0));
+      if (inEastQP || inWestQP) return 'Roadside Quarterpipe';
+      const inUpperWest = x < -5.0 && z >= -91.5 && z <= -80.5;
+      const inMidEast = x > 5.0 && z >= -41.5 && z <= -30.5;
       const inLowerWest = x < -5.0 && z >= 10.5 && z <= 20.5;
       if (inUpperWest || inMidEast || inLowerWest) return 'Surf Van Pullout';
       if (Math.abs(x) > 5.8) return 'Limestone Rock Halfpipe';

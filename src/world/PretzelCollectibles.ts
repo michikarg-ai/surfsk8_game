@@ -120,10 +120,10 @@ export class PretzelCollectibles {
     z: number;
     yOffset?: number;
   }> = [
-    { id: 1, name: 'Upper Surf Van Kicker', x: -6.9, z: -23.7, yOffset: 0.72 },
-    { id: 2, name: 'East Limestone Halfpipe', x: 8.2, z: -14.0, yOffset: 0.75 },
-    { id: 3, name: 'Mid-Hill Bank Ramp', x: 7.0, z: -2.2, yOffset: 0.75 },
-    { id: 4, name: 'Cliffside Launch Kicker', x: -7.0, z: 15.8, yOffset: 0.72 },
+    { id: 1, name: 'Upper East Quarterpipe', x: 7.8, z: -90.0, yOffset: 0.78 },
+    { id: 2, name: 'Upper West Quarterpipe', x: -7.8, z: -72.0, yOffset: 0.78 },
+    { id: 3, name: 'Mid-Hill Surf Van Kicker', x: 7.0, z: -36.0, yOffset: 0.75 },
+    { id: 4, name: 'Lower West Quarterpipe', x: -7.8, z: 0.0, yOffset: 0.78 },
     { id: 5, name: 'Forte de São Miguel Bowl', x: 0.0, z: 45.2, yOffset: 0.80 },
   ];
 

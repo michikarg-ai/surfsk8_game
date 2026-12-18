@@ -2571,8 +2571,8 @@ export class SurfskateController {
         const margin = isPacifica ? 2.0 : isDogtown ? 1.0 : isNazare ? 2.2 : 0.9;
         let minX = bounds.xMin + margin;
         const baseMaxX = bounds.xMax - margin;
-        const minZ = bounds.zMin + margin;
-        const maxZ = bounds.zMax - margin;
+        const minZ = isNazare ? Math.max(bounds.zMin + margin, -110.0) : bounds.zMin + margin;
+        const maxZ = isNazare ? Math.min(bounds.zMax - margin, 46.8) : bounds.zMax - margin;
 
         let maxX = baseMaxX;
         if (isNazare) {

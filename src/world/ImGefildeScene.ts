@@ -1604,7 +1604,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=5')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=6')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1906,14 +1906,14 @@ export class ImGefildeScene {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     }
 
-    // Expand directional shadow frustum for Pacifica (42m), Dogtown (30m), and Nazaré Farol (58m)
-    const shadowHalfExtent = isNazare ? 58 : isPacifica ? 42 : isDogtown ? 30 : 26;
+    // Expand directional shadow frustum for Pacifica (42m), Dogtown (30m), and extended 160m Nazaré Farol (96m)
+    const shadowHalfExtent = isNazare ? 96 : isPacifica ? 42 : isDogtown ? 30 : 26;
     const shadowCam = this.sunLight.shadow.camera;
     shadowCam.left = -shadowHalfExtent;
     shadowCam.right = shadowHalfExtent;
     shadowCam.top = shadowHalfExtent;
     shadowCam.bottom = -shadowHalfExtent;
-    shadowCam.far = isNazare ? 175 : isPacifica ? 120 : isDogtown ? 95 : 85;
+    shadowCam.far = isNazare ? 240 : isPacifica ? 120 : isDogtown ? 95 : 85;
     shadowCam.updateProjectionMatrix();
     this.sunLight.shadow.bias = usesCalSky ? -0.0005 : -0.0004;
     this.sunLight.shadow.normalBias = isNazare ? 0.048 : isPacifica ? 0.042 : isDogtown ? 0.028 : 0.015;
