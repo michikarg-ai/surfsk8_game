@@ -17,29 +17,47 @@ interface WaveSpec {
   surferBoardColor: number;
   surferStripeColor: number;
   surferSeed: number;
+  renderOrder: number;
+  foamPuffCount: number;
 }
 
 interface SurferActor {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   wakePositions: Float32Array;
+  wakeUvs: Float32Array;
   wakeGeometry: THREE.BufferGeometry;
   wakeMesh: THREE.Mesh;
   trailHistory: THREE.Vector3[];
-  trailCursor: number;
+  trailNormals: THREE.Vector3[];
   seed: number;
+}
+
+interface FoamPuffSlot {
+  waveIndex: number;
+  uBase: number;
+  vBase: number;
+  isMist: boolean;
+  baseSize: number;
+  baseOpacity: number;
+  seed: number;
+  speed: number;
+  phaseOffset: number;
+  liftHeight: number;
+  driftBack: number;
+  jitterZ: number;
 }
 
 interface WaveInstance {
   spec: WaveSpec;
   root: THREE.Group;
   waveMesh: THREE.Mesh;
-  foamCrestMesh: THREE.Mesh;
   foamBaseMesh: THREE.Mesh;
   yaw: number;
   phase: number;
   currentHeight: number;
   currentScaleY: number;
+  currentScaleZ: number;
   surfer: SurferActor | null;
 }
 
@@ -48,13 +66,16 @@ interface WaveInstance {
  *
  * Exclusive to `nazare_farol` (100% hidden & zero-cost on all other parks).
  * Renders:
- *  1. 3 colossal, sculptural curling 22-33m Atlantic Monster Barrel Waves
- *     breaking in staggered loops right beside & behind Forte de São Miguel Arcanjo.
- *  2. Animated 3D Big-Wave Surfers (dark wetsuit + bright neon tow-in gun surfboard)
- *     carving diagonal S-turns down the giant teal wave faces with whitewater spray wakes.
- *  3. Rising animated sea-spray plume particles blowing off the curling wave lips.
- *  4. 1 high-vis orange/yellow Nazaré rescue/tow-in jet ski cruising the wave shoulder.
- *  5. Glowing cyan "BACK TO TOP" Loop Pad at the Fortress Turnaround Plaza
+ *  1. 3 colossal, wide (96–136m) seamless stormy-Atlantic monster wave walls
+ *     with custom GLSL stormy slate-teal / sea-green shading, animated FBM lacy foam streaks,
+ *     and softly feathered edges melting seamlessly into the Atlantic Ocean.
+ *  2. 180 instanced volumetric billowing whitewater explosion & wind-blown mist cloud puffs
+ *     plus churning FBM-feathered whitewater base foam aprons.
+ *  3. 2 scale-accurate animated Big-Wave Surfers carving long diagonal lines down the giant
+ *     wave faces with crisp, glowing whitewater spray wakes.
+ *  4. Rising animated fine sea-spray plume particles blowing off the breaking lips.
+ *  5. 1 Nazaré rescue/tow-in jet ski cruising the wave shoulder.
+ *  6. Glowing cyan "BACK TO TOP" Loop Pad at the Fortress Turnaround Plaza
  *     so players can endlessly bomb down Estrada do Farol.
  */
 export class NazareBigWaves {
@@ -65,55 +86,61 @@ export class NazareBigWaves {
   public static readonly LOOP_PAD_RADIUS = 1.6;
   public static readonly LOOP_PAD_TRIGGER_RADIUS = 1.2;
 
-  private static readonly SPRAY_POOL_SIZE = 240;
-  private static readonly WAKE_SEGMENTS = 18;
+  private static readonly SPRAY_POOL_SIZE = 140;
+  private static readonly WAKE_SEGMENTS = 30;
   private static readonly JETSKI_WAKE_SEGMENTS = 14;
 
   private static readonly WAVE_SPECS: readonly WaveSpec[] = [
-    // 1. Hero Main Peak — towering right beside the red Farol da Nazaré lighthouse!
+    // 1. Hero Main Peak — wide 118m Atlantic wall towering right beside Forte de São Miguel Arcanjo!
     {
-      startX: -116,
-      startZ: 136,
-      endX: -56,
+      startX: -120,
+      startZ: 128,
+      endX: -68,
       endZ: 74,
-      width: 78,
-      peakHeight: 30.0,
-      cycleSec: 18.0,
-      initialPhase: 0.44,
+      width: 118,
+      peakHeight: 28.5,
+      cycleSec: 19.0,
+      initialPhase: 0.46,
       hasSurfer: true,
-      surferBoardColor: 0xffe600, // High-vis neon rescue yellow gun
+      surferBoardColor: 0xffe600, // High-vis rescue yellow gun
       surferStripeColor: 0xe62418,
-      surferSeed: 0.0,
+      surferSeed: 0.35,
+      renderOrder: 3,
+      foamPuffCount: 92,
     },
-    // 2. Outer Colossal Set Wave — looming dramatically behind Forte de São Miguel Arcanjo!
+    // 2. Outer Colossal Set Wave — massive 138m rolling wall looming behind the Fort!
     {
       startX: -58,
-      startZ: 192,
-      endX: -10,
-      endZ: 126,
-      width: 94,
+      startZ: 196,
+      endX: -12,
+      endZ: 134,
+      width: 138,
       peakHeight: 33.5,
-      cycleSec: 22.0,
-      initialPhase: 0.62,
+      cycleSec: 23.0,
+      initialPhase: 0.60,
       hasSurfer: true,
       surferBoardColor: 0xff5a00, // Fluorescent tow-in orange gun
       surferStripeColor: 0xffffff,
-      surferSeed: 2.3,
+      surferSeed: 2.35,
+      renderOrder: 2,
+      foamPuffCount: 92,
     },
-    // 3. Inner Praia do Norte Wedge — dramatic close-up break along the right side of Estrada do Farol!
+    // 3. Inner Praia do Norte Wedge — broad 98m outer-right break along Praia do Norte!
     {
-      startX: -108,
-      startZ: 72,
-      endX: -66,
-      endZ: 34,
-      width: 58,
-      peakHeight: 23.0,
-      cycleSec: 15.5,
-      initialPhase: 0.25,
+      startX: -138,
+      startZ: 68,
+      endX: -96,
+      endZ: 28,
+      width: 98,
+      peakHeight: 21.5,
+      cycleSec: 16.5,
+      initialPhase: 0.30,
       hasSurfer: false,
       surferBoardColor: 0xffe600,
       surferStripeColor: 0xe62418,
       surferSeed: 4.1,
+      renderOrder: 4,
+      foamPuffCount: 56,
     },
   ];
 
@@ -123,7 +150,18 @@ export class NazareBigWaves {
   private readonly trackedMaterials: THREE.Material[] = [];
   private readonly trackedTextures: THREE.Texture[] = [];
 
-  // Pre-allocated sea-spray plume particle pool (zero GC)
+  // Shared shader time uniforms
+  private readonly uTimeUniform = { value: 0 };
+
+  // Instanced Volumetric Billowing Whitewater Explosion & Mist Plumes (180 puffs)
+  private readonly foamPuffSlots: FoamPuffSlot[] = [];
+  private readonly foamCloudMesh: THREE.InstancedMesh;
+  private readonly foamOffsetAttr: THREE.InstancedBufferAttribute;
+  private readonly foamParamsAttr: THREE.InstancedBufferAttribute;
+  private readonly foamOffsets: Float32Array;
+  private readonly foamParams: Float32Array;
+
+  // Pre-allocated fine sea-spray plume particle pool (zero GC)
   private readonly sprayPositions = new Float32Array(NazareBigWaves.SPRAY_POOL_SIZE * 3);
   private readonly spraySizes = new Float32Array(NazareBigWaves.SPRAY_POOL_SIZE);
   private readonly sprayAlphas = new Float32Array(NazareBigWaves.SPRAY_POOL_SIZE);
@@ -173,52 +211,26 @@ export class NazareBigWaves {
     this.rootGroup.visible = false;
     this.scene.add(this.rootGroup);
 
-    // 1. Build 3 Colossal Curling Nazaré Monster Waves + Animated Big-Wave Surfers
-    const waveTexture = this.buildOceanWaveTexture();
-    const waveMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        map: waveTexture,
-        vertexColors: true,
-        roughness: 0.2,
-        metalness: 0.08,
-        emissive: new THREE.Color(0x063848),
-        emissiveIntensity: 0.24,
-        side: THREE.DoubleSide,
-      })
-    );
-
-    const foamMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xf6fcff,
-        roughness: 0.58,
-        metalness: 0.0,
-        emissive: new THREE.Color(0xd8f0fa),
-        emissiveIntensity: 0.32,
-        transparent: true,
-        opacity: 0.94,
-      })
-    );
-
-    const baseFoamMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xeef9ff,
-        roughness: 0.65,
-        metalness: 0.0,
-        emissive: new THREE.Color(0xbce8f7),
-        emissiveIntensity: 0.26,
-        transparent: true,
-        opacity: 0.76,
-        depthWrite: false,
-      })
-    );
+    // 1. Build 3 Wide, Seamless Stormy-Atlantic Monster Wave Walls + Animated Big-Wave Surfers
+    const waveMat = this.buildWaveShaderMaterial();
+    const baseFoamMat = this.buildBaseFoamShaderMaterial();
 
     for (const spec of NazareBigWaves.WAVE_SPECS) {
-      const waveInst = this.buildWaveInstance(spec, waveMat, foamMat, baseFoamMat);
+      const waveInst = this.buildWaveInstance(spec, waveMat, baseFoamMat);
       this.waves.push(waveInst);
       this.rootGroup.add(waveInst.root);
     }
 
-    // 2. Build Rising Sea-Spray Plume Particle System
+    // 2. Build 180 Volumetric Billowing Whitewater Explosion & Mist Plume Billboards
+    const foamSetup = this.buildVolumetricFoamClouds();
+    this.foamCloudMesh = foamSetup.mesh;
+    this.foamOffsetAttr = foamSetup.offsetAttr;
+    this.foamParamsAttr = foamSetup.paramsAttr;
+    this.foamOffsets = foamSetup.offsets;
+    this.foamParams = foamSetup.params;
+    this.rootGroup.add(this.foamCloudMesh);
+
+    // 3. Build Rising Fine Sea-Spray Plume Particle System
     const spraySetup = this.buildSprayParticles();
     this.sprayPosAttr = spraySetup.posAttr;
     this.spraySizeAttr = spraySetup.sizeAttr;
@@ -226,11 +238,11 @@ export class NazareBigWaves {
     this.sprayPoints = spraySetup.points;
     this.rootGroup.add(this.sprayPoints);
 
-    // 3. Build Nazaré Rescue / Tow-In Jet Ski + Whitewater Wake
+    // 4. Build Nazaré Rescue / Tow-In Jet Ski + Whitewater Wake
     this.jetskiWakeGeo = this.buildJetskiAndWake();
     this.rootGroup.add(this.jetskiGroup);
 
-    // 4. Build Back-to-Top Loop Pad at the Fort Plaza
+    // 5. Build Back-to-Top Loop Pad at the Fort Plaza
     const padSetup = this.buildLoopPad();
     this.loopPadOuterRing = padSetup.outerRing;
     this.loopPadSignMesh = padSetup.signMesh;
@@ -238,6 +250,7 @@ export class NazareBigWaves {
 
     // Initialize wave transforms immediately so first frame is already dramatic
     this.updateWavesAndSurfers(0);
+    this.updateVolumetricFoamClouds();
     this.updateJetski(0);
   }
 
@@ -248,11 +261,12 @@ export class NazareBigWaves {
     if (enabled) {
       this.loopPadCooldown = 0;
       this.updateWavesAndSurfers(0);
+      this.updateVolumetricFoamClouds();
       this.updateJetski(0);
-      // Pre-seed a few lip spray plumes so the first frame already looks alive
-      for (let i = 0; i < 45; i++) {
+      // Pre-seed fine lip spray plumes so the first frame already looks alive
+      for (let i = 0; i < 48; i++) {
         this.emitLipSprayParticle();
-        this.updateSprayParticles(0.06);
+        this.updateSprayParticles(0.05);
       }
     }
   }
@@ -281,8 +295,10 @@ export class NazareBigWaves {
     this.rootGroup.visible = true;
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     this.elapsed += clampedDt;
+    this.uTimeUniform.value = this.elapsed;
 
     this.updateWavesAndSurfers(clampedDt);
+    this.updateVolumetricFoamClouds();
     this.updateSprayParticles(clampedDt);
     this.updateJetski(clampedDt);
     this.updateLoopPadVisuals(clampedDt);
@@ -337,88 +353,265 @@ export class NazareBigWaves {
   }
 
   /**
-   * Procedural Atlantic Ocean Wave Face & Lacy Foam Texture (512x512).
-   * UV.x = along wave crest width, UV.y = v cross-section (0=back, 0.38=sharp lip, 0.45..1.0=concave face).
+   * Custom GLSL ShaderMaterial for the wide, seamless stormy-Atlantic monster wave wall.
+   * Features:
+   *  - Authentic stormy Atlantic palette (#162c34 trough -> #2b5258 mid-face -> #78a39e backlit crest)
+   *  - Multi-octave animated FBM lacy whitewater streaks cascading down the steep face
+   *  - Subtle Fresnel coastal sky reflection & choppy micro-ripples
+   *  - Smooth alpha feathering along shoulders and bottom skirt (alpha -> 0 at y = OCEAN_Y)
    */
-  private buildOceanWaveTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      // Base rich Atlantic gradient along V (y = 0..512)
-      const grad = ctx.createLinearGradient(0, 0, 0, 512);
-      grad.addColorStop(0.0, '#072a3e');
-      grad.addColorStop(0.28, '#0c5266');
-      grad.addColorStop(0.37, '#1daea8'); // Translucent backlit lip right before break
-      grad.addColorStop(0.43, '#f2fbff'); // Crisp breaking whitewater lip edge
-      grad.addColorStop(0.54, '#189ea0'); // Hollow emerald-turquoise upper wall
-      grad.addColorStop(0.76, '#0a5e70'); // Deep steep concave wave face
-      grad.addColorStop(1.0, '#052d42'); // Deep Atlantic trough
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 512, 512);
+  private buildWaveShaderMaterial(): THREE.ShaderMaterial {
+    return this.trackMat(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: this.uTimeUniform,
+          uSunDir: { value: new THREE.Vector3(-0.55, 0.72, 0.42).normalize() },
+        },
+        vertexShader: /* glsl */ `
+          attribute float aBreakMask;
+          varying vec2 vUv;
+          varying float vLocalY;
+          varying float vBreakMask;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNormal;
 
-      // Vertical water draw-up streaks on the steep concave face (v = 0.46..1.0)
-      for (let i = 0; i < 160; i++) {
-        const x = (i / 160) * 512 + Math.sin(i * 1.7) * 4;
-        const w = 1.2 + (i % 4) * 0.9;
-        const alpha = 0.06 + (i % 5) * 0.025;
-        ctx.fillStyle = i % 2 === 0 ? `rgba(180, 248, 245, ${alpha})` : `rgba(4, 34, 52, ${alpha})`;
-        ctx.fillRect(x, 220, w, 292);
-      }
+          void main() {
+            vUv = uv;
+            vLocalY = position.y;
+            vBreakMask = aBreakMask;
 
-      // Organic choppy horizontal wind ripples on the wave wall
-      for (let i = 0; i < 90; i++) {
-        const y = 240 + Math.random() * 260;
-        const x = Math.random() * 480;
-        const len = 16 + Math.random() * 55;
-        ctx.fillStyle = `rgba(140, 235, 238, ${0.04 + Math.random() * 0.08})`;
-        ctx.fillRect(x, y, len, 1.8);
-      }
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vWorldNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+          uniform vec3 uSunDir;
 
-      // Lacy, irregular frothy whitewater foam crest & cascading foam fingers around v = 0.37..0.52
-      // Concentrated strongest on the breaking peak (u in 0.14..0.56) and tapering down the open shoulder!
-      for (let i = 0; i < 260; i++) {
-        const uNorm = Math.random();
-        const peakWeight = Math.exp(-Math.pow((uNorm - 0.38) / 0.24, 2));
-        if (Math.random() > 0.25 + 0.75 * peakWeight) continue;
+          varying vec2 vUv;
+          varying float vLocalY;
+          varying float vBreakMask;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNormal;
 
-        const cx = uNorm * 512;
-        const cy = 188 + (Math.random() - 0.25) * (28 + 65 * peakWeight);
-        const rx = 5 + Math.random() * (14 * peakWeight + 4);
-        const ry = 3 + Math.random() * (9 * peakWeight + 3);
-        ctx.fillStyle = `rgba(246, 252, 255, ${0.35 + 0.55 * peakWeight})`;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, (Math.random() - 0.5) * 0.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
+          float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.53);
+            return fract(p.x * p.y);
+          }
 
-      // Cascading frothy foam tendrils dripping down the breaking peak face
-      for (let i = 0; i < 75; i++) {
-        const uNorm = 0.16 + Math.random() * 0.36;
-        const x = uNorm * 512;
-        const len = 30 + Math.random() * 95;
-        const g2 = ctx.createLinearGradient(x, 210, x, 210 + len);
-        g2.addColorStop(0, 'rgba(245, 252, 255, 0.78)');
-        g2.addColorStop(1, 'rgba(245, 252, 255, 0.0)');
-        ctx.fillStyle = g2;
-        ctx.fillRect(x - 2, 210, 3 + Math.random() * 5, len);
-      }
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(canvas));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          float fbm(vec2 p) {
+            float v = 0.0;
+            float a = 0.5;
+            mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+            for (int i = 0; i < 4; i++) {
+              v += a * vnoise(p);
+              p = rot * p * 2.04;
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            // vUv.x = u across width [0..1], vUv.y = v cross-section [0=back, 0.42=crest, 1.0=front trough]
+            float u = vUv.x;
+            float v = vUv.y;
+
+            // Seamless feathered alpha along left/right shoulders and bottom ocean skirt
+            float sideFade = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
+            float backFade = smoothstep(0.0, 0.13, v);
+            float frontFade = smoothstep(1.0, 0.84, v);
+            float heightFade = smoothstep(-0.35, 2.6, vLocalY);
+            float alpha = sideFade * backFade * frontFade * mix(0.18, 1.0, heightFade);
+            if (alpha < 0.015) discard;
+
+            // Authentic stormy Atlantic Ocean palette
+            vec3 deepTrough = vec3(0.086, 0.173, 0.204);      // #162c34
+            vec3 midFace = vec3(0.169, 0.322, 0.345);         // #2b5258
+            vec3 crestTranslucent = vec3(0.471, 0.639, 0.620); // #78a39e
+            vec3 foamBright = vec3(0.92, 0.955, 0.975);
+            vec3 foamShade = vec3(0.66, 0.75, 0.80);
+            vec3 skyReflCol = vec3(0.54, 0.68, 0.78);
+
+            // Subtle choppy ocean micro-ripples on the water wall
+            vec2 rippleUv = vec2(u * 28.0, v * 16.0 - uTime * 0.28);
+            float rip1 = fbm(rippleUv);
+            float rip2 = fbm(rippleUv * 2.1 + vec2(3.7, -uTime * 0.45));
+            float swellGrain = rip1 * 0.65 + rip2 * 0.35;
+
+            // Base vertical water color gradient across cross-section v
+            vec3 waterCol = deepTrough;
+            if (v < 0.42) {
+              // Broad rolling back swell
+              float tBack = smoothstep(0.05, 0.42, v);
+              waterCol = mix(deepTrough, midFace * 0.90, tBack);
+            } else {
+              // Steep concave stormy Atlantic slate-teal / sea-green face
+              float tFace = smoothstep(0.42, 0.94, v);
+              waterCol = mix(midFace * 1.08, deepTrough * 0.92, pow(tFace, 0.80));
+            }
+
+            // Pale sunlit sea-foam green translucency glowing near the thin upper crest (#78a39e)
+            float crestBand = exp(-pow((v - 0.46) / 0.10, 2.0));
+            waterCol = mix(waterCol, crestTranslucent, crestBand * (0.62 + 0.22 * swellGrain));
+
+            // Deep hollow barrel shadow tucked under the breaking lip
+            float hollowShadow = exp(-pow((v - 0.56) / 0.14, 2.0)) * vBreakMask;
+            waterCol *= (1.0 - 0.28 * hollowShadow);
+
+            // Directional Atlantic sunlight + subtle Fresnel sky reflection
+            vec3 N = normalize(vWorldNormal);
+            if (!gl_FrontFacing) N = -N;
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            float ndl = max(0.0, dot(N, uSunDir));
+            float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.4);
+
+            waterCol *= (0.74 + 0.36 * ndl + 0.14 * (swellGrain - 0.5));
+            waterCol = mix(waterCol, skyReflCol, fresnel * 0.30 * (1.0 - 0.55 * vBreakMask));
+
+            // Animated turbulent lacy whitewater streaks streaming vertically down the steep face!
+            // High horizontal frequency for crisp vertical Nazaré water-draw curtains (leaving dark green wall visible!)
+            float streakNoiseA = fbm(vec2(u * 58.0 + rip1 * 0.65, v * 5.2 - uTime * 0.58));
+            float streakNoiseB = fbm(vec2(u * 116.0 - rip2 * 0.5, v * 9.5 - uTime * 0.92));
+            float lacyPattern = streakNoiseA * 0.60 + streakNoiseB * 0.40;
+
+            // Crisp frothy lip cap + lacy vertical streaks streaming down the breaking zone
+            float lipFoamZone = exp(-pow((v - 0.44) / 0.055, 2.0)) * (0.22 + 0.78 * vBreakMask);
+            float cascadeZone = smoothstep(0.41, 0.49, v) * smoothstep(0.90, 0.52, v) * vBreakMask;
+            float shoulderLace = smoothstep(0.45, 0.62, v) * smoothstep(0.94, 0.70, v) * (1.0 - vBreakMask);
+
+            float foamAmount = 0.0;
+            foamAmount += smoothstep(0.36, 0.68, lacyPattern + lipFoamZone * 0.42) * lipFoamZone * 0.98;
+            // Lacy vertical curtains — high threshold so rich stormy green-teal water shines through!
+            foamAmount += smoothstep(0.54, 0.76, lacyPattern) * cascadeZone * 0.72;
+            // Delicate wind-drawn water lines on the open dark surfer shoulder
+            foamAmount += smoothstep(0.64, 0.80, lacyPattern) * shoulderLace * 0.22;
+            foamAmount = clamp(foamAmount, 0.0, 0.95);
+
+            // Shade foam with subtle cool-grey crevices so it has real turbulent texture
+            vec3 foamCol = mix(foamShade, foamBright, smoothstep(0.30, 0.78, lacyPattern) * (0.65 + 0.35 * ndl));
+            vec3 finalCol = mix(waterCol, foamCol, foamAmount);
+
+            // Subtle coastal marine atmospheric perspective for distant waves
+            float dist = length(cameraPosition - vWorldPos);
+            float haze = 1.0 - exp(-dist * dist * 0.0000042);
+            vec3 coastalHazeCol = vec3(0.56, 0.69, 0.80);
+            finalCol = mix(finalCol, coastalHazeCol, clamp(haze, 0.0, 0.36));
+
+            gl_FragColor = vec4(finalCol, alpha);
+          }
+        `,
+      })
+    );
   }
 
   /**
-   * Evaluates a point on the sharp, sculptural asymmetric Nazaré curling wave surface:
-   *   u in [0, 1] across width (-width/2 .. +width/2), peak skewed to u = 0.38 for dramatic A-frame peel
+   * Custom GLSL ShaderMaterial for the churning whitewater foam apron at the base of each wave.
+   * Feathers smoothly to alpha = 0 at all edges so there are zero rectangular seams on the ocean.
+   */
+  private buildBaseFoamShaderMaterial(): THREE.ShaderMaterial {
+    return this.trackMat(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: this.uTimeUniform,
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+
+          float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.53);
+            return fract(p.x * p.y);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          float fbm(vec2 p) {
+            float v = 0.0;
+            float a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * vnoise(p);
+              p *= 2.06;
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            // Centered elliptical mask skewed slightly toward breaking peak (u ~ 0.38)
+            vec2 centered = (vUv - vec2(0.42, 0.5)) * vec2(2.15, 2.1);
+            float radial = length(centered);
+            float edgeMask = smoothstep(1.0, 0.22, radial);
+            if (edgeMask < 0.01) discard;
+
+            float n1 = fbm(vec2(vUv.x * 16.0, vUv.y * 8.0 - uTime * 0.55));
+            float n2 = fbm(vec2(vUv.x * 32.0 + 4.1, vUv.y * 14.0 - uTime * 0.85));
+            float churn = n1 * 0.65 + n2 * 0.35;
+
+            float foamAlpha = smoothstep(0.26, 0.68, churn + edgeMask * 0.34) * edgeMask * 0.86;
+            if (foamAlpha < 0.01) discard;
+
+            vec3 col = mix(vec3(0.72, 0.82, 0.86), vec3(0.95, 0.975, 0.99), smoothstep(0.32, 0.78, churn));
+            float dist = length(cameraPosition - vWorldPos);
+            float haze = 1.0 - exp(-dist * dist * 0.0000048);
+            col = mix(col, vec3(0.56, 0.69, 0.80), clamp(haze, 0.0, 0.42));
+
+            gl_FragColor = vec4(col, foamAlpha);
+          }
+        `,
+      })
+    );
+  }
+
+  /**
+   * Evaluates a point on the wide, massive, seamless Nazaré rolling Atlantic monster wave:
+   *   u in [0, 1] across width (-width/2 .. +width/2):
+   *     Broad rolling plateau across u in [0.22..0.72] (NO pointy triangle!),
+   *     smoothly tapering to y = 0 along wide parabolic ocean shoulders at u -> 0 and u -> 1.
    *   v in [0, 1] along cross-section:
-   *     0.00..0.36: steep back swell slope climbing to razor-sharp peak
-   *     0.36..0.50: sharp, thin overhanging curling lip throwing forward (+Z)
-   *     0.50..1.00: deep, concave emerald-teal hollow face sweeping into forward trough
+   *     0.00..0.40: broad smooth parabolic Atlantic swell back rising from y = -0.35 to crest
+   *     0.40..0.54: heavy pitching breaking lip (strongest on breaking peak u in 0.16..0.60)
+   *     0.54..1.00: deep, steep concave stormy slate-teal face sweeping smoothly to y = -0.35
    */
   private evaluateWavePoint(
     u: number,
@@ -428,62 +621,78 @@ export class NazareBigWaves {
     out: THREE.Vector3
   ): THREE.Vector3 {
     const x = (u - 0.5) * width;
-    // Asymmetric Nazaré Canyon A-frame peak: steeper on left (u < 0.38), long peeling wall on right (u > 0.38)
-    const peakU = 0.38;
-    const dist = u < peakU ? (peakU - u) / peakU : (u - peakU) / (1.0 - peakU);
-    const triPeak = Math.pow(Math.max(0, 1.0 - dist), 1.35);
-    // Natural choppy ocean ridge jaggedness along the crest
+
+    // Broad, realistic Nazaré monster wall envelope (smooth wide shoulders, NOT a pointy triangle!)
+    const leftShoulder = THREE.MathUtils.smoothstep(u, 0.0, 0.28);
+    const rightShoulder = THREE.MathUtils.smoothstep(1.0 - u, 0.0, 0.34);
+    const broadWall = Math.pow(leftShoulder * rightShoulder, 0.68);
+    // Subtle asymmetric swell dome peaking slightly left-of-center (u = 0.38) with long surfable right wall
+    const dome = 0.80 + 0.20 * Math.exp(-Math.pow((u - 0.38) / 0.30, 2));
+    // Natural choppy Atlantic crest ridge undulation
     const chop =
-      0.045 * Math.sin(u * Math.PI * 9.0 + 0.4) +
-      0.025 * Math.cos(u * Math.PI * 17.0 - 0.8);
-    const h = peakHeight * (0.08 + 0.92 * triPeak) * (1.0 + chop);
+      0.032 * Math.sin(u * Math.PI * 7.0 + 0.5) +
+      0.018 * Math.cos(u * Math.PI * 13.0 - 0.7);
+    const h = peakHeight * broadWall * dome * (1.0 + chop);
 
-    // Sweeping angled peel-back so the wave looks like a real refracting Atlantic swell wedge
-    const crestBowZ = -0.18 * width * dist * dist;
+    // Sweeping angled refraction bow along the width
+    const centeredU = u - 0.42;
+    const crestBowZ = -0.14 * width * centeredU * centeredU;
 
-    // Breaking curl intensity peaks around the A-frame apex (u in 0.18..0.58)
-    const barrelStrength = Math.exp(-Math.pow((u - 0.36) / 0.24, 2));
+    // Breaking intensity concentrated on the massive left/mid peak (u in 0.14..0.58),
+    // leaving a clean, dark, steep open shoulder on the right (u in 0.58..0.88) for the big-wave surfer!
+    const barrelStrength = this.evaluateBreakMask(u);
 
     let y = 0;
     let z = 0;
 
-    if (v <= 0.36) {
-      // Steep back swell climbing sharply to the knife-edge crest
-      const t = v / 0.36;
-      const steep = Math.pow(t, 1.35);
-      y = -1.6 + (h + 1.6) * steep;
-      z = -h * 1.15 * (1.0 - t);
-    } else if (v <= 0.50) {
-      // Sharp, thin overhanging barrel lip throwing forward (+Z) like a real pitching wave!
-      const t = (v - 0.36) / 0.14;
-      const throwLen = h * (0.14 + 0.22 * barrelStrength);
-      const dropLen = h * (0.08 + 0.16 * barrelStrength);
-      // Forward arc then sharp downward hook at lip tip
-      z = Math.sin(t * Math.PI * 0.62) * throwLen;
-      y = h - Math.pow(t, 1.85) * dropLen + Math.sin(t * Math.PI) * h * 0.04;
+    if (v <= 0.42) {
+      // Broad smooth parabolic Atlantic swell back rising seamlessly from the ocean to a crisp crest ridge
+      const t = v / 0.42;
+      const rise = Math.sin(t * Math.PI * 0.5);
+      const backDepth = h * 1.65 + 6.0;
+      y = -0.35 + (h + 0.35) * Math.pow(rise, 1.25);
+      z = -backDepth * (1.0 - t);
+    } else if (v <= 0.49) {
+      // Crisp, taut pitching Nazaré crest lip (C2-smooth transition, zero kinks!)
+      const t = (v - 0.42) / 0.07;
+      const throwLen = h * (0.05 + 0.13 * barrelStrength);
+      const dropLen = h * (0.03 + 0.08 * barrelStrength);
+      z = Math.sin(t * Math.PI * 0.58) * throwLen;
+      y = h - Math.pow(t, 1.65) * dropLen + Math.sin(t * Math.PI) * h * 0.018;
     } else {
-      // Deep, steep concave hollow face sweeping down from under the pitching lip into the trough
-      const t = (v - 0.50) / 0.50;
-      const throwLen = h * (0.14 + 0.22 * barrelStrength);
-      const dropLen = h * (0.08 + 0.16 * barrelStrength);
-      const lipEndZ = Math.sin(Math.PI * 0.62) * throwLen;
+      // Tall, steep, smoothly concave stormy slate-teal Atlantic wall sweeping into the ocean trough
+      const t = (v - 0.49) / 0.51;
+      const throwLen = h * (0.05 + 0.13 * barrelStrength);
+      const dropLen = h * (0.03 + 0.08 * barrelStrength);
+      const lipEndZ = Math.sin(Math.PI * 0.58) * throwLen;
       const lipEndY = h - dropLen;
+      const frontDepth = h * 1.15 + 5.0;
 
-      // Tuck deep inward beneath the lip to carve a dramatic hollow barrel shadow, then flare out into trough
-      const hollowTuck = Math.sin(Math.pow(t, 0.72) * Math.PI) * h * (0.14 + 0.24 * barrelStrength);
-      const easeY = Math.pow(1.0 - t, 1.45);
-      y = -1.2 + (lipEndY + 1.2) * easeY;
-      z = THREE.MathUtils.lerp(lipEndZ * 0.65, h * 0.92, Math.pow(t, 1.2)) - hollowTuck;
+      const hollowTuck = Math.sin(Math.pow(t, 0.72) * Math.PI) * h * (0.06 + 0.14 * barrelStrength);
+      const easeY = Math.pow(1.0 - t, 1.38);
+      y = -0.35 + (lipEndY + 0.35) * easeY;
+      z = THREE.MathUtils.lerp(lipEndZ * 0.75, frontDepth, Math.pow(t, 1.15)) - hollowTuck;
     }
 
     return out.set(x, y, z + crestBowZ);
   }
 
+  /**
+   * Returns [0..1] breaking whitewater intensity along wave width u.
+   * Broad breaking wall across u = 0.44..0.88 (ocean side), leaving a clean, dark, steep
+   * open surfable shoulder on u = 0.16..0.44 (lighthouse/cliff side) so the Big-Wave Surfer
+   * is 100% unobstructed from Estrada do Farol & Forte de São Miguel Arcanjo!
+   */
+  private evaluateBreakMask(u: number): number {
+    const leftEdge = THREE.MathUtils.smoothstep(u, 0.36, 0.56);
+    const rightEdge = THREE.MathUtils.smoothstep(1.0 - u, 0.08, 0.24);
+    return leftEdge * rightEdge;
+  }
+
   private buildWaveInstance(
     spec: WaveSpec,
-    waveMat: THREE.MeshStandardMaterial,
-    foamMat: THREE.MeshStandardMaterial,
-    baseFoamMat: THREE.MeshStandardMaterial
+    waveMat: THREE.ShaderMaterial,
+    baseFoamMat: THREE.ShaderMaterial
   ): WaveInstance {
     const root = new THREE.Group();
     const dx = spec.endX - spec.startX;
@@ -491,22 +700,16 @@ export class NazareBigWaves {
     const yaw = Math.atan2(dx, dz);
     root.rotation.y = yaw;
 
-    // 1. Main Sculptural Curling Wave Geometry with UVs & Atlantic Vertex Colors
-    const segsU = 44;
-    const segsV = 28;
+    // 1. Wide, High-Resolution Rolling Atlantic Wave Geometry
+    const segsU = 64;
+    const segsV = 34;
     const vertCount = (segsU + 1) * (segsV + 1);
     const positions = new Float32Array(vertCount * 3);
     const uvs = new Float32Array(vertCount * 2);
-    const colors = new Float32Array(vertCount * 3);
+    const breakMasks = new Float32Array(vertCount);
     const indices: number[] = [];
 
-    const deepShade = new THREE.Color(0x52889c);
-    const midShade = new THREE.Color(0x98d8d8);
-    const brightLip = new THREE.Color(0xffffff);
-    const barrelShadow = new THREE.Color(0x467b8c);
-    const tmpCol = new THREE.Color();
     const pt = new THREE.Vector3();
-
     let ptr = 0;
     for (let iv = 0; iv <= segsV; iv++) {
       const v = iv / segsV;
@@ -517,25 +720,8 @@ export class NazareBigWaves {
         positions[ptr * 3 + 1] = pt.y;
         positions[ptr * 3 + 2] = pt.z;
         uvs[ptr * 2] = u;
-        uvs[ptr * 2 + 1] = 1.0 - v;
-
-        const barrelW = Math.exp(-Math.pow((u - 0.36) / 0.25, 2));
-        if (v < 0.34) {
-          tmpCol.copy(deepShade).lerp(midShade, v / 0.34);
-        } else if (v < 0.50) {
-          // Sunlit glowing translucent lip & breaking whitewater peak
-          tmpCol.copy(midShade).lerp(brightLip, 0.55 + 0.45 * barrelW);
-        } else if (v < 0.72) {
-          // Deep shaded hollow pocket under the pitching barrel, brighter emerald on open shoulder!
-          const pocket = (v - 0.50) / 0.22;
-          tmpCol.copy(barrelShadow).lerp(midShade, (1.0 - barrelW * 0.65) * 0.65 + pocket * 0.35);
-        } else {
-          tmpCol.copy(midShade).lerp(deepShade, (v - 0.72) / 0.28);
-        }
-
-        colors[ptr * 3] = tmpCol.r;
-        colors[ptr * 3 + 1] = tmpCol.g;
-        colors[ptr * 3 + 2] = tmpCol.b;
+        uvs[ptr * 2 + 1] = v;
+        breakMasks[ptr] = this.evaluateBreakMask(u);
         ptr++;
       }
     }
@@ -553,55 +739,34 @@ export class NazareBigWaves {
     const waveGeo = this.trackGeo(new THREE.BufferGeometry());
     waveGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     waveGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    waveGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    waveGeo.setAttribute('aBreakMask', new THREE.BufferAttribute(breakMasks, 1));
     waveGeo.setIndex(indices);
     waveGeo.computeVertexNormals();
 
     const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+    waveMesh.renderOrder = spec.renderOrder;
     waveMesh.frustumCulled = false;
     root.add(waveMesh);
 
-    // 2. Jagged Breaking Whitewater Foam Plume concentrated on the pitching A-frame peak (u = 0.16..0.56)
-    const crestPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 18; i++) {
-      const u = 0.15 + (i / 18) * 0.44;
-      const p = this.evaluateWavePoint(u, 0.46, spec.width, spec.peakHeight, new THREE.Vector3());
-      p.y += 0.25 + Math.sin(i * 1.9) * 0.45;
-      p.z += 0.5;
-      crestPts.push(p);
-    }
-    const crestCurve = new THREE.CatmullRomCurve3(crestPts);
-    const crestGeo = this.trackGeo(new THREE.TubeGeometry(crestCurve, 26, 1.35, 7, false));
-    const cPos = crestGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < cPos.count; i++) {
-      const vx = cPos.getX(i);
-      const vy = cPos.getY(i);
-      const lump = 0.72 + 0.55 * Math.abs(Math.sin(vx * 0.35 + vy * 0.5));
-      cPos.setY(i, vy + (lump - 0.9) * 1.1);
-    }
-    crestGeo.computeVertexNormals();
-    const foamCrestMesh = new THREE.Mesh(crestGeo, foamMat);
-    foamCrestMesh.frustumCulled = false;
-    root.add(foamCrestMesh);
-
-    // 3. Churning Whitewater Base Foam Apron at the foot of the breaking barrel
-    const baseFoamGeo = this.trackGeo(new THREE.PlaneGeometry(spec.width * 0.92, spec.peakHeight * 0.65, 16, 4));
+    // 2. Churning Whitewater Base Foam Apron at the foot of the breaking wall (FBM-feathered, zero seams)
+    const baseFoamGeo = this.trackGeo(new THREE.PlaneGeometry(spec.width * 0.95, spec.peakHeight * 1.05, 18, 6));
     baseFoamGeo.rotateX(-Math.PI / 2);
     const bfPos = baseFoamGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < bfPos.count; i++) {
       const bx = bfPos.getX(i);
       const bz = bfPos.getZ(i);
-      const uNorm = Math.abs(bx) / (spec.width * 0.46);
-      const edgeCurve = Math.max(0, 1.0 - uNorm * uNorm);
-      bfPos.setY(i, 0.35 + 0.65 * edgeCurve + 0.3 * Math.sin(bx * 0.25 + bz * 0.3));
+      const uNorm = Math.abs(bx) / (spec.width * 0.48);
+      const domeY = Math.max(0, 1.0 - uNorm * uNorm);
+      bfPos.setY(i, 0.25 + 0.55 * domeY + 0.22 * Math.sin(bx * 0.22 + bz * 0.28));
     }
     baseFoamGeo.computeVertexNormals();
     const foamBaseMesh = new THREE.Mesh(baseFoamGeo, baseFoamMat);
-    foamBaseMesh.position.set(0, 0.2, spec.peakHeight * 0.52);
+    foamBaseMesh.position.set(-spec.width * 0.04, 0.22, spec.peakHeight * 0.72);
+    foamBaseMesh.renderOrder = 5;
     foamBaseMesh.frustumCulled = false;
     root.add(foamBaseMesh);
 
-    // 4. Optional Animated 3D Big-Wave Surfer carving down the giant wave face
+    // 3. Optional Scale-Accurate Animated Big-Wave Surfer carving long diagonal lines down the giant wall
     let surfer: SurferActor | null = null;
     if (spec.hasSurfer) {
       surfer = this.buildBigWaveSurfer(spec.surferBoardColor, spec.surferStripeColor, spec.surferSeed);
@@ -613,30 +778,306 @@ export class NazareBigWaves {
       spec,
       root,
       waveMesh,
-      foamCrestMesh,
       foamBaseMesh,
       yaw,
       phase: spec.initialPhase,
       currentHeight: spec.peakHeight,
       currentScaleY: 1.0,
+      currentScaleZ: 1.0,
       surfer,
     };
+  }
+
+  /**
+   * Builds 180 instanced, camera-facing volumetric billowing whitewater avalanche & mist cloud puffs.
+   * Each billboard uses procedural FBM cloud-noise alpha & vertical sunlit/cool-shadow shading
+   * to recreate the massive, soft whitewater explosions & wind-blown mist plumes of real Nazaré waves.
+   */
+  private buildVolumetricFoamClouds(): {
+    mesh: THREE.InstancedMesh;
+    offsetAttr: THREE.InstancedBufferAttribute;
+    paramsAttr: THREE.InstancedBufferAttribute;
+    offsets: Float32Array;
+    params: Float32Array;
+  } {
+    // Deterministic seeded PRNG so the wave explosions look lush & balanced on every load
+    let rngState = 133742;
+    const rand = () => {
+      rngState = (rngState * 1664525 + 1013904223) >>> 0;
+      return rngState / 4294967296;
+    };
+
+    for (let wi = 0; wi < this.waves.length; wi++) {
+      const count = this.waves[wi].spec.foamPuffCount;
+      const avalancheCount = Math.floor(count * 0.62);
+
+      // Layer A: Dense rolling whitewater avalanche tumbling off the breaking lip & down the face (ocean side u = 0.44..0.88)
+      for (let i = 0; i < avalancheCount; i++) {
+        const frac = i / Math.max(1, avalancheCount - 1);
+        const uBase = 0.44 + frac * 0.44 + (rand() - 0.5) * 0.03;
+        const vBase = 0.42 + rand() * 0.22; // Tight along the breaking lip & cascading whitewater wall
+        this.foamPuffSlots.push({
+          waveIndex: wi,
+          uBase: THREE.MathUtils.clamp(uBase, 0.42, 0.90),
+          vBase,
+          isMist: false,
+          baseSize: 6.4 + rand() * 5.8,
+          baseOpacity: 0.56 + rand() * 0.24,
+          seed: rand() * 100.0,
+          speed: 0.26 + rand() * 0.28,
+          phaseOffset: rand(),
+          liftHeight: 0.8 + rand() * 2.6,
+          driftBack: 0.0,
+          jitterZ: 0.3 + rand() * 1.6,
+        });
+      }
+
+      // Layer B: Massive soft wind-blown offshore mist plumes billowing high above the breaking crest!
+      const mistCount = count - avalancheCount;
+      for (let i = 0; i < mistCount; i++) {
+        const frac = i / Math.max(1, mistCount - 1);
+        const uBase = 0.38 + frac * 0.50 + (rand() - 0.5) * 0.04;
+        this.foamPuffSlots.push({
+          waveIndex: wi,
+          uBase: THREE.MathUtils.clamp(uBase, 0.36, 0.92),
+          vBase: 0.42 + rand() * 0.04,
+          isMist: true,
+          baseSize: 13.5 + rand() * 11.5,
+          baseOpacity: 0.24 + rand() * 0.20,
+          seed: rand() * 100.0,
+          speed: 0.16 + rand() * 0.18,
+          phaseOffset: rand(),
+          liftHeight: 3.2 + rand() * 11.0,
+          driftBack: 2.5 + rand() * 10.0,
+          jitterZ: (rand() - 0.5) * 2.5,
+        });
+      }
+    }
+
+    const total = this.foamPuffSlots.length;
+    const baseGeo = this.trackGeo(new THREE.PlaneGeometry(1, 1));
+    const offsets = new Float32Array(total * 3);
+    const params = new Float32Array(total * 4);
+    const offsetAttr = new THREE.InstancedBufferAttribute(offsets, 3);
+    const paramsAttr = new THREE.InstancedBufferAttribute(params, 4);
+    offsetAttr.setUsage(THREE.DynamicDrawUsage);
+    paramsAttr.setUsage(THREE.DynamicDrawUsage);
+    baseGeo.setAttribute('aOffset', offsetAttr);
+    baseGeo.setAttribute('aParams', paramsAttr);
+
+    const mat = this.trackMat(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uTime: this.uTimeUniform,
+        },
+        vertexShader: /* glsl */ `
+          attribute vec3 aOffset;
+          attribute vec4 aParams; // x=size, y=opacity, z=seed, w=isMist (0 or 1)
+          uniform float uTime;
+
+          varying vec2 vUv;
+          varying float vOpacity;
+          varying float vSeed;
+          varying float vIsMist;
+          varying float vDist;
+
+          void main() {
+            vUv = uv;
+            vOpacity = aParams.y;
+            vSeed = aParams.z;
+            vIsMist = aParams.w;
+
+            vec4 mvCenter = modelViewMatrix * vec4(aOffset, 1.0);
+            vDist = max(1.0, -mvCenter.z);
+
+            // Gentle billowing rotation per puff
+            float rotSpeed = mix(0.14, 0.06, vIsMist);
+            float angle = vSeed * 0.628 + uTime * rotSpeed * (mod(floor(vSeed), 2.0) > 0.5 ? 1.0 : -1.0);
+            float ca = cos(angle);
+            float sa = sin(angle);
+            vec2 localPos = position.xy;
+            vec2 rotPos = vec2(localPos.x * ca - localPos.y * sa, localPos.x * sa + localPos.y * ca);
+
+            // Stretch mist plumes slightly wider horizontally for wind-sheared Atlantic spray look
+            float aspectX = mix(1.18, 1.48, vIsMist);
+            mvCenter.xy += vec2(rotPos.x * aspectX, rotPos.y) * aParams.x;
+
+            gl_Position = projectionMatrix * mvCenter;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+
+          varying vec2 vUv;
+          varying float vOpacity;
+          varying float vSeed;
+          varying float vIsMist;
+          varying float vDist;
+
+          float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.53);
+            return fract(p.x * p.y);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          float fbm(vec2 p) {
+            float v = 0.0;
+            float a = 0.52;
+            mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+            for (int i = 0; i < 3; i++) {
+              v += a * vnoise(p);
+              p = rot * p * 2.05;
+              a *= 0.48;
+            }
+            return v;
+          }
+
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p);
+            if (r > 1.0) discard;
+
+            // Procedural billowing cloud silhouette via strong 4-octave-style FBM distortion (zero round circles!)
+            vec2 nUv = vUv * mix(3.8, 2.8, vIsMist) + vec2(vSeed * 1.37, -uTime * 0.24 + vSeed * 0.71);
+            float cloudA = fbm(nUv);
+            float cloudB = fbm(nUv * 2.15 + vec2(4.3, -2.1));
+            float cloud = cloudA * 0.68 + cloudB * 0.32;
+
+            // Organic ragged cumulus-like sea-foam silhouette with wispy feathered edges
+            float distortedR = r + (0.50 - cloud) * 0.76;
+            float radialFalloff = smoothstep(0.96, mix(0.14, 0.04, vIsMist), distortedR);
+            float density = smoothstep(0.14, 0.72, cloud * 0.58 + radialFalloff * 0.76) * radialFalloff;
+            float alpha = density * vOpacity;
+            if (alpha < 0.01) discard;
+
+            // Volumetric sunlit-top / cool Atlantic-slate-underside shading
+            float topLight = clamp(vUv.y * 0.75 + cloud * 0.42, 0.0, 1.0);
+            vec3 brightTop = mix(vec3(0.95, 0.975, 0.99), vec3(0.91, 0.945, 0.97), vIsMist);
+            vec3 coolUnder = mix(vec3(0.68, 0.76, 0.82), vec3(0.79, 0.86, 0.91), vIsMist);
+            vec3 col = mix(coolUnder, brightTop, smoothstep(0.15, 0.88, topLight));
+
+            // Subtle coastal haze blending
+            float haze = 1.0 - exp(-vDist * vDist * 0.0000048);
+            col = mix(col, vec3(0.56, 0.69, 0.80), clamp(haze, 0.0, 0.36));
+
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      })
+    );
+
+    const mesh = new THREE.InstancedMesh(baseGeo, mat, total);
+    mesh.renderOrder = 6;
+    mesh.frustumCulled = false;
+
+    // Identity instance matrices (actual positions come from aOffset in vertex shader)
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < total; i++) {
+      mesh.setMatrixAt(i, identity);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+
+    return { mesh, offsetAttr, paramsAttr, offsets, params };
+  }
+
+  private updateVolumetricFoamClouds(): void {
+    const slots = this.foamPuffSlots;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      const w = this.waves[s.waveIndex];
+      const env = Math.sin(w.phase * Math.PI);
+      const cosY = Math.cos(w.yaw);
+      const sinY = Math.sin(w.yaw);
+
+      // Continuous cyclic billowing animation
+      const cycle = (this.elapsed * s.speed + s.phaseOffset) % 1.0;
+
+      let localU = s.uBase;
+      let localV = s.vBase;
+      let extraY = 0;
+      let extraZ = s.jitterZ;
+      let sizeScale = 1.0;
+      let opacityScale = 1.0;
+
+      if (s.isMist) {
+        // Wind-blown offshore mist plumes rise high off the breaking lip and drift slightly seaward (-Z)
+        extraY = s.liftHeight * (0.25 + 0.95 * Math.pow(cycle, 0.82));
+        extraZ -= s.driftBack * cycle;
+        localU += Math.sin(this.elapsed * 0.35 + s.seed) * 0.015;
+        sizeScale = 0.85 + 0.72 * cycle;
+        const fadeIn = Math.min(1.0, cycle / 0.18);
+        const fadeOut = 1.0 - Math.max(0.0, (cycle - 0.42) / 0.58);
+        opacityScale = fadeIn * fadeOut * (0.65 + 0.45 * env);
+      } else {
+        // Dense whitewater avalanche tumbles forward & down the breaking face
+        localV = THREE.MathUtils.clamp(s.vBase + cycle * 0.24, 0.40, 0.88);
+        extraY = s.liftHeight * (1.0 - cycle * 0.75) + Math.sin(this.elapsed * 2.2 + s.seed) * 0.45;
+        extraZ += cycle * 3.8;
+        sizeScale = 0.82 + 0.45 * Math.sin(cycle * Math.PI);
+        const fadeIn = Math.min(1.0, cycle / 0.14);
+        const fadeOut = 1.0 - Math.max(0.0, (cycle - 0.62) / 0.38);
+        opacityScale = fadeIn * fadeOut * (0.72 + 0.35 * env);
+      }
+
+      const localPt = this.evaluateWavePoint(
+        localU,
+        localV,
+        w.spec.width,
+        w.spec.peakHeight,
+        this.tmpVecD
+      );
+      localPt.y = localPt.y * w.currentScaleY + extraY;
+      localPt.z = localPt.z * w.currentScaleZ + extraZ;
+
+      // Transform wave-local puff position into world space
+      const wx = w.root.position.x + localPt.x * cosY + localPt.z * sinY;
+      const wy = w.root.position.y + localPt.y;
+      const wz = w.root.position.z - localPt.x * sinY + localPt.z * cosY;
+
+      const i3 = i * 3;
+      this.foamOffsets[i3] = wx;
+      this.foamOffsets[i3 + 1] = wy;
+      this.foamOffsets[i3 + 2] = wz;
+
+      const i4 = i * 4;
+      this.foamParams[i4] = s.baseSize * sizeScale * (0.78 + 0.32 * w.currentScaleY);
+      this.foamParams[i4 + 1] = s.baseOpacity * opacityScale;
+      this.foamParams[i4 + 2] = s.seed;
+      this.foamParams[i4 + 3] = s.isMist ? 1.0 : 0.0;
+    }
+
+    this.foamOffsetAttr.needsUpdate = true;
+    this.foamParamsAttr.needsUpdate = true;
   }
 
   private buildBigWaveSurfer(boardColor: number, stripeColor: number, seed: number): SurferActor {
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
-    // Heroic 2.75x visibility scale so surfer silhouette + neon tow-in gun pop unmistakably from Estrada do Farol!
-    bodyGroup.scale.setScalar(2.75);
+    // Realistic human-scale big-wave surfer (~2.1m tall against a 29–33m monster Atlantic wall!)
+    // Clearly readable thanks to the high-vis tow-in gun & long glowing whitewater spray wake!
+    bodyGroup.scale.setScalar(1.32);
     root.add(bodyGroup);
 
     const boardMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: boardColor,
-        roughness: 0.2,
+        roughness: 0.22,
         metalness: 0.08,
         emissive: new THREE.Color(boardColor),
-        emissiveIntensity: 0.28,
+        emissiveIntensity: 0.24,
       })
     );
     const stripeMat = this.trackMat(
@@ -644,12 +1085,12 @@ export class NazareBigWaves {
         color: stripeColor,
         roughness: 0.25,
         emissive: new THREE.Color(stripeColor),
-        emissiveIntensity: 0.2,
+        emissiveIntensity: 0.18,
       })
     );
     const wetsuitMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x111827,
+        color: 0x0f1620,
         roughness: 0.62,
         metalness: 0.05,
       })
@@ -663,18 +1104,18 @@ export class NazareBigWaves {
 
     // Sleek Pointed Big-Wave Tow-In Gun Surfboard (along local +Z)
     const boardShape = new THREE.Shape();
-    boardShape.moveTo(0, 1.35); // Pointed gun nose
-    boardShape.quadraticCurveTo(0.32, 0.55, 0.28, -0.35);
-    boardShape.quadraticCurveTo(0.22, -1.05, 0.0, -1.32); // Pin tail
-    boardShape.quadraticCurveTo(-0.22, -1.05, -0.28, -0.35);
-    boardShape.quadraticCurveTo(-0.32, 0.55, 0, 1.35);
+    boardShape.moveTo(0, 1.38); // Pointed gun nose
+    boardShape.quadraticCurveTo(0.30, 0.55, 0.26, -0.35);
+    boardShape.quadraticCurveTo(0.20, -1.05, 0.0, -1.34); // Pin tail
+    boardShape.quadraticCurveTo(-0.20, -1.05, -0.26, -0.35);
+    boardShape.quadraticCurveTo(-0.30, 0.55, 0, 1.38);
 
     const boardGeo = this.trackGeo(
       new THREE.ExtrudeGeometry(boardShape, {
-        depth: 0.08,
+        depth: 0.075,
         bevelEnabled: true,
-        bevelThickness: 0.025,
-        bevelSize: 0.025,
+        bevelThickness: 0.022,
+        bevelSize: 0.022,
         bevelSegments: 2,
       })
     );
@@ -684,67 +1125,64 @@ export class NazareBigWaves {
     bodyGroup.add(boardMesh);
 
     // Racing stripe down the center of the gun surfboard
-    const stripeGeo = this.trackGeo(new THREE.BoxGeometry(0.11, 0.03, 2.15));
+    const stripeGeo = this.trackGeo(new THREE.BoxGeometry(0.10, 0.03, 2.2));
     const stripeMesh = new THREE.Mesh(stripeGeo, stripeMat);
     stripeMesh.position.set(0, 0.09, 0.02);
     bodyGroup.add(stripeMesh);
 
     // Crouched Big-Wave Surfer in dark neoprene wetsuit
-    const legGeo = this.trackGeo(new THREE.CapsuleGeometry(0.11, 0.55, 4, 8));
+    const legGeo = this.trackGeo(new THREE.CapsuleGeometry(0.105, 0.54, 4, 8));
     const frontLeg = new THREE.Mesh(legGeo, wetsuitMat);
-    frontLeg.position.set(0.06, 0.44, 0.34);
-    frontLeg.rotation.set(-0.32, 0, -0.12);
+    frontLeg.position.set(0.06, 0.42, 0.34);
+    frontLeg.rotation.set(-0.34, 0, -0.12);
     bodyGroup.add(frontLeg);
 
     const backLeg = new THREE.Mesh(legGeo, wetsuitMat);
-    backLeg.position.set(-0.08, 0.42, -0.32);
-    backLeg.rotation.set(0.38, 0, 0.14);
+    backLeg.position.set(-0.08, 0.40, -0.32);
+    backLeg.rotation.set(0.40, 0, 0.14);
     bodyGroup.add(backLeg);
 
-    const torsoGeo = this.trackGeo(new THREE.CapsuleGeometry(0.19, 0.52, 5, 8));
+    const torsoGeo = this.trackGeo(new THREE.CapsuleGeometry(0.18, 0.50, 5, 8));
     const torso = new THREE.Mesh(torsoGeo, wetsuitMat);
-    torso.position.set(0.0, 0.96, 0.04);
-    torso.rotation.set(0.28, 0.35, -0.14);
+    torso.position.set(0.0, 0.92, 0.04);
+    torso.rotation.set(0.32, 0.35, -0.14);
     bodyGroup.add(torso);
 
-    // Bright rescue-vest chest accent for extra silhouette contrast
-    const vestGeo = this.trackGeo(new THREE.BoxGeometry(0.38, 0.32, 0.34));
+    // High-vis rescue impact vest chest accent
+    const vestGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.30, 0.32));
     const vest = new THREE.Mesh(vestGeo, stripeMat);
-    vest.position.set(0.0, 1.02, 0.08);
-    vest.rotation.set(0.24, 0.35, -0.12);
+    vest.position.set(0.0, 0.98, 0.08);
+    vest.rotation.set(0.28, 0.35, -0.12);
     bodyGroup.add(vest);
 
-    const headGeo = this.trackGeo(new THREE.SphereGeometry(0.16, 10, 8));
+    const headGeo = this.trackGeo(new THREE.SphereGeometry(0.15, 10, 8));
     const head = new THREE.Mesh(headGeo, skinMat);
-    head.position.set(0.04, 1.44, 0.16);
+    head.position.set(0.04, 1.38, 0.16);
     bodyGroup.add(head);
 
     // Outstretched surfing arms for dynamic balance silhouette
-    const armGeo = this.trackGeo(new THREE.CapsuleGeometry(0.08, 0.56, 4, 8));
+    const armGeo = this.trackGeo(new THREE.CapsuleGeometry(0.075, 0.54, 4, 8));
     const leadArm = new THREE.Mesh(armGeo, wetsuitMat);
-    leadArm.position.set(0.38, 1.14, 0.36);
+    leadArm.position.set(0.36, 1.10, 0.34);
     leadArm.rotation.set(0.55, 0.2, -1.15);
     bodyGroup.add(leadArm);
 
     const trailArm = new THREE.Mesh(armGeo, wetsuitMat);
-    trailArm.position.set(-0.42, 1.06, -0.26);
+    trailArm.position.set(-0.40, 1.02, -0.26);
     trailArm.rotation.set(-0.4, -0.2, 1.25);
     bodyGroup.add(trailArm);
 
-    // Crisp Whitewater Spray Wake Ribbon trailing behind the surfer on the wave face
+    // Long, Crisp, Glowing Whitewater Spray Wake Ribbon slicing diagonally across the dark stormy face!
     const segs = NazareBigWaves.WAKE_SEGMENTS;
     const wakePositions = new Float32Array((segs + 1) * 2 * 3);
-    const wakeColors = new Float32Array((segs + 1) * 2 * 3);
+    const wakeUvs = new Float32Array((segs + 1) * 2 * 2);
     const wakeIndices: number[] = [];
     for (let i = 0; i <= segs; i++) {
-      const fade = 1.0 - i / segs;
-      const c = 0.85 + 0.15 * fade;
-      for (let side = 0; side < 2; side++) {
-        const idx = (i * 2 + side) * 3;
-        wakeColors[idx] = c;
-        wakeColors[idx + 1] = 0.96;
-        wakeColors[idx + 2] = 1.0;
-      }
+      const frac = i / segs;
+      wakeUvs[i * 4] = 0.0;
+      wakeUvs[i * 4 + 1] = frac;
+      wakeUvs[i * 4 + 2] = 1.0;
+      wakeUvs[i * 4 + 3] = frac;
       if (i < segs) {
         const a = i * 2;
         const b = a + 1;
@@ -755,35 +1193,84 @@ export class NazareBigWaves {
     }
     const wakeGeometry = this.trackGeo(new THREE.BufferGeometry());
     wakeGeometry.setAttribute('position', new THREE.BufferAttribute(wakePositions, 3));
-    wakeGeometry.setAttribute('color', new THREE.BufferAttribute(wakeColors, 3));
+    wakeGeometry.setAttribute('uv', new THREE.BufferAttribute(wakeUvs, 2));
     wakeGeometry.setIndex(wakeIndices);
 
     const wakeMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        color: 0xffffff,
+      new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.86,
-        side: THREE.DoubleSide,
         depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: this.uTimeUniform,
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uTime;
+          varying vec2 vUv;
+
+          float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.53);
+            return fract(p.x * p.y);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          void main() {
+            // Crisp bright core right behind the gun surfboard, feathering softly along edges & tail
+            float crossDist = abs(vUv.x - 0.5) * 2.0;
+            float crossSoft = smoothstep(1.0, 0.12, crossDist);
+            float tailFade = smoothstep(1.0, 0.08, vUv.y);
+            float headSoft = smoothstep(0.0, 0.04, vUv.y);
+
+            float sprayNoise = vnoise(vec2(vUv.x * 6.0, vUv.y * 18.0 - uTime * 3.5));
+            float coreLine = exp(-crossDist * crossDist * 5.0) * (1.0 - vUv.y * 0.65);
+
+            float alpha = clamp((crossSoft * (0.55 + 0.45 * sprayNoise) + coreLine * 0.65) * tailFade * headSoft, 0.0, 0.94);
+            if (alpha < 0.01) discard;
+
+            vec3 col = mix(vec3(0.84, 0.94, 0.97), vec3(0.98, 0.995, 1.0), clamp(coreLine + 0.35, 0.0, 1.0));
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
       })
     );
     const wakeMesh = new THREE.Mesh(wakeGeometry, wakeMat);
+    wakeMesh.renderOrder = 5;
     wakeMesh.frustumCulled = false;
 
     const trailHistory: THREE.Vector3[] = [];
+    const trailNormals: THREE.Vector3[] = [];
     for (let i = 0; i <= segs; i++) {
       trailHistory.push(new THREE.Vector3(0, -100, 0));
+      trailNormals.push(new THREE.Vector3(0, 0, 1));
     }
 
     return {
       root,
       bodyGroup,
       wakePositions,
+      wakeUvs,
       wakeGeometry,
       wakeMesh,
       trailHistory,
-      trailCursor: 0,
+      trailNormals,
       seed,
     };
   }
@@ -810,34 +1297,35 @@ export class NazareBigWaves {
         transparent: true,
         depthWrite: false,
         uniforms: {
-          uColor: { value: new THREE.Color(0xf4fbff) },
+          uColor: { value: new THREE.Color(0xeef5f9) },
         },
-        vertexShader: `
+        vertexShader: /* glsl */ `
           attribute float aSize;
           attribute float aAlpha;
           varying float vAlpha;
           void main() {
             vAlpha = aAlpha;
             vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-            gl_PointSize = clamp(aSize * (360.0 / max(1.0, -mvPosition.z)), 2.0, 56.0);
+            gl_PointSize = clamp(aSize * (180.0 / max(1.0, -mvPosition.z)), 1.5, 22.0);
             gl_Position = projectionMatrix * mvPosition;
           }
         `,
-        fragmentShader: `
+        fragmentShader: /* glsl */ `
           uniform vec3 uColor;
           varying float vAlpha;
           void main() {
             vec2 c = gl_PointCoord - vec2(0.5);
             float d = length(c);
             if (d > 0.5) discard;
-            float soft = smoothstep(0.5, 0.08, d);
-            gl_FragColor = vec4(uColor, vAlpha * soft);
+            float soft = smoothstep(0.5, 0.0, d);
+            gl_FragColor = vec4(uColor, vAlpha * soft * soft * soft * 0.65);
           }
         `,
       })
     );
 
     const points = new THREE.Points(geo, mat);
+    points.renderOrder = 7;
     points.frustumCulled = false;
     return { posAttr, sizeAttr, alphaAttr, points };
   }
@@ -846,18 +1334,18 @@ export class NazareBigWaves {
     const orangeMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xff5500,
-        roughness: 0.25,
+        roughness: 0.28,
         metalness: 0.12,
         emissive: new THREE.Color(0xd93800),
-        emissiveIntensity: 0.28,
+        emissiveIntensity: 0.22,
       })
     );
     const yellowMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xffdf00,
-        roughness: 0.28,
+        roughness: 0.30,
         emissive: new THREE.Color(0xd4a800),
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.18,
       })
     );
     const darkMat = this.trackMat(
@@ -868,7 +1356,8 @@ export class NazareBigWaves {
     );
 
     const craft = new THREE.Group();
-    craft.scale.setScalar(1.45);
+    // Scale-accurate Nazaré rescue / tow-in jet ski
+    craft.scale.setScalar(1.05);
     this.jetskiGroup.add(craft);
 
     // PWC Hull
@@ -918,14 +1407,15 @@ export class NazareBigWaves {
     wakeGeo.setIndex(indices);
     const wakeMat = this.trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xf4fbff,
+        color: 0xeef6fa,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.62,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
     const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+    wakeMesh.renderOrder = 5;
     wakeMesh.frustumCulled = false;
     this.rootGroup.add(wakeMesh);
 
@@ -1015,14 +1505,13 @@ export class NazareBigWaves {
       this.loopPadGroup.add(rMesh);
     }
 
-    // Floating Beacon Sign: "⬆️ BACK TO TOP" / "ESTRADA DO FAROL"
+    // Floating Beacon Sign: "⬆ BACK TO TOP" / "ESTRADA DO FAROL SHUTTLE"
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 192;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      // Rounded dark glass pill with bright cyan border
       ctx.fillStyle = 'rgba(7, 24, 38, 0.88)';
       ctx.strokeStyle = '#22d3ee';
       ctx.lineWidth = 8;
@@ -1055,7 +1544,6 @@ export class NazareBigWaves {
     );
     const signMesh = new THREE.Mesh(signGeo, signMat);
     signMesh.position.set(0, 2.55, 0);
-    // Angled toward the Fort Plaza center & Estrada do Farol approach
     signMesh.rotation.y = Math.PI * 0.85;
     this.loopPadGroup.add(signMesh);
 
@@ -1067,22 +1555,20 @@ export class NazareBigWaves {
       const w = this.waves[i];
       w.phase = (w.phase + dt / w.spec.cycleSec) % 1.0;
 
-      // Smooth swell envelope: rises cleanly from Atlantic, peaks dramatically in the middle, softens at shore
+      // Smooth swell envelope: rises seamlessly from Atlantic, peaks dramatically mid-canyon, softens toward shore
       const env = Math.sin(w.phase * Math.PI);
-      const scaleY = 0.42 + 0.62 * Math.pow(env, 0.55);
+      const scaleY = 0.45 + 0.58 * Math.pow(env, 0.55);
+      const scaleZ = 0.88 + 0.18 * env;
       w.currentScaleY = scaleY;
+      w.currentScaleZ = scaleZ;
       w.currentHeight = w.spec.peakHeight * scaleY;
 
       const wx = THREE.MathUtils.lerp(w.spec.startX, w.spec.endX, w.phase);
       const wz = THREE.MathUtils.lerp(w.spec.startZ, w.spec.endZ, w.phase);
       w.root.position.set(wx, NazareBigWaves.OCEAN_Y, wz);
-      w.waveMesh.scale.set(1.0, scaleY, 0.85 + 0.2 * env);
-      w.foamCrestMesh.scale.set(1.0, scaleY, 0.85 + 0.2 * env);
-      // Subtle rolling churn on the lip foam
-      w.foamCrestMesh.position.y = Math.sin(this.elapsed * 3.2 + i * 2.1) * 0.35;
-      w.foamBaseMesh.scale.set(0.85 + 0.25 * env, 1.0, 0.7 + 0.5 * w.phase);
+      w.waveMesh.scale.set(1.0, scaleY, scaleZ);
+      w.foamBaseMesh.scale.set(0.86 + 0.24 * env, 1.0, 0.72 + 0.48 * w.phase);
 
-      // Update Big-Wave Surfer carving diagonal S-turns down the concave face!
       if (w.surfer) {
         this.updateSurferOnWave(w, w.surfer);
       }
@@ -1090,16 +1576,16 @@ export class NazareBigWaves {
   }
 
   private updateSurferOnWave(w: WaveInstance, surfer: SurferActor): void {
-    const t = this.elapsed * 0.55 + surfer.seed;
-    // Carve diagonally across the sunlit upper-mid emerald-teal face right beside the breaking peak!
-    const u = 0.48 + 0.14 * Math.sin(t * 0.82);
-    const duDt = 0.14 * 0.82 * Math.cos(t * 0.82);
-    // High-line S-turns on the exposed upper concave face (v in [0.54, 0.70]) well above the cliff horizon!
-    const v = 0.60 + 0.065 * Math.sin(t * 1.64 + 0.6);
-    const dvDt = 0.065 * 1.64 * Math.cos(t * 1.64 + 0.6);
+    const t = this.elapsed * 0.42 + surfer.seed;
+    // Carve long sweeping diagonal lines across the open dark stormy slate-green shoulder (u in 0.22..0.42)
+    // right beside Forte de São Miguel Arcanjo & the exploding whitewater avalanche!
+    const u = 0.32 + 0.09 * Math.sin(t * 0.78);
+    const duDt = 0.09 * 0.78 * Math.cos(t * 0.78);
+    const v = 0.60 + 0.075 * Math.sin(t * 1.35 + 0.4);
+    const dvDt = 0.075 * 1.35 * Math.cos(t * 1.35 + 0.4);
 
     const scaleY = w.currentScaleY;
-    const scaleZ = 0.85 + 0.2 * Math.sin(w.phase * Math.PI);
+    const scaleZ = w.currentScaleZ;
 
     const sampleScaled = (su: number, sv: number, out: THREE.Vector3) => {
       this.evaluateWavePoint(su, sv, w.spec.width, w.spec.peakHeight, out);
@@ -1109,46 +1595,47 @@ export class NazareBigWaves {
     };
 
     const p0 = sampleScaled(u, v, this.tmpVecA);
-    const pu = sampleScaled(Math.min(0.98, u + 0.015), v, this.tmpVecB).sub(p0);
-    const pv = sampleScaled(u, Math.min(0.99, v + 0.015), this.tmpVecC).sub(p0);
+    const pu = sampleScaled(Math.min(0.98, u + 0.014), v, this.tmpVecB).sub(p0);
+    const pv = sampleScaled(u, Math.min(0.99, v + 0.014), this.tmpVecC).sub(p0);
 
-    // Outward normal facing toward the skater / shoreward
+    // Outward normal facing shoreward / toward viewer
     this.tmpNormal.crossVectors(pv, pu).normalize();
     if (this.tmpNormal.z < 0) this.tmpNormal.negate();
 
     // Tangent along surfer's carving direction
     this.tmpForward
       .set(0, 0, 0)
-      .addScaledVector(pu, duDt * 8.0)
-      .addScaledVector(pv, dvDt * 5.0 + 0.35)
+      .addScaledVector(pu, duDt * 9.0)
+      .addScaledVector(pv, dvDt * 5.5 + 0.45)
       .normalize();
     this.tmpRight.crossVectors(this.tmpNormal, this.tmpForward).normalize();
     this.tmpForward.crossVectors(this.tmpRight, this.tmpNormal).normalize();
 
-    // Place surfer slightly proud of the wave face so board never z-fights
-    surfer.root.position.copy(p0).addScaledVector(this.tmpNormal, 0.42);
+    // Place surfer cleanly on the wave face
+    surfer.root.position.copy(p0).addScaledVector(this.tmpNormal, 0.28);
     this.tmpMat4.makeBasis(this.tmpRight, this.tmpNormal, this.tmpForward);
     surfer.root.quaternion.setFromRotationMatrix(this.tmpMat4);
-    // Dynamic rail carve lean into the turn
-    surfer.bodyGroup.rotation.z = THREE.MathUtils.clamp(-duDt * 2.2, -0.45, 0.45);
+    surfer.bodyGroup.rotation.z = THREE.MathUtils.clamp(-duDt * 2.6, -0.48, 0.48);
 
-    // Update whitewater spray wake ribbon along the surfer's S-turn history
+    // Update long, crisp whitewater spray wake ribbon along the surfer's diagonal carve!
     const segs = NazareBigWaves.WAKE_SEGMENTS;
     for (let k = segs; k >= 1; k--) {
-      // Shift history points slightly down & back along the wave face for natural spray drift
       surfer.trailHistory[k].copy(surfer.trailHistory[k - 1]);
-      surfer.trailHistory[k].y -= 0.06;
+      surfer.trailNormals[k].copy(surfer.trailNormals[k - 1]);
+      surfer.trailHistory[k].y -= 0.04;
     }
-    surfer.trailHistory[0].copy(surfer.root.position).addScaledVector(this.tmpForward, -1.6);
+    surfer.trailHistory[0].copy(surfer.root.position).addScaledVector(this.tmpForward, -1.05);
+    surfer.trailNormals[0].copy(this.tmpNormal);
 
-    // If first frame (uninitialized), seed the ribbon along the carving curve so screenshot 1 has a crisp spray wake!
+    // Seed long dramatic diagonal spray line on first frame so frame 1 is immediately cinematic!
     if (surfer.trailHistory[segs].y < -50) {
       for (let k = 0; k <= segs; k++) {
         const backT = t - k * 0.105;
-        const bu = 0.48 + 0.14 * Math.sin(backT * 0.82);
-        const bv = 0.60 + 0.065 * Math.sin(backT * 1.64 + 0.6);
+        const bu = 0.32 + 0.09 * Math.sin(backT * 0.78);
+        const bv = 0.60 + 0.075 * Math.sin(backT * 1.35 + 0.4);
         sampleScaled(bu, bv, surfer.trailHistory[k]);
-        surfer.trailHistory[k].z += 0.85;
+        surfer.trailHistory[k].z += 0.55;
+        surfer.trailNormals[k].copy(this.tmpNormal);
       }
     }
 
@@ -1156,15 +1643,16 @@ export class NazareBigWaves {
     for (let k = 0; k <= segs; k++) {
       const hp = surfer.trailHistory[k];
       const frac = k / segs;
-      const halfW = 0.75 + frac * 1.95; // Bold bright whitewater spray arc slicing across the dark emerald wall!
+      // Crisp, glowing whitewater spray arc slicing diagonally across the dark stormy emerald wall
+      const halfW = 0.48 + frac * 1.85;
       const idxL = k * 2 * 3;
       const idxR = (k * 2 + 1) * 3;
-      wp[idxL] = hp.x - halfW * 0.5;
-      wp[idxL + 1] = hp.y + halfW * 0.7;
+      wp[idxL] = hp.x - halfW * 0.48;
+      wp[idxL + 1] = hp.y + halfW * 0.72;
       wp[idxL + 2] = hp.z + 0.35;
 
-      wp[idxR] = hp.x + halfW * 0.5;
-      wp[idxR + 1] = hp.y - halfW * 0.45;
+      wp[idxR] = hp.x + halfW * 0.48;
+      wp[idxR + 1] = hp.y - halfW * 0.48;
       wp[idxR + 2] = hp.z + 0.35;
     }
     (surfer.wakeGeometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
@@ -1172,39 +1660,39 @@ export class NazareBigWaves {
 
   private emitLipSprayParticle(): void {
     const wave = this.waves[Math.floor(Math.random() * this.waves.length)];
-    const u = 0.16 + Math.random() * 0.68;
-    const localPt = this.evaluateWavePoint(u, 0.50, wave.spec.width, wave.spec.peakHeight, this.tmpVecD);
+    const u = 0.12 + Math.random() * 0.56;
+    const localPt = this.evaluateWavePoint(u, 0.44, wave.spec.width, wave.spec.peakHeight, this.tmpVecD);
     localPt.y *= wave.currentScaleY;
-    localPt.z *= 0.85 + 0.2 * Math.sin(wave.phase * Math.PI);
+    localPt.z *= wave.currentScaleZ;
 
     // Transform local wave lip point to world space
     const cosY = Math.cos(wave.yaw);
     const sinY = Math.sin(wave.yaw);
     const wx = wave.root.position.x + localPt.x * cosY + localPt.z * sinY;
-    const wy = wave.root.position.y + localPt.y + 0.8;
+    const wy = wave.root.position.y + localPt.y + 1.0;
     const wz = wave.root.position.z - localPt.x * sinY + localPt.z * cosY;
 
     const idx = this.sprayCursor;
     this.sprayCursor = (this.sprayCursor + 1) % NazareBigWaves.SPRAY_POOL_SIZE;
     const i3 = idx * 3;
-    this.sprayPositions[i3] = wx + (Math.random() - 0.5) * 2.5;
+    this.sprayPositions[i3] = wx + (Math.random() - 0.5) * 3.5;
     this.sprayPositions[i3 + 1] = wy;
-    this.sprayPositions[i3 + 2] = wz + (Math.random() - 0.5) * 2.5;
+    this.sprayPositions[i3 + 2] = wz + (Math.random() - 0.5) * 3.5;
 
-    // Offshore Nazaré wind blows spray plumes up & slightly seaward off the crest!
-    this.sprayVelX[idx] = -sinY * (5.5 + Math.random() * 5.0) + (Math.random() - 0.5) * 2.5;
-    this.sprayVelY[idx] = 4.2 + Math.random() * 5.2;
-    this.sprayVelZ[idx] = -cosY * (5.5 + Math.random() * 5.0) + (Math.random() - 0.5) * 2.5;
+    // Offshore Nazaré wind blows fine spray mist high up & seaward off the crest
+    this.sprayVelX[idx] = -sinY * (6.0 + Math.random() * 6.5) + (Math.random() - 0.5) * 2.8;
+    this.sprayVelY[idx] = 4.8 + Math.random() * 6.2;
+    this.sprayVelZ[idx] = -cosY * (6.0 + Math.random() * 6.5) + (Math.random() - 0.5) * 2.8;
 
     this.sprayAge[idx] = 0;
-    this.sprayLife[idx] = 1.4 + Math.random() * 1.4;
-    this.sprayBaseSize[idx] = 4.5 + Math.random() * 6.5;
+    this.sprayLife[idx] = 1.6 + Math.random() * 1.6;
+    this.sprayBaseSize[idx] = 5.2 + Math.random() * 7.8;
     this.spraySizes[idx] = this.sprayBaseSize[idx];
     this.sprayAlphas[idx] = 0.0;
   }
 
   private updateSprayParticles(dt: number): void {
-    this.sprayEmitAccum += dt * 75.0;
+    this.sprayEmitAccum += dt * 70.0;
     while (this.sprayEmitAccum >= 1.0) {
       this.sprayEmitAccum -= 1.0;
       this.emitLipSprayParticle();
@@ -1225,15 +1713,15 @@ export class NazareBigWaves {
       const frac = age / life;
       const i3 = i * 3;
 
-      this.sprayVelY[i] -= 3.2 * dt; // Misty floaty gravity
+      this.sprayVelY[i] -= 2.8 * dt;
       this.sprayPositions[i3] += this.sprayVelX[i] * dt;
       this.sprayPositions[i3 + 1] += this.sprayVelY[i] * dt;
       this.sprayPositions[i3 + 2] += this.sprayVelZ[i] * dt;
 
-      const fadeIn = Math.min(1.0, frac / 0.14);
-      const fadeOut = 1.0 - Math.max(0, (frac - 0.35) / 0.65);
-      this.sprayAlphas[i] = 0.68 * fadeIn * fadeOut;
-      this.spraySizes[i] = this.sprayBaseSize[i] * (1.0 + frac * 1.15);
+      const fadeIn = Math.min(1.0, frac / 0.16);
+      const fadeOut = 1.0 - Math.max(0, (frac - 0.32) / 0.68);
+      this.sprayAlphas[i] = 0.54 * fadeIn * fadeOut;
+      this.spraySizes[i] = this.sprayBaseSize[i] * (1.0 + frac * 1.25);
     }
 
     this.sprayPosAttr.needsUpdate = true;
@@ -1266,14 +1754,14 @@ export class NazareBigWaves {
     for (let k = segs; k >= 1; k--) {
       this.jetskiHistory[k].copy(this.jetskiHistory[k - 1]);
     }
-    this.jetskiHistory[0].set(x - Math.sin(yaw) * 3.8, NazareBigWaves.OCEAN_Y + 0.35, z - Math.cos(yaw) * 3.8);
+    this.jetskiHistory[0].set(x - Math.sin(yaw) * 3.2, NazareBigWaves.OCEAN_Y + 0.32, z - Math.cos(yaw) * 3.2);
 
     const wp = this.jetskiWakePositions;
     const perpX = Math.cos(yaw);
     const perpZ = -Math.sin(yaw);
     for (let k = 0; k <= segs; k++) {
       const hp = this.jetskiHistory[k];
-      const halfW = 0.6 + (k / segs) * 2.4;
+      const halfW = 0.45 + (k / segs) * 2.1;
       const idxL = k * 2 * 3;
       const idxR = (k * 2 + 1) * 3;
       wp[idxL] = hp.x - perpX * halfW;

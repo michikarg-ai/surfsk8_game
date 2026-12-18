@@ -38,6 +38,14 @@ ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUTPUT_GLB = os.path.join(ROOT_DIR, "public", "models", "nazare_farol_game.glb")
 OUTPUT_LIDAR = os.path.join(ROOT_DIR, "public", "models", "nazare_farol_lidar.json")
 
+# Real Nazaré reference photo & video keyframe paths for photo-extracted seamless PBR textures
+# (Gracefully falls back to procedural generation if any source file is unavailable)
+REF_FRAME_01 = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/scratch/nazare_video_frames/frame_01.jpg"
+REF_FRAME_05 = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/scratch/nazare_video_frames/frame_05.jpg"
+REF_PHOTO_FORT = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580752879_2fb98aff.jpg"
+REF_PHOTO_CLIFF = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580783697_98fd1e97.jpg"
+REF_PHOTO_SCRUB = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580726734_91197241.jpg"
+
 # ---------------------------------------------------------------------------
 # Park Dimensions & LiDAR Bounds (Three.js World Coordinates, meters)
 # ---------------------------------------------------------------------------
@@ -319,18 +327,117 @@ def _fbm_2d(u, v, octaves=4, seed=0):
 
 
 def _height_to_normal_rgba(height_map, strength=2.4):
-    # Periodic finite differences for seamless normal maps
-    gx = 0.5 * (np.roll(height_map, -1, axis=1) - np.roll(height_map, 1, axis=1))
-    gy = 0.5 * (np.roll(height_map, -1, axis=0) - np.roll(height_map, 1, axis=0))
+    # Periodic 3x3 Sobel gradients for crisp seamless normal maps
+    hm = height_map.astype(np.float64)
+    gx = (
+        np.roll(np.roll(hm, -1, axis=1), -1, axis=0)
+        + 2.0 * np.roll(hm, -1, axis=1)
+        + np.roll(np.roll(hm, -1, axis=1), 1, axis=0)
+        - np.roll(np.roll(hm, 1, axis=1), -1, axis=0)
+        - 2.0 * np.roll(hm, 1, axis=1)
+        - np.roll(np.roll(hm, 1, axis=1), 1, axis=0)
+    ) * 0.125
+    gy = (
+        np.roll(np.roll(hm, -1, axis=0), -1, axis=1)
+        + 2.0 * np.roll(hm, -1, axis=0)
+        + np.roll(np.roll(hm, -1, axis=0), 1, axis=1)
+        - np.roll(np.roll(hm, 1, axis=0), -1, axis=1)
+        - 2.0 * np.roll(hm, 1, axis=0)
+        - np.roll(np.roll(hm, 1, axis=0), 1, axis=1)
+    ) * 0.125
     nx = -gx * strength
     ny = -gy * strength
-    nz = np.ones_like(height_map)
+    nz = np.ones_like(hm)
     inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
     r = np.clip(nx * inv * 0.5 + 0.5, 0.0, 1.0)
     g = np.clip(ny * inv * 0.5 + 0.5, 0.0, 1.0)
     b = np.clip(nz * inv * 0.5 + 0.5, 0.0, 1.0)
     a = np.ones_like(r)
     return np.stack([r, g, b, a], axis=-1)
+
+
+def _load_photo_np(filepath):
+    """Load an image via Blender's native decoder into a top-down float32 RGB array [0..1]."""
+    if not filepath or not os.path.exists(filepath):
+        return None
+    img = bpy.data.images.load(filepath, check_existing=False)
+    try:
+        w, h = img.size
+        buf = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+        arr = buf.reshape((h, w, 4))[:, :, :3]
+        # Flip vertically so row 0 is top of image (standard image coordinates)
+        return np.flipud(arr).copy()
+    finally:
+        bpy.data.images.remove(img)
+
+
+def _resize_bilinear_np(arr, out_h, out_w):
+    """Vectorized numpy bilinear resize for (H, W, C) float32 arrays."""
+    h, w = arr.shape[:2]
+    ys = np.linspace(0.0, h - 1.0001, out_h, dtype=np.float32)
+    xs = np.linspace(0.0, w - 1.0001, out_w, dtype=np.float32)
+    y0 = np.floor(ys).astype(np.int32)
+    x0 = np.floor(xs).astype(np.int32)
+    y1 = np.minimum(y0 + 1, h - 1)
+    x1 = np.minimum(x0 + 1, w - 1)
+    wy = (ys - y0)[:, None, None]
+    wx = (xs - x0)[None, :, None]
+    top = arr[y0[:, None], x0[None, :]] * (1.0 - wx) + arr[y0[:, None], x1[None, :]] * wx
+    bot = arr[y1[:, None], x0[None, :]] * (1.0 - wx) + arr[y1[:, None], x1[None, :]] * wx
+    return top * (1.0 - wy) + bot * wy
+
+
+def _make_seamless_photo_tile(patch_rgb, out_size, blend_frac=0.22, detrend=0.60, sharpen=0.25):
+    """
+    Convert a real photo crop into a seamlessly tileable (out_size x out_size) RGB texture:
+      1. Optional linear illumination detrending so tiling has zero brightness bands.
+      2. Resize with overlap margin & C2 quintic smoothstep crossfade across X and Y seams.
+      3. Subtle unsharp mask for crisp photographic micro-contrast.
+    """
+    bw = max(16, int(round(out_size * blend_frac)))
+    arr = _resize_bilinear_np(patch_rgb.astype(np.float32), out_size + bw, out_size + bw)
+
+    if detrend > 0.0:
+        mean_col = arr.mean(axis=(0, 1), keepdims=True)
+        row_mean = arr.mean(axis=1, keepdims=True)
+        col_mean = arr.mean(axis=0, keepdims=True)
+        arr = arr - (row_mean - mean_col) * detrend - (col_mean - mean_col) * detrend
+        arr = np.clip(arr, 0.0, 1.0)
+
+    t = np.linspace(0.0, 1.0, bw, dtype=np.float32)
+    s = t * t * t * (10.0 - 15.0 * t + 6.0 * t * t)
+
+    tile_x = arr[:, bw:, :].copy()
+    tile_x[:, -bw:, :] = tile_x[:, -bw:, :] * (1.0 - s[None, :, None]) + arr[:, :bw, :] * s[None, :, None]
+
+    tile_xy = tile_x[bw:, :, :].copy()
+    tile_xy[-bw:, :, :] = tile_xy[-bw:, :, :] * (1.0 - s[:, None, None]) + tile_x[:bw, :, :] * s[:, None, None]
+
+    if sharpen > 0.0:
+        blur = (
+            tile_xy
+            + np.roll(tile_xy, 1, axis=0)
+            + np.roll(tile_xy, -1, axis=0)
+            + np.roll(tile_xy, 1, axis=1)
+            + np.roll(tile_xy, -1, axis=1)
+        ) * 0.2
+        tile_xy = tile_xy + (tile_xy - blur) * sharpen
+
+    return np.clip(tile_xy, 0.0, 1.0)
+
+
+def _gray_to_rgba(gray):
+    g = np.clip(gray, 0.0, 1.0)
+    return np.stack([g, g, g, np.ones_like(g)], axis=-1)
+
+
+def _rgb_to_rgba(rgb):
+    return np.concatenate([np.clip(rgb, 0.0, 1.0), np.ones((rgb.shape[0], rgb.shape[1], 1), dtype=rgb.dtype)], axis=-1)
+
+
+def _rgb_luma(rgb):
+    return 0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]
 
 
 def _make_blender_image(name, rgba, is_data=False):
@@ -348,195 +455,219 @@ def _make_blender_image(name, rgba, is_data=False):
 
 
 def generate_textures():
-    """Generate photorealistic procedural PBR textures matching real Nazaré photos."""
+    """
+    Generate real photo-extracted seamless PBR textures (Albedo, Sobel Normal, Roughness)
+    from the user's Nazaré video keyframes & real location photos, with graceful procedural fallback.
+    """
     n = 1024
     yy, xx = np.mgrid[0:n, 0:n] / float(n)
-
-    # ------------------------------------------------------------------
-    # 1. Sun-Bleached Cool-Grey Portuguese Asphalt (Estrada do Farol & Plaza)
-    #    Matches Photo 3 & 4: worn cool-grey aggregate, subtle tire polish,
-    #    fine coastal cracks, zero cartoon lines!
-    # ------------------------------------------------------------------
-    macro = _tileable_fbm_2d(xx, yy, 4, 4, octaves=4, seed=101)
-    med = _tileable_fbm_2d(xx, yy, 16, 16, octaves=4, seed=109)
-    agg = _tileable_value_noise_2d(xx * 256.0, yy * 256.0, 256, 256, seed=113)
-    pebble = _tileable_value_noise_2d(xx * 128.0, yy * 128.0, 128, 128, seed=127)
-    # Very subtle faint hairline asphalt weathering (matches Photo 3's smooth matte tarmac)
-    crack_field = _tileable_fbm_2d(xx + 0.12 * macro, yy + 0.12 * med, 6, 6, octaves=3, seed=131)
-    crack_mask = np.clip(1.0 - np.abs(crack_field - 0.5) * 65.0, 0.0, 1.0)
-    # Sun-bleached coastal matte grey base (~0.34..0.44 sRGB)
-    base_a = 0.35 + 0.06 * macro + 0.05 * med + 0.045 * (agg - 0.5) + 0.03 * (pebble - 0.5)
-    base_a = base_a * (1.0 - 0.13 * crack_mask)
-    # Cool neutral stone-grey asphalt tint
-    asphalt_rgb = np.stack([
-        base_a * 0.99,
-        base_a * 1.00,
-        base_a * 1.02,
-        np.ones_like(base_a),
-    ], axis=-1)
-    asphalt_alb = _make_blender_image("Nazare_Asphalt_Alb", np.clip(asphalt_rgb, 0.0, 1.0))
-    asphalt_h = 0.30 * med + 0.45 * agg + 0.25 * pebble - 0.16 * crack_mask
-    asphalt_nrm = _make_blender_image("Nazare_Asphalt_Nrm", _height_to_normal_rgba(asphalt_h, 3.2), is_data=True)
-
-    # ------------------------------------------------------------------
-    # 2. Fortress Turnaround Plaza Weathered Grey Asphalt & Coastal Concrete
-    #    ZERO loud black-and-white zebra stripes! Realistic weathered grey
-    #    Portuguese tarmac with subtle limestone dust & faint expansion joints.
-    # ------------------------------------------------------------------
-    p_macro = _tileable_fbm_2d(xx, yy, 4, 4, octaves=4, seed=211)
-    p_med = _tileable_fbm_2d(xx, yy, 14, 14, octaves=4, seed=223)
-    p_fine = _tileable_value_noise_2d(xx * 220.0, yy * 220.0, 220, 220, seed=229)
-    # Subtle coastal dust & slight pale limestone mottling
-    dust_patch = np.clip((p_macro - 0.54) * 2.2, 0.0, 1.0)
-    p_base = 0.39 + 0.08 * p_macro + 0.05 * p_med + 0.04 * (p_fine - 0.5)
-    p_r = p_base * (1.0 + 0.22 * dust_patch)
-    p_g = p_base * (1.0 + 0.20 * dust_patch)
-    p_b = p_base * (1.01 + 0.15 * dust_patch)
-    plaza_rgba = np.stack([p_r, p_g, p_b, np.ones_like(p_r)], axis=-1)
-    plaza_alb = _make_blender_image("Nazare_PlazaAsphalt_Alb", np.clip(plaza_rgba, 0.0, 1.0))
-    plaza_nrm = _make_blender_image("Nazare_PlazaAsphalt_Nrm", _height_to_normal_rgba(0.45 * p_med + 0.55 * p_fine, 3.0), is_data=True)
-
-    # ------------------------------------------------------------------
-    # 3. Natural Stratified Sedimentary Limestone (Cliffs & Rock Halfpipes)
-    #    Matches Photos 1, 2, 4, 5: horizontal sedimentary bands of pale
-    #    chalky cream, warm tan sandstone, weathered grey, and rust-ochre seams!
-    # ------------------------------------------------------------------
-    warp = _tileable_fbm_2d(xx, yy, 4, 4, octaves=3, seed=307) * 0.08
-    yy_w = (yy + warp) % 1.0
-    # Multi-frequency horizontal geological bedding layers
-    band_low = np.sin(yy_w * math.tau * 7.0) * 0.5 + 0.5
-    band_mid = np.sin(yy_w * math.tau * 19.0 + 1.1) * 0.5 + 0.5
-    band_fine = np.sin(yy_w * math.tau * 43.0 - 0.4) * 0.5 + 0.5
-    strata_val = 0.50 * band_low + 0.32 * band_mid + 0.18 * band_fine
-
-    # Sharp horizontal bedding crevices & vertical fracture joints
-    bedding_crevice = np.power(np.clip(1.0 - np.abs(np.sin(yy_w * math.tau * 14.0)), 0.0, 1.0), 8.0)
-    vert_fissure = np.power(np.clip(1.0 - np.abs(_tileable_fbm_2d(xx, yy, 12, 4, 3, seed=313) - 0.5) * 4.5, 0.0, 1.0), 3.0)
-    rock_grain = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
-    rust_patch = _tileable_fbm_2d(xx, yy, 5, 8, octaves=3, seed=331)
-
-    # Blend realistic Nazaré sedimentary limestone colors:
-    #   pale cream limestone (0.76, 0.72, 0.62)
-    #   warm tan sandstone   (0.62, 0.52, 0.39)
-    #   weathered grey rock  (0.46, 0.45, 0.43)
-    #   rust-ochre mineral   (0.50, 0.30, 0.19)
-    t_cream = np.clip((strata_val - 0.48) * 2.2, 0.0, 1.0)
-    t_grey = np.clip((0.42 - strata_val) * 2.1, 0.0, 1.0)
-    t_rust = np.clip((rust_patch - 0.58) * 2.6, 0.0, 0.65)
-
-    r_r = 0.60 + 0.17 * t_cream - 0.14 * t_grey + 0.05 * (rock_grain - 0.5)
-    r_g = 0.51 + 0.21 * t_cream - 0.07 * t_grey + 0.04 * (rock_grain - 0.5)
-    r_b = 0.39 + 0.23 * t_cream + 0.04 * t_grey + 0.04 * (rock_grain - 0.5)
-
-    # Blend subtle rust-ochre seams
-    r_r = r_r * (1.0 - t_rust) + 0.50 * t_rust
-    r_g = r_g * (1.0 - t_rust) + 0.30 * t_rust
-    r_b = r_b * (1.0 - t_rust) + 0.19 * t_rust
-
-    # Darken crevices & fissures for strong photorealistic depth
-    crev_dark = 1.0 - 0.45 * bedding_crevice - 0.28 * vert_fissure
-    rock_rgba = np.stack([
-        np.clip(r_r * crev_dark, 0.0, 1.0),
-        np.clip(r_g * crev_dark, 0.0, 1.0),
-        np.clip(r_b * crev_dark, 0.0, 1.0),
-        np.ones_like(r_r),
-    ], axis=-1)
-    rock_alb = _make_blender_image("Nazare_Limestone_Alb", rock_rgba)
-    rock_h = 0.45 * strata_val + 0.35 * rock_grain - 0.55 * bedding_crevice - 0.30 * vert_fissure
-    rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _height_to_normal_rgba(rock_h, 6.0), is_data=True)
-
-    # ------------------------------------------------------------------
-    # 4. Authentic Forte de São Miguel Arcanjo Irregular Fieldstone Rubble Masonry
-    #    Matches Photos 1, 3, 4: varied dark-brown, warm-tan & pale-buff
-    #    hand-laid irregular stones with pale sandy-cream lime mortar!
-    # ------------------------------------------------------------------
-    n_rows = 24
-    # Organic waviness in stone courses
-    row_warp = _tileable_fbm_2d(xx, yy, 8, 8, octaves=3, seed=401) * 0.32
-    ry = (yy * n_rows + row_warp) % n_rows
-    row_i = np.floor(ry).astype(np.int64)
-    fy = ry - row_i
-
-    # Variable stone widths per course (staggered irregular fieldstone rubble)
-    row_seed_hash = ((row_i * 73856093) ^ 19349663) & 0xFFFF
-    row_cols = np.where((row_seed_hash % 3) == 0, 12.0, np.where((row_seed_hash % 3) == 1, 16.0, 10.0))
-    row_off = (row_seed_hash % 100) / 100.0
-    col_warp = _tileable_fbm_2d(xx, yy, 12, 12, octaves=2, seed=409) * 0.22
-    rx = (xx * row_cols + row_off + col_warp) % row_cols
-    col_i = np.floor(rx).astype(np.int64)
-    fx = rx - col_i
-
-    # Rounded organic mortar joints between irregular stones
-    mortar_h = (fy < 0.13) | (fy > 0.91)
-    mortar_v = (fx < 0.09) | (fx > 0.93)
-    # Soft bevel distance from stone edge
-    edge_d = np.minimum(np.minimum(fy, 1.0 - fy), np.minimum(fx, 1.0 - fx))
-    mortar_mask = np.clip((0.12 - edge_d) / 0.07, 0.0, 1.0)
-    mortar_mask = np.maximum(mortar_mask, (mortar_h | mortar_v).astype(np.float64) * 0.85)
-
-    # Per-stone hash for rich authentic color diversity (dark umber -> warm tan -> pale limestone)
-    stone_id = ((col_i * 374761393 + row_i * 668265263 + 911) & 0xFFFFFFFF)
-    stone_id = (((stone_id ^ (stone_id >> 13)) * 1274126177) & 0xFFFFFFFF)
-    s_rand1 = ((stone_id >> 16) & 0xFFFF) / 65535.0
-    s_rand2 = (stone_id & 0xFFFF) / 65535.0
-
-    stone_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=419)
-    # Stone brightness varies strongly (0.24 dark umber stones up to 0.72 pale buff stones!)
-    s_lum = 0.24 + 0.46 * s_rand1 + 0.10 * (stone_micro - 0.5)
-    # Warmth varies from cool weathered grey-brown to warm terracotta/tan limestone
-    s_warm = 0.85 + 0.30 * s_rand2
-    st_r = np.clip(s_lum * 1.10 * s_warm, 0.0, 1.0)
-    st_g = np.clip(s_lum * 0.96 * (0.94 + 0.12 * s_rand2), 0.0, 1.0)
-    st_b = np.clip(s_lum * 0.80, 0.0, 1.0)
-
-    # Pale sandy-cream Portuguese lime mortar (0.72, 0.68, 0.60)
-    m_r = 0.71 + 0.06 * (stone_micro - 0.5)
-    m_g = 0.67 + 0.06 * (stone_micro - 0.5)
-    m_b = 0.59 + 0.05 * (stone_micro - 0.5)
-
-    f_r = st_r * (1.0 - mortar_mask) + m_r * mortar_mask
-    f_g = st_g * (1.0 - mortar_mask) + m_g * mortar_mask
-    f_b = st_b * (1.0 - mortar_mask) + m_b * mortar_mask
-    fort_rgba = np.stack([f_r, f_g, f_b, np.ones_like(f_r)], axis=-1)
-    fort_alb = _make_blender_image("Nazare_FortStone_Alb", np.clip(fort_rgba, 0.0, 1.0))
-    fort_h = (1.0 - mortar_mask) * (0.65 + 0.25 * s_rand1 + 0.15 * stone_micro)
-    fort_nrm = _make_blender_image("Nazare_FortStone_Nrm", _height_to_normal_rgba(fort_h, 6.2), is_data=True)
-
-    # ------------------------------------------------------------------
-    # 5. Coastal Olive / Sage Scrub & Ice-Plant Foliage Carpet (512x512)
-    #    Matches Photos 1, 2, 4, 5: dense dark-olive, muted sage & dry earth
-    # ------------------------------------------------------------------
     ns = 512
     ys, xs = np.mgrid[0:ns, 0:ns] / float(ns)
-    clump = _tileable_fbm_2d(xs, ys, 8, 8, octaves=4, seed=503)
-    leaf = _tileable_value_noise_2d(xs * 96.0, ys * 96.0, 96, 96, seed=509)
-    micro_l = _tileable_value_noise_2d(xs * 192.0, ys * 192.0, 192, 192, seed=521)
-    veg_mix = 0.45 * clump + 0.35 * leaf + 0.20 * micro_l
-    dry_t = np.clip((0.36 - clump) * 2.8, 0.0, 0.7)
-    # Deep dark-olive to muted coastal sage-green
-    v_r = (0.12 + 0.16 * veg_mix) * (1.0 - dry_t) + 0.29 * dry_t
-    v_g = (0.17 + 0.19 * veg_mix) * (1.0 - dry_t) + 0.24 * dry_t
-    v_b = (0.08 + 0.10 * veg_mix) * (1.0 - dry_t) + 0.15 * dry_t
-    scrub_rgba = np.stack([v_r, v_g, v_b, np.ones_like(v_r)], axis=-1)
-    scrub_alb = _make_blender_image("Nazare_Scrub_Alb", np.clip(scrub_rgba, 0.0, 1.0))
-    scrub_nrm = _make_blender_image("Nazare_Scrub_Nrm", _height_to_normal_rgba(veg_mix, 5.2), is_data=True)
+
+    # Load real reference photos once
+    ph_f1 = _load_photo_np(REF_FRAME_01)
+    ph_f5 = _load_photo_np(REF_FRAME_05)
+    ph_cliff = _load_photo_np(REF_PHOTO_CLIFF)
+    ph_scrub = _load_photo_np(REF_PHOTO_SCRUB)
+    print(
+        f"  Photo-extracted PBR sources loaded: "
+        f"frame_01={ph_f1 is not None}, frame_05={ph_f5 is not None}, "
+        f"cliff/fort={ph_cliff is not None}, scrub={ph_scrub is not None}"
+    )
 
     # ------------------------------------------------------------------
-    # 6. Weathered Skatepark Birch/Plywood Ramp Deck (512x512)
+    # 1. Real Damp/Weathered Asphalt Road (`Estrada do Farol`, 1024x1024)
+    #    UV layout: u in [0..1] maps across road width x in [-6m..+6m]
+    #      - u in [0.00..0.088]: Portuguese calçada cobblestone walkway (seaward/right shoulder)
+    #      - u in [0.088..0.106]: Concrete roadside curb
+    #      - u in [0.118..0.130] & [0.870..0.882]: Weathered solid white edge lines
+    #      - u in [0.491..0.509]: Crisp dashed white center road line (2 dashes / 8m tile)
+    #      - u in [0.905..0.925]: Inland concrete curb
+    #    Roughness map: damp wet-sheen tarmac (0.36..0.52) reflecting stormy Atlantic sky!
+    # ------------------------------------------------------------------
+    agg = _tileable_value_noise_2d(xx * 256.0, yy * 256.0, 256, 256, seed=113)
+    pebble = _tileable_value_noise_2d(xx * 128.0, yy * 128.0, 128, 128, seed=127)
+    damp_macro = _tileable_fbm_2d(xx, yy, 4, 4, octaves=4, seed=101)
+    damp_med = _tileable_fbm_2d(xx, yy, 12, 12, octaves=4, seed=109)
+
+    if ph_f5 is not None:
+        base_asphalt_tile = _make_seamless_photo_tile(ph_f5[530:705, 315:565], n, blend_frac=0.22, detrend=0.72, sharpen=0.35)
+        # Cool damp slate-grey tarmac tone matching frame_01 / frame_05 + crisp micro-aggregate
+        asphalt_rgb = base_asphalt_tile * 0.86 + (agg[:, :, None] - 0.5) * 0.045 + (pebble[:, :, None] - 0.5) * 0.025
+        asphalt_rgb = np.clip(asphalt_rgb, 0.0, 1.0)
+    else:
+        base_a = 0.34 + 0.06 * damp_macro + 0.05 * damp_med + 0.045 * (agg - 0.5)
+        asphalt_rgb = np.stack([base_a * 0.96, base_a * 1.00, base_a * 1.05], axis=-1)
+
+    # Subtle darkened damp tire tracks along both lanes (u ~ 0.30 and u ~ 0.70)
+    tire_l = np.exp(-((xx - 0.30) ** 2) / 0.0045)
+    tire_r = np.exp(-((xx - 0.70) ** 2) / 0.0045)
+    tire_mask = np.clip(tire_l + tire_r, 0.0, 1.0)
+    asphalt_rgb = asphalt_rgb * (1.0 - 0.08 * tire_mask[:, :, None])
+
+    # Damp wet-sheen roughness map (0.36..0.54 on road, smoother/wetter in tire tracks & puddles!)
+    puddle_mask = np.clip((damp_macro * 0.65 + damp_med * 0.35 - 0.48) * 3.0, 0.0, 1.0)
+    road_rough = 0.50 - 0.12 * puddle_mask - 0.07 * tire_mask + 0.05 * (agg - 0.5)
+    road_height = 0.45 * _rgb_luma(asphalt_rgb) + 0.35 * agg + 0.20 * pebble
+
+    # Portuguese calçada cobblestone walkway on seaward/right shoulder (u in [0.00..0.088])
+    calcada_mask = (xx < 0.088).astype(np.float64)
+    if ph_f1 is not None:
+        calc_small = _make_seamless_photo_tile(ph_f1[524:566, 1105:1240], 256, blend_frac=0.22, detrend=0.55, sharpen=0.45)
+        calc_tile = np.tile(calc_small, (4, 4, 1))
+    else:
+        cob_x = np.abs(np.sin(xx * math.tau * 72.0))
+        cob_y = np.abs(np.sin(yy * math.tau * 64.0))
+        cob = 0.58 + 0.14 * np.minimum(cob_x, cob_y)
+        calc_tile = np.stack([cob * 1.02, cob * 1.00, cob * 0.94], axis=-1)
+    # Enhance calçada cobblestone crispness with micro-stone grid
+    cob_grid = (np.sin(xx * math.tau * 90.0) * np.sin(yy * math.tau * 80.0)) * 0.5 + 0.5
+    calc_tile = np.clip(calc_tile * (0.90 + 0.16 * cob_grid[:, :, None]), 0.0, 1.0)
+    asphalt_rgb = asphalt_rgb * (1.0 - calcada_mask[:, :, None]) + calc_tile * calcada_mask[:, :, None]
+    road_rough = road_rough * (1.0 - calcada_mask) + 0.72 * calcada_mask
+    road_height = road_height * (1.0 - calcada_mask) + (0.45 * _rgb_luma(calc_tile) + 0.35 * cob_grid) * calcada_mask
+
+    # Concrete roadside curbs (seaward curb u in [0.088..0.106], inland curb u in [0.905..0.925])
+    curb_mask = (((xx >= 0.088) & (xx <= 0.106)) | ((xx >= 0.905) & (xx <= 0.925))).astype(np.float64)
+    curb_joint = ((yy * 8.0) % 1.0 < 0.025).astype(np.float64)
+    curb_val = (0.56 + 0.05 * (damp_med - 0.5)) * (1.0 - 0.25 * curb_joint)
+    curb_col = np.stack([curb_val * 0.98, curb_val * 0.99, curb_val * 1.00], axis=-1)
+    asphalt_rgb = asphalt_rgb * (1.0 - curb_mask[:, :, None]) + curb_col * curb_mask[:, :, None]
+    road_rough = road_rough * (1.0 - curb_mask) + 0.78 * curb_mask
+    road_height = road_height + 0.28 * curb_mask * (1.0 - curb_joint)
+
+    # Crisp weathered dashed white center line (u in [0.491..0.509], 2 dashes per 8m tile)
+    dash_v = (((yy >= 0.06) & (yy <= 0.38)) | ((yy >= 0.56) & (yy <= 0.88))).astype(np.float64)
+    center_line = ((xx >= 0.491) & (xx <= 0.509)).astype(np.float64) * dash_v
+    # Crisp weathered solid white edge lines (u in [0.118..0.129] and [0.871..0.882])
+    edge_line = (((xx >= 0.118) & (xx <= 0.129)) | ((xx >= 0.871) & (xx <= 0.882))).astype(np.float64)
+    paint_wear = np.clip(0.84 + 0.22 * (damp_med - 0.5) - 0.10 * agg, 0.55, 0.95)
+    paint_mask = np.clip(np.maximum(center_line, edge_line) * paint_wear, 0.0, 1.0)
+    paint_col = np.array([0.88, 0.89, 0.90], dtype=np.float64)[None, None, :]
+    asphalt_rgb = asphalt_rgb * (1.0 - paint_mask[:, :, None]) + paint_col * paint_mask[:, :, None]
+    road_rough = road_rough * (1.0 - paint_mask) + 0.64 * paint_mask
+
+    asphalt_alb = _make_blender_image("Nazare_Asphalt_Alb", _rgb_to_rgba(asphalt_rgb))
+    asphalt_nrm = _make_blender_image("Nazare_Asphalt_Nrm", _height_to_normal_rgba(road_height, 1.9), is_data=True)
+    asphalt_rgh = _make_blender_image("Nazare_Asphalt_Rgh", _gray_to_rgba(np.clip(road_rough, 0.36, 0.85)), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 2. Fortress Turnaround Plaza Weathered Damp Asphalt (1024x1024)
+    #    Seamless photo-extracted damp tarmac (no road stripes)
+    # ------------------------------------------------------------------
+    if ph_f5 is not None:
+        plaza_base = _make_seamless_photo_tile(ph_f5[530:705, 315:565], n, blend_frac=0.22, detrend=0.72, sharpen=0.35)
+        plaza_rgb = np.clip(plaza_base * 0.88 + (agg[:, :, None] - 0.5) * 0.04, 0.0, 1.0)
+    else:
+        p_base = 0.36 + 0.07 * damp_macro + 0.05 * damp_med + 0.04 * (agg - 0.5)
+        plaza_rgb = np.stack([p_base * 0.97, p_base * 0.99, p_base * 1.03], axis=-1)
+    plaza_rough = np.clip(0.52 - 0.10 * puddle_mask + 0.06 * (agg - 0.5), 0.40, 0.68)
+    plaza_h = 0.50 * _rgb_luma(plaza_rgb) + 0.50 * agg
+    plaza_alb = _make_blender_image("Nazare_PlazaAsphalt_Alb", _rgb_to_rgba(plaza_rgb))
+    plaza_nrm = _make_blender_image("Nazare_PlazaAsphalt_Nrm", _height_to_normal_rgba(plaza_h, 1.8), is_data=True)
+    plaza_rgh = _make_blender_image("Nazare_PlazaAsphalt_Rgh", _gray_to_rgba(plaza_rough), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 3. Real Photo-Extracted Stratified Limestone Cliff & Rock Halfpipe (1024x1024)
+    #    Extracted directly from real Nazaré promontory cliff photo!
+    # ------------------------------------------------------------------
+    rock_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
+    if ph_cliff is not None:
+        rock_rgb = _make_seamless_photo_tile(ph_cliff[420:595, 260:610], n, blend_frac=0.22, detrend=0.45, sharpen=0.42)
+        # Subtle micro-rock mineral grain + moody Atlantic overcast grounding
+        rock_rgb = np.clip(rock_rgb * 0.92 + (rock_micro[:, :, None] - 0.5) * 0.05, 0.0, 1.0)
+        rock_luma = _rgb_luma(rock_rgb)
+        rock_h = 0.78 * rock_luma + 0.22 * rock_micro
+        # Slightly damper/lower roughness in dark crevices, matte on dry chalky bands
+        rock_rough = np.clip(0.76 + 0.18 * rock_luma, 0.72, 0.95)
+    else:
+        warp = _tileable_fbm_2d(xx, yy, 4, 4, octaves=3, seed=307) * 0.08
+        yy_w = (yy + warp) % 1.0
+        strata_val = 0.50 * (np.sin(yy_w * math.tau * 7.0) * 0.5 + 0.5) + 0.32 * (np.sin(yy_w * math.tau * 19.0 + 1.1) * 0.5 + 0.5)
+        rock_rgb = np.stack([0.58 + 0.16 * strata_val, 0.50 + 0.18 * strata_val, 0.39 + 0.18 * strata_val], axis=-1)
+        rock_h = 0.55 * strata_val + 0.45 * rock_micro
+        rock_rough = np.full_like(rock_h, 0.90)
+
+    rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
+    rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _height_to_normal_rgba(rock_h, 5.8), is_data=True)
+    rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 4. Real Photo-Extracted Fieldstone Fort Masonry (`Forte de São Miguel`, 1024x1024)
+    #    Extracted from lamp-post-free sections of the real Fort bastion wall!
+    # ------------------------------------------------------------------
+    stone_micro = _tileable_fbm_2d(xx, yy, 48, 48, octaves=4, seed=419)
+    if ph_cliff is not None:
+        # Concatenate left & right lamp-post-free sections of real Forte de São Miguel wall (~124x54 -> ~2.3:1 aspect)
+        fort_left = ph_cliff[282:336, 444:512]
+        fort_right = ph_cliff[282:336, 534:590]
+        fort_patch = np.concatenate([fort_left, fort_right], axis=1)
+        # Preserve authentic horizontal stone proportions: resize 512w x 256h seamless tile, then tile 2x4 into 1024x1024!
+        fort_512 = _make_seamless_photo_tile(fort_patch, 512, blend_frac=0.20, detrend=0.55, sharpen=0.55)
+        fort_rect = _resize_bilinear_np(fort_512, 256, 512)
+        fort_rgb = np.tile(fort_rect, (4, 2, 1))
+        fort_rgb = np.clip(fort_rgb * 0.94 + (stone_micro[:, :, None] - 0.5) * 0.06, 0.0, 1.0)
+        fort_luma = _rgb_luma(fort_rgb)
+        fort_h = 0.76 * fort_luma + 0.24 * stone_micro
+        fort_rough = np.clip(0.76 + 0.17 * fort_luma, 0.72, 0.95)
+    else:
+        fort_rgb = np.stack([0.52 + 0.14 * stone_micro, 0.46 + 0.12 * stone_micro, 0.39 + 0.10 * stone_micro], axis=-1)
+        fort_h = stone_micro
+        fort_rough = np.full_like(fort_h, 0.90)
+
+    fort_alb = _make_blender_image("Nazare_FortStone_Alb", _rgb_to_rgba(fort_rgb))
+    fort_nrm = _make_blender_image("Nazare_FortStone_Nrm", _height_to_normal_rgba(fort_h, 6.2), is_data=True)
+    fort_rgh = _make_blender_image("Nazare_FortStone_Rgh", _gray_to_rgba(fort_rough), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 5. Real Photo-Extracted Dark-Olive Coastal Scrub (512x512)
+    # ------------------------------------------------------------------
+    leaf = _tileable_value_noise_2d(xs * 96.0, ys * 96.0, 96, 96, seed=509)
+    if ph_scrub is not None:
+        scrub_rgb = _make_seamless_photo_tile(ph_scrub[525:660, 735:875], ns, blend_frac=0.22, detrend=0.50, sharpen=0.45)
+        # Slightly cooler/deeper damp Atlantic moss-olive grade matching frame_05
+        scrub_rgb = np.clip(scrub_rgb * np.array([0.84, 0.92, 0.80])[None, None, :] + (leaf[:, :, None] - 0.5) * 0.04, 0.0, 1.0)
+        scrub_h = 0.75 * _rgb_luma(scrub_rgb) + 0.25 * leaf
+    else:
+        clump = _tileable_fbm_2d(xs, ys, 8, 8, octaves=4, seed=503)
+        scrub_rgb = np.stack([0.16 + 0.12 * clump, 0.22 + 0.14 * clump, 0.11 + 0.08 * clump], axis=-1)
+        scrub_h = 0.6 * clump + 0.4 * leaf
+
+    scrub_alb = _make_blender_image("Nazare_Scrub_Alb", _rgb_to_rgba(scrub_rgb))
+    scrub_nrm = _make_blender_image("Nazare_Scrub_Nrm", _height_to_normal_rgba(scrub_h, 5.4), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 6. Real Photo-Extracted Dark-Stone Parapet Wall Masonry (512x512)
+    #    Matches the seaward low stone wall in frame_01.jpg!
+    # ------------------------------------------------------------------
+    p_micro = _tileable_fbm_2d(xs, ys, 32, 32, octaves=4, seed=577)
+    if ph_f1 is not None:
+        parapet_rgb = _make_seamless_photo_tile(ph_f1[422:472, 1020:1245], ns, blend_frac=0.20, detrend=0.50, sharpen=0.50)
+        parapet_rgb = np.clip(parapet_rgb * 0.95 + (p_micro[:, :, None] - 0.5) * 0.05, 0.0, 1.0)
+        parapet_h = 0.78 * _rgb_luma(parapet_rgb) + 0.22 * p_micro
+    else:
+        parapet_rgb = np.stack([0.22 + 0.10 * p_micro, 0.24 + 0.10 * p_micro, 0.25 + 0.10 * p_micro], axis=-1)
+        parapet_h = p_micro
+    parapet_alb = _make_blender_image("Nazare_ParapetStone_Alb", _rgb_to_rgba(parapet_rgb))
+    parapet_nrm = _make_blender_image("Nazare_ParapetStone_Nrm", _height_to_normal_rgba(parapet_h, 5.8), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 7. Weathered Skatepark Birch/Plywood Ramp Deck (512x512)
     # ------------------------------------------------------------------
     w_grain = _tileable_fbm_2d(xs, ys, 4, 32, octaves=4, seed=601)
     planks = ((xs * 6.0) % 1.0 < 0.028).astype(np.float64)
-    w_val = (0.50 + 0.16 * w_grain) * (1.0 - 0.32 * planks)
-    wood_rgba = np.stack([w_val * 1.12, w_val * 0.90, w_val * 0.64, np.ones_like(w_val)], axis=-1)
+    w_val = (0.48 + 0.15 * w_grain) * (1.0 - 0.32 * planks)
+    wood_rgba = np.stack([w_val * 1.10, w_val * 0.89, w_val * 0.64, np.ones_like(w_val)], axis=-1)
     wood_alb = _make_blender_image("Nazare_RampWood_Alb", np.clip(wood_rgba, 0.0, 1.0))
     wood_nrm = _make_blender_image("Nazare_RampWood_Nrm", _height_to_normal_rgba((1.0 - planks) * 0.45 + w_grain * 0.55, 2.8), is_data=True)
 
     return {
-        "asphalt": (asphalt_alb, asphalt_nrm),
-        "plaza": (plaza_alb, plaza_nrm),
-        "rock": (rock_alb, rock_nrm),
-        "fort": (fort_alb, fort_nrm),
+        "asphalt": (asphalt_alb, asphalt_nrm, asphalt_rgh),
+        "plaza": (plaza_alb, plaza_nrm, plaza_rgh),
+        "rock": (rock_alb, rock_nrm, rock_rgh),
+        "fort": (fort_alb, fort_nrm, fort_rgh),
         "scrub": (scrub_alb, scrub_nrm),
+        "parapet": (parapet_alb, parapet_nrm),
         "wood": (wood_alb, wood_nrm),
     }
 
@@ -548,6 +679,7 @@ def make_pbr_mat(
     normal_img=None,
     normal_strength=0.85,
     roughness=0.84,
+    roughness_img=None,
     metallic=0.0,
     emission_color=None,
     emission_strength=0.0,
@@ -586,6 +718,11 @@ def make_pbr_mat(
         vc = nt.nodes.new("ShaderNodeVertexColor")
         vc.layer_name = "Col"
         nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+
+    if roughness_img is not None:
+        rtex = nt.nodes.new("ShaderNodeTexImage")
+        rtex.image = roughness_img
+        nt.links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
 
     if normal_img is not None:
         ntex = nt.nodes.new("ShaderNodeTexImage")
@@ -735,25 +872,11 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                 vy = loop.vert.co.z
 
                 if f.material_index == 0:
-                    loop[uv_layer].uv = (vx * 0.14, vz * 0.14)
-                    # Authentic Photo 3 look: weathered cool-grey Portuguese asphalt,
-                    # subtle darkened tire tracks, and bright pale cream-white crushed limestone
-                    # gravel shoulders along the road edges!
-                    tire_l = math.exp(-((vx + 1.65) ** 2) / 0.85)
-                    tire_r = math.exp(-((vx - 1.65) ** 2) / 0.85)
-                    tire_wear = 0.06 * (tire_l + tire_r)
-                    # Pale white/cream limestone gravel shoulder (stronger on East/+X side like Photo 3!)
-                    gravel_e = max(0.0, min(1.0, (vx - 4.75) / 1.15))
-                    gravel_w = max(0.0, min(1.0, (-vx - 5.10) / 1.05))
-                    gravel_t = max(gravel_e, gravel_w)
-                    if gravel_t > 0.01:
-                        # Blend cool-grey asphalt into pale sun-bleached limestone gravel
-                        r_c = (0.88 - tire_wear) * (1.0 - gravel_t) + 1.00 * gravel_t
-                        g_c = (0.89 - tire_wear) * (1.0 - gravel_t) + 0.97 * gravel_t
-                        b_c = (0.91 - tire_wear) * (1.0 - gravel_t) + 0.89 * gravel_t
-                        loop[col_layer] = (r_c, g_c, b_c, 1.0)
-                    else:
-                        loop[col_layer] = (0.88 - tire_wear, 0.89 - tire_wear, 0.91 - tire_wear, 1.0)
+                    # Road-aligned UV: u = [0..1] across road width (-6m..+6m), v = 1 tile per 8m downhill
+                    # Maps dashed white centerline at x=0, solid white edges, concrete curbs & seaward calçada walkway!
+                    u_road = max(0.0, min(1.0, (vx + 6.0) / 12.0))
+                    loop[uv_layer].uv = (u_road, vz / 8.0)
+                    loop[col_layer] = (0.97, 0.98, 1.00, 1.0)
 
                 elif f.material_index == 1:
                     # Stratified limestone rock halfpipe: horizontal elevation-aligned UVs!
@@ -1238,7 +1361,7 @@ def build_forte_sao_miguel(mats):
     f_top = bm.faces.new(top_verts)
     f_top.material_index = 1
 
-    # Perimeter stone parapet wall + weathered limestone coping cap
+    # Perimeter stone parapet wall + weathered limestone coping cap (flush with bastion top, no overhang)
     for i in range(n):
         j = (i + 1) % n
         ax, az = bastion_poly[i]
@@ -1249,14 +1372,14 @@ def build_forte_sao_miguel(mats):
         _add_box(
             bm,
             (mx, 0.5 * (y_deck + y_parapet), mz),
-            (0.85, y_parapet - y_deck, seg_len + 0.35),
+            (0.68, y_parapet - y_deck + 0.12, seg_len + 0.18),
             rot_euler=(0.0, ang, 0.0),
             mat_idx=0,
         )
         _add_box(
             bm,
             (mx, y_parapet + 0.08, mz),
-            (1.02, 0.16, seg_len + 0.40),
+            (0.84, 0.16, seg_len + 0.24),
             rot_euler=(0.0, ang, 0.0),
             mat_idx=1,
         )
@@ -1680,19 +1803,39 @@ def build_coastal_greenery_and_props(mats):
     _string_catenary_wires(east_tops[-1], (9.2, 5.8, 52.0), sag=0.55, n_segs=8)
 
     # ------------------------------------------------------------------
-    # C. Low Grey Concrete Curb + Short Rustic Weathered Timber Cliff-Edge Bollards
-    #    Directly matching Photo 3 along the left cliffside & Fortress Plaza rim!
+    # C. Low Dark-Stone Parapet Wall + Galvanized Metal Pipe Railing
+    #    Directly matching frame_01.jpg & frame_05.jpg along the seaward/right cliffside
+    #    and continuing around the Fortress Plaza rim!
+    #    mats: [0:scrub, 1:timber, 2:curb, 3:pole_wood, 4:cable, 5:galv_metal, 6:parapet_stone]
     # ------------------------------------------------------------------
-    # West roadside cliff bollards along Estrada do Farol (z = -44 .. +24)
-    for bz in range(-44, 24, 3):
-        # Skip pullout cutouts so vans have clean bay openings
-        if (-29 <= bz <= -19) or (11 <= bz <= 20):
-            continue
-        bx = -10.8
-        by = float(evaluate_surface_height(bx, float(bz)))
-        _add_box(bm, (bx, by + 0.44, float(bz)), (0.14, 0.92, 0.14), mat_idx=1)
+    # Seaward (-X) low dark-stone parapet wall + galvanized double-bar pipe railing (z = -46 .. +23)
+    seaward_runs = [(-46.0, -30.0), (-18.5, 10.5), (20.5, 25.5)]
+    for z_start, z_end in seaward_runs:
+        n_segs = max(2, int(round((z_end - z_start) / 2.4)))
+        for k in range(n_segs):
+            za = z_start + (z_end - z_start) * (k / float(n_segs))
+            zb = z_start + (z_end - z_start) * ((k + 1) / float(n_segs))
+            zm = 0.5 * (za + zb)
+            seg_len = zb - za
+            bx = -10.8
+            ya = float(evaluate_surface_height(bx, za))
+            yb = float(evaluate_surface_height(bx, zb))
+            ym = 0.5 * (ya + yb)
+            pitch_seg = math.atan2(ya - yb, seg_len)
+            # Low dark-stone parapet wall (0.58m tall, 0.42m thick)
+            _add_box(bm, (bx, ym + 0.28, zm), (0.42, 0.62, seg_len + 0.05), rot_euler=(pitch_seg, 0.0, 0.0), mat_idx=6)
+            # Weathered stone coping slab on top of parapet
+            _add_box(bm, (bx, ym + 0.61, zm), (0.48, 0.07, seg_len + 0.06), rot_euler=(pitch_seg, 0.0, 0.0), mat_idx=2)
+            # Galvanized metal double-bar pipe railing atop/beside parapet (frame_01 & frame_05!)
+            _add_box(bm, (bx + 0.24, ym + 0.96, zm), (0.045, 0.045, seg_len + 0.04), rot_euler=(pitch_seg, 0.0, 0.0), mat_idx=5)
+            _add_box(bm, (bx + 0.24, ym + 0.62, zm), (0.038, 0.038, seg_len + 0.04), rot_euler=(pitch_seg, 0.0, 0.0), mat_idx=5)
+            # Vertical galvanized stanchion post at segment start
+            _add_box(bm, (bx + 0.24, ya + 0.50, za), (0.045, 1.00, 0.045), mat_idx=5)
+        # End stanchion post
+        y_end = float(evaluate_surface_height(-10.8, z_end))
+        _add_box(bm, (-10.8 + 0.24, y_end + 0.50, z_end), (0.045, 1.00, 0.045), mat_idx=5)
 
-    # Plaza rim short rustic timber bollards + low concrete curb around the 180° cliffside rim
+    # Plaza rim low dark-stone curb + galvanized metal viewing pipe railing around the 180° cliffside rim
     for k in range(25):
         a = math.radians(-108.0 + k * 9.0)
         rx = 15.2 * 1.12 * math.sin(a)
@@ -1700,9 +1843,8 @@ def build_coastal_greenery_and_props(mats):
         if rz > 49.0:
             continue
         ry = float(evaluate_surface_height(np.clip(rx, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(rz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
-        # Short rustic timber bollard (Photo 3)
-        _add_box(bm, (rx, ry + 0.42, rz), (0.13, 0.88, 0.13), mat_idx=1)
-        # Low grey concrete curb segment linking bollards
+        # Galvanized steel railing post
+        _add_box(bm, (rx, ry + 0.52, rz), (0.055, 1.04, 0.055), mat_idx=5)
         if k > 0:
             a_prev = math.radians(-108.0 + (k - 1) * 9.0)
             px = 15.2 * 1.12 * math.sin(a_prev)
@@ -1711,13 +1853,11 @@ def build_coastal_greenery_and_props(mats):
                 py_prev = float(evaluate_surface_height(np.clip(px, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(pz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
                 seg_l = math.hypot(rx - px, rz - pz)
                 ang_seg = math.atan2(rx - px, rz - pz)
-                _add_box(
-                    bm,
-                    (0.5 * (rx + px), 0.5 * (ry + py_prev) + 0.14, 0.5 * (rz + pz)),
-                    (0.24, 0.28, seg_l + 0.08),
-                    rot_euler=(0.0, ang_seg, 0.0),
-                    mat_idx=2,
-                )
+                mx, my, mz = 0.5 * (rx + px), 0.5 * (ry + py_prev), 0.5 * (rz + pz)
+                # Low dark-stone curb + top/mid galvanized horizontal pipe rails
+                _add_box(bm, (mx, my + 0.16, mz), (0.30, 0.34, seg_l + 0.08), rot_euler=(0.0, ang_seg, 0.0), mat_idx=6)
+                _add_box(bm, (mx, my + 0.98, mz), (0.048, 0.048, seg_l + 0.06), rot_euler=(0.0, ang_seg, 0.0), mat_idx=5)
+                _add_box(bm, (mx, my + 0.60, mz), (0.040, 0.040, seg_l + 0.06), rot_euler=(0.0, ang_seg, 0.0), mat_idx=5)
 
     # ------------------------------------------------------------------
     # D. Weathered Grey Concrete Jersey Barriers near the Fortress Plaza Edge (Photo 4!)
@@ -1733,9 +1873,20 @@ def build_coastal_greenery_and_props(mats):
         _add_box(bm, (jx, jy + 0.34, jz), (2.05, 0.68, 0.46), rot_euler=(0.0, jyaw, 0.0), mat_idx=2)
         _add_box(bm, (jx, jy + 0.72, jz), (2.00, 0.18, 0.28), rot_euler=(0.0, jyaw, 0.0), mat_idx=2)
 
-    # Fill default white vertex color for non-scrub props
+    # Box-project UVs for dark-stone parapet masonry + fill default white vertex color for non-scrub props
     for f in bm.faces:
-        if f.material_index != 0:
+        if f.material_index == 6:
+            nrm = f.normal
+            for loop in f.loops:
+                co = loop.vert.co
+                if abs(nrm.z) > 0.7:
+                    loop[uv_layer].uv = (co.x * 0.45, co.y * 0.45)
+                elif abs(nrm.x) > abs(nrm.y):
+                    loop[uv_layer].uv = (co.y * 0.45, co.z * 0.55)
+                else:
+                    loop[uv_layer].uv = (co.x * 0.45, co.z * 0.55)
+                loop[col_layer] = (1.0, 1.0, 1.0, 1.0)
+        elif f.material_index != 0:
             for loop in f.loops:
                 loop[col_layer] = (1.0, 1.0, 1.0, 1.0)
 
@@ -1836,31 +1987,34 @@ def main():
     t0 = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    print("1/4 Generating photorealistic Nazaré coastal PBR textures (1024x1024)...")
+    print("1/4 Generating photo-extracted seamless Nazaré PBR textures (1024x1024)...")
     tex = generate_textures()
 
     asphalt_mat = make_pbr_mat(
         "Nazare_Asphalt_Mat",
         albedo_img=tex["asphalt"][0],
         normal_img=tex["asphalt"][1],
-        normal_strength=0.80,
-        roughness=0.88,
+        normal_strength=0.38,
+        roughness=0.46,
+        roughness_img=tex["asphalt"][2],
         use_vertex_color=True,
     )
     rock_mat = make_pbr_mat(
         "Nazare_Limestone_Mat",
         albedo_img=tex["rock"][0],
         normal_img=tex["rock"][1],
-        normal_strength=1.15,
-        roughness=0.92,
+        normal_strength=1.25,
+        roughness=0.88,
+        roughness_img=tex["rock"][2],
         use_vertex_color=True,
     )
     plaza_mat = make_pbr_mat(
         "Nazare_PlazaAsphalt_Mat",
         albedo_img=tex["plaza"][0],
         normal_img=tex["plaza"][1],
-        normal_strength=0.78,
-        roughness=0.86,
+        normal_strength=0.36,
+        roughness=0.48,
+        roughness_img=tex["plaza"][2],
         use_vertex_color=True,
     )
     wood_mat = make_pbr_mat(
@@ -1901,8 +2055,9 @@ def main():
         "Nazare_FortStone_Mat",
         albedo_img=tex["fort"][0],
         normal_img=tex["fort"][1],
-        normal_strength=1.20,
-        roughness=0.90,
+        normal_strength=1.25,
+        roughness=0.88,
+        roughness_img=tex["fort"][2],
         use_vertex_color=True,
     )
     fort_parapet_mat = make_pbr_mat("Nazare_FortParapet_Mat", base_color=(0.76, 0.72, 0.64, 1.0), roughness=0.88)
@@ -1924,25 +2079,34 @@ def main():
         "Nazare_Cliff_Mat",
         albedo_img=tex["rock"][0],
         normal_img=tex["rock"][1],
-        normal_strength=1.30,
-        roughness=0.93,
+        normal_strength=1.35,
+        roughness=0.90,
+        roughness_img=tex["rock"][2],
         use_vertex_color=True,
     )
-    sand_mat = make_pbr_mat("Nazare_PraiaSand_Mat", base_color=(0.78, 0.69, 0.54, 1.0), roughness=0.94)
-    ocean_placeholder = make_pbr_mat("Nazare_Ocean_Mat", base_color=(0.08, 0.30, 0.52, 1.0), roughness=0.14)
+    sand_mat = make_pbr_mat("Nazare_PraiaSand_Mat", base_color=(0.74, 0.66, 0.53, 1.0), roughness=0.94)
+    ocean_placeholder = make_pbr_mat("Nazare_Ocean_Mat", base_color=(0.08, 0.22, 0.28, 1.0), roughness=0.14)
     scrub_mat = make_pbr_mat(
         "Nazare_Scrub_Mat",
         albedo_img=tex["scrub"][0],
         normal_img=tex["scrub"][1],
         normal_strength=1.45,
-        roughness=0.94,
+        roughness=0.92,
+        use_vertex_color=True,
+    )
+    parapet_stone_mat = make_pbr_mat(
+        "Nazare_ParapetStone_Mat",
+        albedo_img=tex["parapet"][0],
+        normal_img=tex["parapet"][1],
+        normal_strength=1.25,
+        roughness=0.86,
         use_vertex_color=True,
     )
     weathered_timber_mat = make_pbr_mat("Nazare_BollardTimber_Mat", base_color=(0.38, 0.31, 0.24, 1.0), roughness=0.92)
-    concrete_curb_mat = make_pbr_mat("Nazare_ConcreteCurb_Mat", base_color=(0.56, 0.56, 0.54, 1.0), roughness=0.88)
+    concrete_curb_mat = make_pbr_mat("Nazare_ConcreteCurb_Mat", base_color=(0.54, 0.55, 0.54, 1.0), roughness=0.84)
     pole_wood_mat = make_pbr_mat("Nazare_UtilityPole_Mat", base_color=(0.34, 0.31, 0.27, 1.0), roughness=0.90)
     cable_black_mat = make_pbr_mat("Nazare_PowerCable_Mat", base_color=(0.06, 0.06, 0.07, 1.0), roughness=0.65)
-    galv_metal_mat = make_pbr_mat("Nazare_GalvMetal_Mat", base_color=(0.56, 0.59, 0.61, 1.0), roughness=0.45, metallic=0.75)
+    galv_metal_mat = make_pbr_mat("Nazare_GalvMetal_Mat", base_color=(0.58, 0.61, 0.64, 1.0), roughness=0.38, metallic=0.80)
 
     print("2/4 Building 3D meshes (Estrada do Farol, stratified limestone halfpipes, surf vans, Forte de São Miguel, coastal scrub & utility poles)...")
     build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat)
@@ -1958,7 +2122,7 @@ def main():
     build_cliffs_and_praia_do_norte(cliff_mat, sand_mat)
     build_ocean_mesh(ocean_placeholder)
     build_coastal_greenery_and_props([
-        scrub_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat,
+        scrub_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
     ])
 
     print("3/4 Exporting & verifying nazare_farol_lidar.json...")
