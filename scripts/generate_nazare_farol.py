@@ -27,6 +27,7 @@ import json
 import math
 import os
 import struct
+import subprocess
 import time
 
 import bmesh
@@ -37,6 +38,7 @@ from mathutils import Euler, Matrix, Vector
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUTPUT_GLB = os.path.join(ROOT_DIR, "public", "models", "nazare_farol_game.glb")
 OUTPUT_LIDAR = os.path.join(ROOT_DIR, "public", "models", "nazare_farol_lidar.json")
+POLYHAVEN_CACHE_DIR = "/tmp/nazare_pbr_cache"
 
 # Real Nazaré reference photo & video keyframe paths for photo-extracted seamless PBR textures
 # (Gracefully falls back to procedural generation if any source file is unavailable)
@@ -326,6 +328,103 @@ def _fbm_2d(u, v, octaves=4, seed=0):
     return val
 
 
+def _ridged_fbm_2d(u, v, octaves=4, seed=0):
+    """Sharp ridged multifractal noise (craggy rock crests & fractured crevices, not smooth bumps)."""
+    val = np.zeros_like(u, dtype=np.float64)
+    amp = 0.55
+    freq = 1.0
+    weight = np.ones_like(u, dtype=np.float64)
+    norm = 0.0
+    for i in range(octaves):
+        n = _value_noise_2d(u * freq, v * freq, seed + i * 43)
+        r = 1.0 - np.abs(2.0 * n - 1.0)
+        r = r * r * weight
+        weight = np.clip(r * 1.85, 0.25, 1.0)
+        val += amp * r
+        norm += amp
+        freq *= 2.12
+        amp *= 0.52
+    return val / max(norm, 1e-8)
+
+
+def _voronoi_fracture_2d(u, v, seed=0):
+    """Vectorized 2D Voronoi cellular distance (F2 - F1) for crisp angular rock strata & fractures."""
+    iu = np.floor(u).astype(np.int64)
+    iv = np.floor(v).astype(np.int64)
+    fu = u - iu
+    fv = v - iv
+
+    d1 = np.full_like(u, 1e9, dtype=np.float64)
+    d2 = np.full_like(u, 1e9, dtype=np.float64)
+
+    for du in (-1, 0, 1):
+        for dv in (-1, 0, 1):
+            cu = iu + du
+            cv = iv + dv
+            h1 = ((cu * 374761393 + cv * 668265263 + seed * 1442695041) & 0xFFFFFFFF)
+            h1 = (((h1 ^ (h1 >> 13)) * 1274126177) & 0xFFFFFFFF)
+            ox = ((h1 ^ (h1 >> 16)) & 0xFFFF) / 65535.0
+            h2 = ((cu * 668265263 + cv * 2246822519 + (seed + 97) * 3266489917) & 0xFFFFFFFF)
+            h2 = (((h2 ^ (h2 >> 13)) * 1274126177) & 0xFFFFFFFF)
+            oy = ((h2 ^ (h2 >> 16)) & 0xFFFF) / 65535.0
+
+            dx = du + ox - fu
+            dy = dv + oy - fv
+            dist = np.sqrt(dx * dx + dy * dy)
+            closer = dist < d1
+            d2 = np.where(closer, d1, np.minimum(d2, dist))
+            d1 = np.where(closer, dist, d1)
+
+    return np.clip(d2 - d1, 0.0, 1.0), np.clip(d1, 0.0, 1.0)
+
+
+def _fetch_polyhaven_pbr(asset_id, target_size=1024, resolution="2k"):
+    """
+    Download & cache CC0 PBR maps (Diffuse, nor_gl, Rough) from the free Poly Haven API
+    into /tmp/nazare_pbr_cache/<asset_id>/ and return resized (albedo_rgb, normal_rgb, rough_gray).
+    """
+    adir = os.path.join(POLYHAVEN_CACHE_DIR, asset_id)
+    os.makedirs(adir, exist_ok=True)
+    paths = {
+        "Diffuse": os.path.join(adir, "diff.jpg"),
+        "nor_gl": os.path.join(adir, "nor_gl.jpg"),
+        "Rough": os.path.join(adir, "rough.jpg"),
+    }
+
+    missing = [k for k, p in paths.items() if not os.path.exists(p) or os.path.getsize(p) < 4096]
+    if missing:
+        try:
+            meta_raw = subprocess.check_output(
+                ["curl", "-sL", "--max-time", "20", "-A", "SRFSK8-Nazare-Generator/1.0", f"https://api.polyhaven.com/files/{asset_id}"],
+                stderr=subprocess.DEVNULL,
+            )
+            meta = json.loads(meta_raw.decode("utf-8"))
+            for key in missing:
+                if key in meta and resolution in meta[key]:
+                    fmt = "jpg" if "jpg" in meta[key][resolution] else "png"
+                    url = meta[key][resolution][fmt]["url"]
+                    subprocess.check_call(
+                        ["curl", "-sL", "--max-time", "30", "-A", "SRFSK8-Nazare-Generator/1.0", "-o", paths[key], url],
+                        stderr=subprocess.DEVNULL,
+                    )
+        except Exception as exc:
+            print(f"  [WARN] Poly Haven fetch failed for '{asset_id}': {exc}")
+            return None
+
+    diff = _load_photo_np(paths["Diffuse"])
+    nrm = _load_photo_np(paths["nor_gl"])
+    rgh = _load_photo_np(paths["Rough"])
+    if diff is None or nrm is None or rgh is None:
+        return None
+
+    diff_r = _resize_bilinear_np(diff, target_size, target_size)
+    nrm_r = _resize_bilinear_np(nrm, target_size, target_size)
+    rgh_r = _resize_bilinear_np(rgh, target_size, target_size)
+    rgh_gray = _rgb_luma(rgh_r)
+    print(f"  Poly Haven CC0 PBR loaded: '{asset_id}' ({resolution} -> {target_size}x{target_size})")
+    return diff_r, nrm_r, rgh_gray
+
+
 def _height_to_normal_rgba(height_map, strength=2.4):
     # Periodic 3x3 Sobel gradients for crisp seamless normal maps
     hm = height_map.astype(np.float64)
@@ -568,29 +667,39 @@ def generate_textures():
     plaza_rgh = _make_blender_image("Nazare_PlazaAsphalt_Rgh", _gray_to_rgba(plaza_rough), is_data=True)
 
     # ------------------------------------------------------------------
-    # 3. Real Photo-Extracted Stratified Limestone Cliff & Rock Halfpipe (1024x1024)
-    #    Extracted directly from real Nazaré promontory cliff photo!
+    # 3. Real CC0 Poly Haven Stratified Craggy Limestone Cliff PBR (`cliff_side`, 1024x1024)
+    #    Fetched via Poly Haven API & cached in /tmp/nazare_pbr_cache/cliff_side/
     # ------------------------------------------------------------------
-    rock_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
-    if ph_cliff is not None:
-        rock_rgb = _make_seamless_photo_tile(ph_cliff[420:595, 260:610], n, blend_frac=0.22, detrend=0.45, sharpen=0.42)
-        # Subtle micro-rock mineral grain + moody Atlantic overcast grounding
-        rock_rgb = np.clip(rock_rgb * 0.92 + (rock_micro[:, :, None] - 0.5) * 0.05, 0.0, 1.0)
-        rock_luma = _rgb_luma(rock_rgb)
-        rock_h = 0.78 * rock_luma + 0.22 * rock_micro
-        # Slightly damper/lower roughness in dark crevices, matte on dry chalky bands
-        rock_rough = np.clip(0.76 + 0.18 * rock_luma, 0.72, 0.95)
+    ph_cliff_pbr = _fetch_polyhaven_pbr("cliff_side", target_size=n, resolution="2k")
+    if ph_cliff_pbr is not None:
+        rock_diff, rock_nrm_rgb, rock_rgh_g = ph_cliff_pbr
+        # Gentle Nazaré Atlantic coastal limestone-ochre grade (14% cool limestone desat so it harmonizes
+        # with the damp road, Forte de São Miguel fieldstone & Atlantic storm skybox)
+        rock_luma_3 = _rgb_luma(rock_diff)[:, :, None]
+        limestone_cool = np.concatenate([rock_luma_3 * 0.96, rock_luma_3 * 0.93, rock_luma_3 * 0.87], axis=-1)
+        rock_rgb = np.clip(rock_diff * 0.84 + limestone_cool * 0.16, 0.0, 1.0)
+        rock_rough = np.clip(rock_rgh_g * 0.92 + 0.08, 0.68, 0.97)
+        rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
+        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _rgb_to_rgba(rock_nrm_rgb), is_data=True)
+        rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
     else:
-        warp = _tileable_fbm_2d(xx, yy, 4, 4, octaves=3, seed=307) * 0.08
-        yy_w = (yy + warp) % 1.0
-        strata_val = 0.50 * (np.sin(yy_w * math.tau * 7.0) * 0.5 + 0.5) + 0.32 * (np.sin(yy_w * math.tau * 19.0 + 1.1) * 0.5 + 0.5)
-        rock_rgb = np.stack([0.58 + 0.16 * strata_val, 0.50 + 0.18 * strata_val, 0.39 + 0.18 * strata_val], axis=-1)
-        rock_h = 0.55 * strata_val + 0.45 * rock_micro
-        rock_rough = np.full_like(rock_h, 0.90)
-
-    rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
-    rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _height_to_normal_rgba(rock_h, 5.8), is_data=True)
-    rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
+        rock_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
+        if ph_cliff is not None:
+            rock_rgb = _make_seamless_photo_tile(ph_cliff[420:595, 260:610], n, blend_frac=0.22, detrend=0.45, sharpen=0.42)
+            rock_rgb = np.clip(rock_rgb * 0.92 + (rock_micro[:, :, None] - 0.5) * 0.05, 0.0, 1.0)
+            rock_luma = _rgb_luma(rock_rgb)
+            rock_h = 0.78 * rock_luma + 0.22 * rock_micro
+            rock_rough = np.clip(0.76 + 0.18 * rock_luma, 0.72, 0.95)
+        else:
+            warp = _tileable_fbm_2d(xx, yy, 4, 4, octaves=3, seed=307) * 0.08
+            yy_w = (yy + warp) % 1.0
+            strata_val = 0.50 * (np.sin(yy_w * math.tau * 7.0) * 0.5 + 0.5) + 0.32 * (np.sin(yy_w * math.tau * 19.0 + 1.1) * 0.5 + 0.5)
+            rock_rgb = np.stack([0.58 + 0.16 * strata_val, 0.50 + 0.18 * strata_val, 0.39 + 0.18 * strata_val], axis=-1)
+            rock_h = 0.55 * strata_val + 0.45 * rock_micro
+            rock_rough = np.full_like(rock_h, 0.90)
+        rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
+        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _height_to_normal_rgba(rock_h, 5.8), is_data=True)
+        rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
 
     # ------------------------------------------------------------------
     # 4. Real Photo-Extracted Fieldstone Fort Masonry (`Forte de São Miguel`, 1024x1024)
@@ -620,21 +729,26 @@ def generate_textures():
     fort_rgh = _make_blender_image("Nazare_FortStone_Rgh", _gray_to_rgba(fort_rough), is_data=True)
 
     # ------------------------------------------------------------------
-    # 5. Real Photo-Extracted Dark-Olive Coastal Scrub (512x512)
+    # 5. Real CC0 Poly Haven Coastal Grass, Moss & Red-Ochre Soil PBR (`sparse_grass`, 768x768)
+    #    Used for slope-blended (Normal.Z > 0.74) cliff ledges & upper headland hills!
     # ------------------------------------------------------------------
-    leaf = _tileable_value_noise_2d(xs * 96.0, ys * 96.0, 96, 96, seed=509)
-    if ph_scrub is not None:
-        scrub_rgb = _make_seamless_photo_tile(ph_scrub[525:660, 735:875], ns, blend_frac=0.22, detrend=0.50, sharpen=0.45)
-        # Slightly cooler/deeper damp Atlantic moss-olive grade matching frame_05
-        scrub_rgb = np.clip(scrub_rgb * np.array([0.84, 0.92, 0.80])[None, None, :] + (leaf[:, :, None] - 0.5) * 0.04, 0.0, 1.0)
-        scrub_h = 0.75 * _rgb_luma(scrub_rgb) + 0.25 * leaf
+    ph_grass_pbr = _fetch_polyhaven_pbr("sparse_grass", target_size=768, resolution="2k")
+    if ph_grass_pbr is not None:
+        grass_diff, grass_nrm_rgb, grass_rgh_g = ph_grass_pbr
+        # Lift dark-olive Portuguese coastal grass & warm red-ochre soil slightly for overcast readability
+        grass_rgb = np.clip(grass_diff * np.array([1.14, 1.24, 0.96])[None, None, :], 0.0, 1.0)
+        grass_rough = np.clip(grass_rgh_g * 0.90 + 0.10, 0.76, 0.98)
+        grass_alb = _make_blender_image("Nazare_CoastalGrass_Alb", _rgb_to_rgba(grass_rgb))
+        grass_nrm = _make_blender_image("Nazare_CoastalGrass_Nrm", _rgb_to_rgba(grass_nrm_rgb), is_data=True)
+        grass_rgh = _make_blender_image("Nazare_CoastalGrass_Rgh", _gray_to_rgba(grass_rough), is_data=True)
     else:
         clump = _tileable_fbm_2d(xs, ys, 8, 8, octaves=4, seed=503)
-        scrub_rgb = np.stack([0.16 + 0.12 * clump, 0.22 + 0.14 * clump, 0.11 + 0.08 * clump], axis=-1)
-        scrub_h = 0.6 * clump + 0.4 * leaf
-
-    scrub_alb = _make_blender_image("Nazare_Scrub_Alb", _rgb_to_rgba(scrub_rgb))
-    scrub_nrm = _make_blender_image("Nazare_Scrub_Nrm", _height_to_normal_rgba(scrub_h, 5.4), is_data=True)
+        leaf = _tileable_value_noise_2d(xs * 96.0, ys * 96.0, 96, 96, seed=509)
+        grass_rgb = np.stack([0.24 + 0.14 * clump, 0.28 + 0.14 * clump, 0.14 + 0.08 * clump], axis=-1)
+        grass_h = 0.6 * clump + 0.4 * leaf
+        grass_alb = _make_blender_image("Nazare_CoastalGrass_Alb", _rgb_to_rgba(grass_rgb))
+        grass_nrm = _make_blender_image("Nazare_CoastalGrass_Nrm", _height_to_normal_rgba(grass_h, 5.4), is_data=True)
+        grass_rgh = _make_blender_image("Nazare_CoastalGrass_Rgh", _gray_to_rgba(np.full_like(grass_h, 0.90)), is_data=True)
 
     # ------------------------------------------------------------------
     # 6. Real Photo-Extracted Dark-Stone Parapet Wall Masonry (512x512)
@@ -666,7 +780,7 @@ def generate_textures():
         "plaza": (plaza_alb, plaza_nrm, plaza_rgh),
         "rock": (rock_alb, rock_nrm, rock_rgh),
         "fort": (fort_alb, fort_nrm, fort_rgh),
-        "scrub": (scrub_alb, scrub_nrm),
+        "grass": (grass_alb, grass_nrm, grass_rgh),
         "parapet": (parapet_alb, parapet_nrm),
         "wood": (wood_alb, wood_nrm),
     }
@@ -1507,17 +1621,102 @@ def build_forte_sao_miguel(mats):
 
 
 # ---------------------------------------------------------------------------
-# 4. Dramatic Stratified Promontory Cliffs, Coastal Scrubland & Praia do Norte
+# 4. Step 1 & 2: Heavily Subdivided 3D Displaced Craggy Cliffs,
+#    Automatic Slope (Normal.Z) + Height (Position.Z) Poly Haven PBR Blending,
+#    Triplanar UVs & Praia do Norte Beach
 # ---------------------------------------------------------------------------
-def build_cliffs_and_praia_do_norte(cliff_mat, sand_mat):
+def _apply_triplanar_and_slope_blend(bm, uv_layer, col_layer, beach_fn=None, path_fn=None, rock_uv_scale=0.16, grass_uv_scale=0.18):
     """
-    Build the dramatic horizontally stratified Nazaré headland cliffs plunging down to
-    Praia do Norte golden sandy beach & Atlantic sea-stack rocks, with authentic
-    dark-olive/sage coastal scrubland & reddish-tan footpaths on the upper slopes!
+    True Step-2 automatic Slope (Normal.Z) + Height (Position.Z) material blending & triplanar UVs:
+      - mat 0: Craggy stratified limestone rock (Poly Haven `cliff_side` PBR) on steep faces (Normal.Z < 0.74)
+      - mat 1: Portuguese coastal grass/moss & red-ochre soil (Poly Haven `sparse_grass` PBR) on flatter ledges (Normal.Z >= 0.74 & Position.Z > -3.2)
+      - mat 2: Praia do Norte beach sand (optional, when beach_fn returns True)
+    Triplanar/box-projected UVs guarantee ZERO texture stretching on vertical cliff walls!
     """
-    nx, nz = 104, 118
-    xs = np.linspace(-145.0, 145.0, nx)
-    zs = np.linspace(-135.0, 125.0, nz)
+    bm.normal_update()
+    for f in bm.faces:
+        nrm = f.normal
+        # Average world-space position in Three.js coordinates: tx = bx, ty = bz, tz = -by
+        n_v = float(len(f.verts))
+        cx = sum(v.co.x for v in f.verts) / n_v
+        cy_b = sum(v.co.y for v in f.verts) / n_v
+        cz_b = sum(v.co.z for v in f.verts) / n_v  # Three.js Y (elevation)
+        tz = -cy_b
+
+        is_sand = bool(beach_fn(cx, cz_b, tz)) if beach_fn is not None else False
+        if is_sand:
+            f.material_index = 2
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.x * 0.08, co.y * 0.08)
+                loop[col_layer] = (0.94, 0.90, 0.82, 1.0)
+            continue
+
+        # Organic jagged transition threshold so rock-to-grass line looks 100% natural
+        org = (
+            math.sin(cx * 0.23 + tz * 0.19) * 0.5
+            + math.cos(cx * 0.51 - tz * 0.43 + cz_b * 0.35) * 0.5
+        )
+        nz = float(nrm.z)  # Blender Z-up normal component (1.0 = flat, 0.0 = vertical cliff)
+        height_ok = cz_b > (-3.2 + 1.4 * org)
+        slope_thresh = 0.73 + 0.055 * org
+        is_grass = height_ok and (nz >= slope_thresh)
+
+        pm = float(path_fn(cx, tz)) if path_fn is not None else 0.0
+
+        if is_grass:
+            f.material_index = 1
+            # Smooth transition tint right near rock boundary + warm Portuguese ochre soil on footpaths
+            edge_t = max(0.0, min(1.0, (nz - slope_thresh) / 0.14))
+            for loop in f.loops:
+                co = loop.vert.co
+                # Top-down planar UVs on flatter ledges -> crisp zero-stretch coastal grass & soil!
+                loop[uv_layer].uv = (co.x * grass_uv_scale, co.y * grass_uv_scale)
+                # Blend dusty coastal ochre at rock lip -> rich dark-olive coastal grass on upper ledges
+                r_c = (0.86 + 0.10 * edge_t) * (1.0 - 0.35 * pm) + 1.05 * (0.35 * pm)
+                g_c = (0.84 + 0.14 * edge_t) * (1.0 - 0.35 * pm) + 0.86 * (0.35 * pm)
+                b_c = (0.76 + 0.08 * edge_t) * (1.0 - 0.35 * pm) + 0.64 * (0.35 * pm)
+                loop[col_layer] = (min(1.0, r_c), min(1.0, g_c), min(1.0, b_c), 1.0)
+        else:
+            f.material_index = 0
+            # Crevice darkening + subtle mossy-ochre weathering right below the grass transition
+            moss_edge = max(0.0, min(1.0, (nz - 0.58) / 0.16)) if height_ok else 0.0
+            ao = 0.76 + 0.24 * max(0.0, min(1.0, nz * 0.65 + 0.42))
+            for loop in f.loops:
+                co = loop.vert.co
+                # True Triplanar / Box-Projected UVs: steep vertical rock faces align strata horizontally (co.z)!
+                if abs(nrm.z) > 0.72:
+                    loop[uv_layer].uv = (co.x * rock_uv_scale, co.y * rock_uv_scale)
+                elif abs(nrm.x) > abs(nrm.y):
+                    loop[uv_layer].uv = (co.y * rock_uv_scale, co.z * (rock_uv_scale * 1.15))
+                else:
+                    loop[uv_layer].uv = (co.x * rock_uv_scale, co.z * (rock_uv_scale * 1.15))
+
+                r_c = ao * (1.00 - 0.18 * moss_edge)
+                g_c = ao * (0.98 - 0.08 * moss_edge)
+                b_c = ao * (0.94 - 0.22 * moss_edge)
+                loop[col_layer] = (r_c, g_c, b_c, 1.0)
+
+
+def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
+    """
+    Build heavily subdivided, genuinely 3D-displaced craggy Nazaré promontory cliffs
+    (multi-octave ridged multifractal + Voronoi cellular fractures + stepped limestone strata
+    + horizontal overhang displacement on steep faces) plunging down to Praia do Norte beach.
+    Strictly flush/clear of the skateable LiDAR corridor!
+    """
+    # Non-uniform high-density grid: tight ~1.2m detail around visible cliffs, coarser in far bg
+    xs = np.concatenate([
+        np.linspace(-145.0, -56.0, 14, endpoint=False),
+        np.linspace(-56.0, 66.0, 78, endpoint=False),
+        np.linspace(66.0, 145.0, 14),
+    ])
+    zs = np.concatenate([
+        np.linspace(-135.0, -68.0, 12, endpoint=False),
+        np.linspace(-68.0, 96.0, 92, endpoint=False),
+        np.linspace(96.0, 125.0, 10),
+    ])
+    nx, nz = len(xs), len(zs)
     XX, ZZ = np.meshgrid(xs, zs)
 
     dx_out = np.maximum(np.maximum(LIDAR_MIN_X - XX, XX - LIDAR_MAX_X), 0.0)
@@ -1528,40 +1727,59 @@ def build_cliffs_and_praia_do_norte(cliff_mat, sand_mat):
     cz = np.clip(ZZ, LIDAR_MIN_Z, LIDAR_MAX_Z)
     edge_y = evaluate_surface_height(cx, cz)
 
-    west_drop = smoothstep5((-18.0 - XX) / 24.0)
+    west_drop = smoothstep5((-18.0 - XX) / 22.0)
     fort_support = 1.0 - smoothstep5((np.hypot(XX * 0.9, ZZ - 66.0) - 16.0) / 14.0)
-    south_drop = smoothstep5((ZZ - 48.0) / 22.0) * (1.0 - 0.85 * fort_support)
+    south_drop = smoothstep5((ZZ - 48.0) / 20.0) * (1.0 - 0.85 * fort_support)
     cliff_drop = np.maximum(west_drop, south_drop)
 
-    east_hill = smoothstep5((XX - 18.0) / 55.0) * (1.0 - smoothstep5((ZZ - 32.0) / 36.0))
-    north_hill = smoothstep5((-50.0 - ZZ) / 48.0) * (1.0 - west_drop)
+    east_hill = smoothstep5((XX - 18.0) / 48.0) * (1.0 - smoothstep5((ZZ - 34.0) / 34.0))
+    north_hill = smoothstep5((-50.0 - ZZ) / 46.0) * (1.0 - west_drop)
 
-    # Organic stratified cliff ledges + jagged promontory outcrops
-    strata_n = _fbm_2d(XX * 0.028 + 10.0, ZZ * 0.028 + 10.0, octaves=4, seed=71)
-    ridge_detail = (strata_n - 0.45) * 6.8 * smoothstep5(d_out / 11.0)
-
-    beach_mask = smoothstep5((-42.0 - XX) / 14.0) * (1.0 - smoothstep5((ZZ - 55.0) / 35.0))
+    beach_mask = smoothstep5((-44.0 - XX) / 14.0) * (1.0 - smoothstep5((ZZ - 55.0) / 35.0))
     beach_y = OCEAN_Y + 2.6 * (1.0 - smoothstep5((-48.0 - XX) / 55.0)) - 1.2 * smoothstep5((-95.0 - XX) / 25.0)
 
-    cliff_y = (
+    # Base macro headland silhouette
+    base_y = (
         edge_y * (1.0 - cliff_drop)
         + (OCEAN_Y - 2.2) * cliff_drop
-        + 21.0 * east_hill
-        + 13.0 * north_hill
-        + ridge_detail
+        + 21.5 * east_hill
+        + 13.5 * north_hill
     )
+
+    # Multi-octave craggy 3D rock displacement (ZERO inside/at LiDAR seam, zero on beach!)
+    rock_disp_mask = smoothstep5(d_out / 3.8) * (1.0 - beach_mask)
+    ridged_macro = _ridged_fbm_2d(XX * 0.036 + 7.2, ZZ * 0.036 + 4.1, octaves=4, seed=71)
+    ridged_detail = _ridged_fbm_2d(XX * 0.125 + 19.3, ZZ * 0.125 - 8.4, octaves=3, seed=137)
+    vor_edge, vor_cell = _voronoi_fracture_2d(XX * 0.085 + 3.1, ZZ * 0.085 - 2.7, seed=211)
+    # Sharp fracture crevices where vor_edge is small, angular lifted blocks inside cells
+    crag_y = (
+        (ridged_macro - 0.42) * 7.2
+        + (ridged_detail - 0.46) * 2.4
+        + (np.clip(vor_edge * 2.2, 0.0, 1.0) - 0.52) * 1.9
+    ) * rock_disp_mask
+
+    cliff_y = base_y + crag_y
+
+    # Stratified sedimentary limestone terracing (crisp horizontal ledges & rock shelves!)
+    strata_warp = _fbm_2d(XX * 0.05 + 1.5, ZZ * 0.05 - 2.0, octaves=2, seed=91) * 1.8
+    strata_phase = (cliff_y + strata_warp) * 1.75
+    strata_step = (np.sin(strata_phase) + 0.35 * np.sin(strata_phase * 2.0)) * 0.42
+    cliff_y = cliff_y + strata_step * rock_disp_mask
+
     final_y = cliff_y * (1.0 - beach_mask) + np.maximum(cliff_y, beach_y) * beach_mask
+
+    # Horizontal 3D overhang displacement on steep cliff faces so vertical silhouettes are jagged!
+    gy_z, gx_x = np.gradient(final_y, zs, xs)
+    slope_mag = np.hypot(gx_x, gy_z)
+    steep_mask = smoothstep5((slope_mag - 0.45) / 0.65) * rock_disp_mask
+    inv_s = 1.0 / np.maximum(slope_mag, 0.25)
+    # Displace outward/inward along horizontal gradient using horizontal strata shelves + Voronoi blocks
+    ledge_out = (np.sin(final_y * 2.1 + strata_warp) * 0.65 + (vor_cell - 0.5) * 0.90) * 1.35 * steep_mask
+    XX_disp = np.nan_to_num(XX - (gx_x * inv_s) * ledge_out, nan=XX)
+    ZZ_disp = np.nan_to_num(ZZ - (gy_z * inv_s) * ledge_out, nan=ZZ)
 
     inside_mask = (XX > LIDAR_MIN_X + 0.3) & (XX < LIDAR_MAX_X - 0.3) & (ZZ > LIDAR_MIN_Z + 0.3) & (ZZ < LIDAR_MAX_Z - 0.3)
     final_y = np.where(inside_mask, final_y - 0.45, final_y)
-
-    # Compute local terrain slope for authentic cliff-face vs scrub-top coloring
-    gy_z, gx_x = np.gradient(final_y, (zs[1] - zs[0]), (xs[1] - xs[0]))
-    local_slope = np.hypot(gx_x, gy_z)
-    scrub_noise = _fbm_2d(XX * 0.08 + 5.0, ZZ * 0.08 + 5.0, octaves=3, seed=83)
-    # Winding reddish-tan dirt footpaths on the upper headland slopes (Photos 1, 2, 4)
-    path_dist = np.abs(np.sin(ZZ * 0.055 + scrub_noise * 2.4) * 10.0 + (XX - 28.0))
-    path_mask = np.clip(1.0 - path_dist / 2.2, 0.0, 1.0)
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -1570,7 +1788,7 @@ def build_cliffs_and_praia_do_norte(cliff_mat, sand_mat):
     for iz in range(nz):
         row = []
         for ix in range(nx):
-            row.append(bm.verts.new(_to_blender(XX[iz, ix], final_y[iz, ix], ZZ[iz, ix])))
+            row.append(bm.verts.new(_to_blender(XX_disp[iz, ix], final_y[iz, ix], ZZ_disp[iz, ix])))
         verts.append(row)
 
     for iz in range(nz - 1):
@@ -1583,58 +1801,541 @@ def build_cliffs_and_praia_do_norte(cliff_mat, sand_mat):
             ):
                 continue
             f = bm.faces.new((verts[iz][ix], verts[iz + 1][ix], verts[iz + 1][ix + 1], verts[iz][ix + 1]))
-            f.smooth = True
-            avg_y = 0.25 * (
-                final_y[iz, ix] + final_y[iz, ix + 1] + final_y[iz + 1, ix + 1] + final_y[iz + 1, ix]
-            )
-            is_sand = (beach_mask[iz, ix] > 0.45) and (avg_y < OCEAN_Y + 3.2)
-            f.material_index = 1 if is_sand else 0
+            # Flat/faceted shading on steep fractured rock for razor-sharp craggy cliff lighting,
+            # smooth shading on gentler grassy hills & sandy beach!
+            f.smooth = bool(slope_mag[iz, ix] < 0.75)
 
-            sl = float(local_slope[iz, ix])
-            sn = float(scrub_noise[iz, ix])
-            pm = float(path_mask[iz, ix])
-            # Gentle upper headland surfaces (above y=-2m, slope < 0.65) get dark-olive/sage coastal scrub tint!
-            is_upper = 1.0 if avg_y > -2.5 else 0.0
-            scrub_t = is_upper * max(0.0, min(1.0, (0.68 - sl) / 0.35)) * (0.45 + 0.55 * sn) * (1.0 - 0.85 * pm)
-
-            for loop in f.loops:
-                co = loop.vert.co
-                # Horizontal elevation-aligned UVs -> realistic horizontal sedimentary cliff strata!
-                loop[uv_layer].uv = ((co.x + co.y) * 0.045, co.z * 0.12)
-                if is_sand:
-                    loop[col_layer] = (0.94, 0.90, 0.82, 1.0)
-                else:
-                    # Blend pale stratified limestone cliff -> dark-olive coastal scrub -> tan dirt path
-                    r_c = 0.94 * (1.0 - scrub_t) + 0.34 * scrub_t
-                    g_c = 0.92 * (1.0 - scrub_t) + 0.44 * scrub_t
-                    b_c = 0.89 * (1.0 - scrub_t) + 0.26 * scrub_t
-                    if pm > 0.2 and is_upper > 0.5:
-                        r_c = r_c * (1.0 - 0.5 * pm) + 0.88 * (0.5 * pm)
-                        g_c = g_c * (1.0 - 0.5 * pm) + 0.72 * (0.5 * pm)
-                        b_c = b_c * (1.0 - 0.5 * pm) + 0.56 * (0.5 * pm)
-                    loop[col_layer] = (r_c, g_c, b_c, 1.0)
-
-    # Iconic Nazaré coastal sea-stack rocks jutting out of the Atlantic
+    # Craggy 3D Voronoi/Ridged-displaced Atlantic sea-stack rocks (replacing smooth cones!)
     sea_stacks = [
-        (-54.0, 74.0, 9.5, 11.5),
-        (-38.0, 92.0, 6.2, 7.8),
-        (-74.0, 42.0, 7.5, 8.2),
-        (26.0, 88.0, 8.0, 9.5),
+        (-54.0, 74.0, 9.8, 12.2),
+        (-38.0, 92.0, 6.5, 8.4),
+        (-74.0, 42.0, 7.8, 8.8),
+        (26.0, 88.0, 8.4, 10.2),
     ]
-    for sx, sz, sr, sh in sea_stacks:
-        sverts = _add_cylinder(bm, (sx, OCEAN_Y + sh * 0.35, sz), sr, sr * 0.25, sh, segments=10, mat_idx=0)
-        vset = set(sverts)
+    for s_idx, (sx, sz, sr, sh) in enumerate(sea_stacks):
+        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+        for v in res["verts"]:
+            nx0, ny0, nz0 = v.co.x, v.co.y, v.co.z
+            ang = math.atan2(ny0, nx0)
+            strata = 0.85 + 0.22 * math.sin(nz0 * 7.5 + s_idx) + 0.14 * math.cos(ang * 4.0 + nz0 * 3.0)
+            jagged = 0.88 + 0.28 * (1.0 - abs(math.sin(nx0 * 5.2 + ny0 * 4.7 + s_idx * 1.9)))
+            taper = max(0.28, 1.0 - max(0.0, nz0) * 0.58)
+            wx = sx + nx0 * sr * taper * strata * jagged
+            wz = sz - ny0 * sr * taper * strata * jagged
+            wy = OCEAN_Y - 1.5 + (nz0 + 1.0) * 0.5 * sh * (0.90 + 0.18 * jagged)
+            v.co = Vector(_to_blender(wx, wy, wz))
+        vset = set(res["verts"])
         for f in bm.faces:
             if all(v in vset for v in f.verts):
-                for loop in f.loops:
-                    co = loop.vert.co
-                    loop[uv_layer].uv = ((co.x + co.y) * 0.06, co.z * 0.14)
-                    loop[col_layer] = (0.78, 0.75, 0.70, 1.0)
+                f.smooth = False
+
+    def _is_beach(tx, ty, tz):
+        bm_val = float(smoothstep5((-44.0 - tx) / 14.0) * (1.0 - smoothstep5((tz - 55.0) / 35.0)))
+        return bm_val > 0.45 and ty < (OCEAN_Y + 3.2)
+
+    def _footpath(tx, tz):
+        p_dist = abs(math.sin(tz * 0.055 + math.cos(tx * 0.04) * 1.6) * 9.0 + (tx - 27.0))
+        return max(0.0, min(1.0, 1.0 - p_dist / 2.2))
+
+    _apply_triplanar_and_slope_blend(
+        bm,
+        uv_layer,
+        col_layer,
+        beach_fn=_is_beach,
+        path_fn=_footpath,
+        rock_uv_scale=0.14,
+        grass_uv_scale=0.16,
+    )
 
     mesh = bpy.data.meshes.new("Nazare_Cliffs_And_Beach")
     bm.to_mesh(mesh)
     bm.free()
-    _create_obj("Nazare_Cliffs_And_Beach", mesh, [cliff_mat, sand_mat])
+    return _create_obj("Nazare_Cliffs_And_Beach", mesh, [cliff_mat, grass_mat, sand_mat])
+
+
+def build_craggy_rock_outcrops(cliff_mat, grass_mat):
+    """
+    Step 1b: Sculpted 3D displaced craggy stratified limestone rim ledges & rocky outcrops
+    right outside the skateable rock-halfpipe lip (left/East hillside ridges, right/West cliffside
+    outcrops behind the seaward parapet/railings, and plunging promontory ledges under the Fort).
+    100% clear of the road, ramps, surf-van pullouts, and skateable halfpipes!
+    Casts crisp real-time oblique shadows onto the cliffs and halfpipe edges!
+    """
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    # (tx, tz, rx, ry_height, rz, yaw_rad, y_offset)
+    # Carefully positioned strictly outside the skateable corridor & surf-van pullouts!
+    outcrop_specs = [
+        # East (+X, screen-left downhill) stratified limestone cliff ledges & upper ridges
+        (13.6, -44.0, 3.8, 3.2, 5.2, 0.12, -0.35),
+        (15.2, -35.5, 4.4, 4.4, 5.8, -0.08, -0.40),
+        (14.0, -26.0, 3.6, 3.4, 4.8, 0.15, -0.35),
+        (14.2, -16.5, 3.8, 3.8, 5.0, -0.10, -0.35),
+        (17.8, -6.5, 4.6, 4.8, 5.6, 0.08, -0.45),   # well behind MidEast van pullout (van at x=11.2, z=-2)
+        (17.6, 4.5, 4.2, 4.2, 5.2, -0.14, -0.40),
+        (14.4, 13.5, 3.8, 3.6, 5.0, 0.10, -0.35),
+        (16.8, 22.5, 4.6, 4.0, 5.4, -0.18, -0.40),
+        (20.5, 33.0, 5.2, 4.5, 6.2, -0.22, -0.45),
+        (22.5, -28.0, 6.2, 6.8, 7.5, 0.18, -0.60),  # upper hillside dramatic rock bluff
+        (24.0, -10.0, 6.5, 7.2, 8.0, -0.12, -0.60),
+        (23.0, 12.0, 5.8, 6.0, 7.2, 0.14, -0.55),
+        # West (-X, screen-right seaward cliffside) fractured limestone ledges behind parapet/railings
+        (-14.6, -42.5, 3.4, 2.8, 4.8, -0.12, -0.55),
+        (-15.0, -33.5, 3.6, 3.0, 4.6, 0.10, -0.65),
+        (-17.8, -23.5, 4.0, 3.2, 5.2, -0.08, -0.80), # outside UpperWest van pullout (van at x=-11.2, z=-24)
+        (-14.4, -12.5, 3.4, 2.8, 4.8, 0.14, -0.55),
+        (-14.8, -2.5, 3.6, 3.1, 5.0, -0.11, -0.60),
+        (-14.6, 6.5, 3.5, 2.9, 4.6, 0.09, -0.60),
+        (-18.2, 16.0, 4.2, 3.4, 5.0, -0.14, -0.85),  # outside LowerWest van pullout (van at x=-11.4, z=15.5)
+        (-18.8, 27.5, 4.4, 3.6, 5.4, 0.22, -0.90),
+        # Plunging craggy promontory cliffs right under Forte de São Miguel Arcanjo!
+        (-17.5, 53.5, 5.6, 8.5, 6.8, 0.25, -5.2),
+        (-19.5, 64.0, 6.4, 10.5, 7.8, -0.18, -6.5),
+        (-14.0, 76.5, 6.8, 11.0, 7.2, 0.32, -7.2),
+        (17.5, 54.5, 5.8, 8.2, 6.6, -0.24, -5.0),
+        (19.2, 66.0, 6.2, 9.8, 7.5, 0.20, -6.2),
+        (11.5, 78.5, 6.5, 10.8, 7.0, -0.28, -7.0),
+        (0.5, 86.5, 7.4, 12.0, 6.5, 0.05, -7.8),
+    ]
+
+    for idx, (ox, oz, rx, ry_h, rz, yaw, y_off) in enumerate(outcrop_specs):
+        base_g = float(evaluate_surface_height(np.clip(ox, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(oz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
+        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+        cos_y, sin_y = math.cos(yaw), math.sin(yaw)
+
+        for v in res["verts"]:
+            nx0, ny0, nz0 = v.co.x, v.co.y, v.co.z
+            # Ridged + stratified sedimentary limestone shelves (sharp horizontal ledges & angular planes!)
+            strata_step = math.sin(nz0 * 8.5 + nx0 * 1.8 + idx * 1.3) * 0.14 + math.sin(nz0 * 17.0 + idx) * 0.05
+            ridge = 1.0 - abs(math.sin(nx0 * 3.7 + ny0 * 2.9 + idx * 2.1))
+            fracture = 1.0 - abs(math.cos(nx0 * 5.8 - nz0 * 4.1 + ny0 * 3.3 + idx))
+            radial = 0.72 + 0.26 * ridge + 0.16 * fracture + strata_step
+
+            # Flatten top slightly into a natural coastal limestone terrace shelf, bury base deep into cliff
+            if nz0 > 0.45:
+                top_flatten = 0.45 + (nz0 - 0.45) * 0.42
+            elif nz0 < -0.15:
+                top_flatten = nz0 * 1.15
+            else:
+                top_flatten = nz0
+
+            lx = nx0 * rx * radial
+            lz = -ny0 * rz * radial
+            wx = ox + lx * cos_y - lz * sin_y
+            wz = oz + lx * sin_y + lz * cos_y
+
+            # Hard safety clamp so zero outcrop vertices ever intrude into the skateable corridor!
+            if abs(ox) < 22.0 and oz < 46.0:
+                corridor_min = 11.4 if oz < 22.0 else 15.6
+                if ox > 0.0 and wx < corridor_min:
+                    wx = corridor_min
+                elif ox < 0.0 and wx > -corridor_min:
+                    wx = -corridor_min
+
+            wy = base_g + y_off + (top_flatten + 0.35) * ry_h * (0.88 + 0.20 * ridge)
+            v.co = Vector(_to_blender(wx, wy, wz))
+
+        vset = set(res["verts"])
+        for f in bm.faces:
+            if all(v in vset for v in f.verts):
+                # Crisp faceted shading on fractured limestone blocks for dramatic raking shadows!
+                f.smooth = False
+
+    _apply_triplanar_and_slope_blend(
+        bm,
+        uv_layer,
+        col_layer,
+        beach_fn=None,
+        path_fn=None,
+        rock_uv_scale=0.22,
+        grass_uv_scale=0.24,
+    )
+
+    mesh = bpy.data.meshes.new("Nazare_Cliff_Outcrops")
+    bm.to_mesh(mesh)
+    bm.free()
+    return _create_obj("Nazare_Cliff_Outcrops", mesh, [cliff_mat, grass_mat])
+
+
+# ---------------------------------------------------------------------------
+# 4b. Step 3: Blender Geometry Nodes (Poisson Disk Scatter) for 3D Coastal Scrub,
+#     Wind-Swept Grass Tufts & Voronoi-Fractured Jagged Limestone Boulders
+# ---------------------------------------------------------------------------
+def _build_scatter_asset_bush(name, foliage_mat, style="olive"):
+    """
+    Build a branching, crisp 3D Mediterranean coastal scrub/gorse bush (ZERO spheres!).
+    Composed of layered angled diamond/leaf-frond clusters radiating from a dark woody core
+    with rich vertex-color AO (dark interior -> sunlit olive/sage outer tips).
+    """
+    bm = bmesh.new()
+    col_layer = bm.loops.layers.color.new("Col")
+
+    if style == "olive":
+        n_fronds = 16
+        r_max, h_max = 0.56, 0.44
+        base_col = (0.12, 0.17, 0.08)
+        tip_col = (0.30, 0.39, 0.19)
+    else:
+        # Compact wind-sculpted coastal gorse/heather shrub with subtle dry-ochre tips
+        n_fronds = 14
+        r_max, h_max = 0.46, 0.35
+        base_col = (0.14, 0.17, 0.08)
+        tip_col = (0.37, 0.38, 0.18)
+
+    for i in range(n_fronds):
+        ang = (i / float(n_fronds)) * math.tau + (i % 3) * 0.31
+        tier = i % 3  # 0=low spread, 1=mid, 2=crown
+        reach = r_max * (0.95 if tier == 0 else (0.72 if tier == 1 else 0.44))
+        rise = h_max * (0.45 if tier == 0 else (0.76 if tier == 1 else 1.00))
+        w = 0.11 + 0.04 * (i % 2)
+
+        dx = math.cos(ang)
+        dy = math.sin(ang)
+        px = -dy
+        py = dx
+
+        # Root inside bush core -> mid flared leaf cluster -> tapered tip (3D folded diamond sprig)
+        v_root = bm.verts.new((dx * 0.05, dy * 0.05, 0.04 + tier * 0.07))
+        v_left = bm.verts.new((dx * reach * 0.56 + px * w, dy * reach * 0.56 + py * w, rise * 0.58 + 0.04))
+        v_right = bm.verts.new((dx * reach * 0.56 - px * w, dy * reach * 0.56 - py * w, rise * 0.58 - 0.02))
+        v_mid = bm.verts.new((dx * reach * 0.62, dy * reach * 0.62, rise * 0.72 + 0.06))
+        v_tip = bm.verts.new((dx * reach + 0.06, dy * reach, rise * (0.92 + 0.12 * ((i * 7) % 3) * 0.5)))
+
+        for tri in [(v_root, v_left, v_mid), (v_root, v_mid, v_right), (v_mid, v_left, v_tip), (v_mid, v_tip, v_right)]:
+            try:
+                f = bm.faces.new(tri)
+                f.material_index = 0
+                f.smooth = False
+                for loop in f.loops:
+                    # AO gradient by height & radial distance
+                    t_c = max(0.0, min(1.0, (loop.vert.co.z / max(h_max, 0.1)) * 0.75 + loop.vert.co.xy.length / max(r_max, 0.1) * 0.25))
+                    shade = 0.86 + 0.22 * ((i % 4) / 3.0)
+                    r = min(1.0, (base_col[0] * (1.0 - t_c) + tip_col[0] * t_c) * shade)
+                    g = min(1.0, (base_col[1] * (1.0 - t_c) + tip_col[1] * t_c) * shade)
+                    b = min(1.0, (base_col[2] * (1.0 - t_c) + tip_col[2] * t_c) * shade)
+                    loop[col_layer] = (r, g, b, 1.0)
+            except ValueError:
+                pass
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(foliage_mat)
+    return obj
+
+
+def _build_scatter_asset_grass_tuft(name, foliage_mat):
+    """Wind-swept Atlantic coastal grass & dry heather tuft (12 curved tapered 3D blades)."""
+    bm = bmesh.new()
+    col_layer = bm.loops.layers.color.new("Col")
+
+    n_blades = 8
+    for i in range(n_blades):
+        ang = (i / float(n_blades)) * math.tau + (i % 2) * 0.19
+        h = 0.28 + 0.18 * ((i * 5) % 4) / 3.0
+        r0 = 0.04 + 0.06 * (i % 3)
+        bw = 0.042
+        dx, dy = math.cos(ang), math.sin(ang)
+        px, py = -dy * bw, dx * bw
+        # Slight inland (+X) wind sweep
+        wind_x = 0.09 * (h / 0.40)
+
+        b0 = bm.verts.new((dx * r0 + px, dy * r0 + py, -0.02))
+        b1 = bm.verts.new((dx * r0 - px, dy * r0 - py, -0.02))
+        m0 = bm.verts.new((dx * (r0 + 0.11) + px * 0.65 + wind_x * 0.4, dy * (r0 + 0.11) + py * 0.65, h * 0.56))
+        m1 = bm.verts.new((dx * (r0 + 0.11) - px * 0.65 + wind_x * 0.4, dy * (r0 + 0.11) - py * 0.65, h * 0.56))
+        tip = bm.verts.new((dx * (r0 + 0.24) + wind_x, dy * (r0 + 0.24), h))
+
+        for verts_f in [(b0, b1, m1, m0), (m0, m1, tip)]:
+            try:
+                f = bm.faces.new(verts_f)
+                f.material_index = 0
+                f.smooth = False
+                for loop in f.loops:
+                    t_h = max(0.0, min(1.0, loop.vert.co.z / max(h, 0.1)))
+                    # Dark damp root -> olive-green stem -> golden-ochre wind-dried tip
+                    r = 0.14 * (1.0 - t_h) + 0.48 * t_h
+                    g = 0.17 * (1.0 - t_h) + 0.46 * t_h
+                    b = 0.08 * (1.0 - t_h) + 0.20 * t_h
+                    loop[col_layer] = (r, g, b, 1.0)
+            except ValueError:
+                pass
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(foliage_mat)
+    return obj
+
+
+def _build_scatter_asset_boulder(name, cliff_mat, style="angular", seed=1):
+    """
+    Voronoi-fractured jagged angular limestone boulder or stratified scree slab
+    textured with real Poly Haven `cliff_side` PBR & box-projected UVs!
+    """
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    res = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+    sx = 0.68 if style == "angular" else 0.85
+    sy = 0.56 if style == "angular" else 0.66
+    sz = 0.52 if style == "angular" else 0.34
+
+    # Planar angular rock cleavage planes for crisp fractured facets (zero round pebbles!)
+    planes = [
+        (Vector((0.72, 0.45, 0.52)).normalized(), 0.68),
+        (Vector((-0.64, 0.55, 0.54)).normalized(), 0.72),
+        (Vector((0.20, -0.82, 0.54)).normalized(), 0.70),
+        (Vector((-0.40, -0.45, -0.79)).normalized(), 0.55),
+        (Vector((0.12, 0.15, 0.98)).normalized(), 0.62 if style == "slab" else 0.78),
+    ]
+    for v in res["verts"]:
+        p = v.co.copy()
+        for pn, pd in planes:
+            d = p.dot(pn)
+            if d > pd:
+                p -= pn * (d - pd) * 0.78
+        # Micro jagged rock irregularity
+        j = 0.88 + 0.22 * (1.0 - abs(math.sin(p.x * 4.3 + p.y * 5.1 + p.z * 3.7 + seed * 2.3)))
+        v.co = Vector((p.x * sx * j, p.y * sy * j, (p.z * sz * j) + sz * 0.22))
+
+    bm.normal_update()
+    for f in bm.faces:
+        f.material_index = 0
+        f.smooth = False
+        nrm = f.normal
+        ao = 0.78 + 0.22 * max(0.0, min(1.0, nrm.z * 0.6 + 0.45))
+        for loop in f.loops:
+            co = loop.vert.co
+            if abs(nrm.z) > 0.70:
+                loop[uv_layer].uv = (co.x * 0.45, co.y * 0.45)
+            elif abs(nrm.x) > abs(nrm.y):
+                loop[uv_layer].uv = (co.y * 0.45, co.z * 0.50)
+            else:
+                loop[uv_layer].uv = (co.x * 0.45, co.z * 0.50)
+            loop[col_layer] = (ao, ao * 0.98, ao * 0.94, 1.0)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(cliff_mat)
+    return obj
+
+
+def _run_geonodes_poisson_scatter(
+    name,
+    emitter_obj,
+    mask_attr_name,
+    asset_collection,
+    distance_min,
+    density_max,
+    scale_min,
+    scale_max,
+    tilt_rad,
+    seed,
+):
+    """
+    Build & execute a real Blender 5.2 Geometry Nodes graph:
+      Input -> DistributePointsOnFaces (POISSON, Selection = NamedAttribute)
+            -> InstanceOnPoints (CollectionInfo, Pick Instance, Random Rotation & Scale)
+            -> RealizeInstances -> Output
+    Then bake the evaluated mesh into a clean standalone Blender object for GLB export.
+    """
+    ng = bpy.data.node_groups.new(f"GN_{name}", "GeometryNodeTree")
+    ng.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+
+    n_in = ng.nodes.new("NodeGroupInput")
+    n_out = ng.nodes.new("NodeGroupOutput")
+
+    n_attr = ng.nodes.new("GeometryNodeInputNamedAttribute")
+    n_attr.data_type = "FLOAT"
+    n_attr.inputs["Name"].default_value = mask_attr_name
+
+    n_cmp = ng.nodes.new("FunctionNodeCompare")
+    n_cmp.data_type = "FLOAT"
+    n_cmp.operation = "GREATER_THAN"
+    n_cmp.inputs["B"].default_value = 0.5
+
+    n_dist = ng.nodes.new("GeometryNodeDistributePointsOnFaces")
+    n_dist.distribute_method = "POISSON"
+    n_dist.inputs["Distance Min"].default_value = float(distance_min)
+    n_dist.inputs["Density Max"].default_value = float(density_max)
+    n_dist.inputs["Seed"].default_value = int(seed)
+
+    n_coll = ng.nodes.new("GeometryNodeCollectionInfo")
+    n_coll.inputs["Collection"].default_value = asset_collection
+    n_coll.inputs["Separate Children"].default_value = True
+    n_coll.inputs["Reset Children"].default_value = True
+
+    n_rand_rot = ng.nodes.new("FunctionNodeRandomValue")
+    n_rand_rot.data_type = "FLOAT_VECTOR"
+    n_rand_rot.inputs["Min"].default_value = (-tilt_rad, -tilt_rad, 0.0)
+    n_rand_rot.inputs["Max"].default_value = (tilt_rad, tilt_rad, math.tau)
+    n_rand_rot.inputs["Seed"].default_value = int(seed + 17)
+
+    n_rand_scale = ng.nodes.new("FunctionNodeRandomValue")
+    n_rand_scale.data_type = "FLOAT_VECTOR"
+    n_rand_scale.inputs["Min"].default_value = (scale_min, scale_min, scale_min * 0.85)
+    n_rand_scale.inputs["Max"].default_value = (scale_max, scale_max, scale_max * 1.15)
+    n_rand_scale.inputs["Seed"].default_value = int(seed + 31)
+
+    n_inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
+    n_inst.inputs["Pick Instance"].default_value = True
+
+    n_real = ng.nodes.new("GeometryNodeRealizeInstances")
+
+    ng.links.new(n_attr.outputs["Attribute"], n_cmp.inputs["A"])
+    ng.links.new(n_in.outputs["Geometry"], n_dist.inputs["Mesh"])
+    ng.links.new(n_cmp.outputs["Result"], n_dist.inputs["Selection"])
+    ng.links.new(n_dist.outputs["Points"], n_inst.inputs["Points"])
+    ng.links.new(n_coll.outputs["Instances"], n_inst.inputs["Instance"])
+    ng.links.new(n_rand_rot.outputs["Value"], n_inst.inputs["Rotation"])
+    ng.links.new(n_rand_scale.outputs["Value"], n_inst.inputs["Scale"])
+    ng.links.new(n_inst.outputs["Instances"], n_real.inputs["Geometry"])
+    ng.links.new(n_real.outputs["Geometry"], n_out.inputs["Geometry"])
+
+    # Attach modifier to a fresh copy of the emitter object so both scatters run independently
+    work_obj = emitter_obj.copy()
+    work_obj.data = emitter_obj.data.copy()
+    bpy.context.collection.objects.link(work_obj)
+    mod = work_obj.modifiers.new(name=f"Mod_{name}", type="NODES")
+    mod.node_group = ng
+
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_obj = work_obj.evaluated_get(depsgraph)
+    realized_mesh = bpy.data.meshes.new_from_object(eval_obj, depsgraph=depsgraph)
+    realized_mesh.name = name
+    out_obj = bpy.data.objects.new(name, realized_mesh)
+    bpy.context.collection.objects.link(out_obj)
+
+    # Clean up temporary working emitter & node group
+    bpy.data.objects.remove(work_obj, do_unlink=True)
+    bpy.data.node_groups.remove(ng)
+    return out_obj
+
+
+def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat):
+    """
+    Step 3: Create 5 detailed low-poly botanical/rock scatter assets (2 coastal scrub bushes,
+    1 wind-swept grass tuft, 2 Voronoi-fractured jagged limestone boulders) and scatter them
+    via Blender Geometry Nodes (POISSON Disk) strictly onto non-skateable cliff tops & grassy ledges!
+    """
+    # 1. Build scatter asset collections (unlinked from main scene so only realized instances export)
+    veg_coll = bpy.data.collections.new("Nazare_Scatter_Veg_Templates")
+    rock_coll = bpy.data.collections.new("Nazare_Scatter_Rock_Templates")
+
+    bush_olive = _build_scatter_asset_bush("Scrub_Bush_Olive", foliage_mat, style="olive")
+    bush_gorse = _build_scatter_asset_bush("Scrub_Bush_Gorse", foliage_mat, style="gorse")
+    grass_tuft = _build_scatter_asset_grass_tuft("Grass_Tuft_Coastal", foliage_mat)
+    boulder_a = _build_scatter_asset_boulder("Boulder_Limestone_A", cliff_mat, style="angular", seed=1)
+    boulder_b = _build_scatter_asset_boulder("Boulder_Limestone_B", cliff_mat, style="slab", seed=2)
+
+    for obj in (bush_olive, bush_gorse, grass_tuft):
+        veg_coll.objects.link(obj)
+    for obj in (boulder_a, boulder_b):
+        rock_coll.objects.link(obj)
+
+    # 2. Build clean non-skateable emitter surface from cliffs + outcrops with per-face mask attributes
+    bm_emit = bmesh.new()
+    for src_obj in (cliff_obj, outcrop_obj):
+        bm_emit.from_mesh(src_obj.data)
+    bm_emit.normal_update()
+
+    emit_mesh = bpy.data.meshes.new("Nazare_Scatter_Emitter_Tmp")
+    bm_emit.to_mesh(emit_mesh)
+    bm_emit.free()
+
+    n_polys = len(emit_mesh.polygons)
+    veg_attr = emit_mesh.attributes.new(name="scatter_veg_mask", type="FLOAT", domain="FACE")
+    rock_attr = emit_mesh.attributes.new(name="scatter_rock_mask", type="FLOAT", domain="FACE")
+    veg_vals = np.zeros(n_polys, dtype=np.float32)
+    rock_vals = np.zeros(n_polys, dtype=np.float32)
+
+    for i, poly in enumerate(emit_mesh.polygons):
+        c = poly.center  # Blender coords: bx=tx, by=-tz, bz=ty
+        tx, ty, tz = c.x, c.z, -c.y
+        nz = poly.normal.z
+
+        # Keep scatter within visible headland corridor (saves triangles far outside camera view!)
+        if tx < -46.0 or tx > 54.0 or tz < -58.0 or tz > 68.0:
+            continue
+        # Strictly exclude playable road, rock halfpipes, 3 surf-van pullouts, plaza & Fort bastion!
+        if tz < 23.0 and abs(tx) < 12.0:
+            continue
+        if 23.0 <= tz <= 50.0 and math.hypot(tx / 1.15, tz - PLAZA_CENTER_Z) < 16.0:
+            continue
+        if 49.0 <= tz <= 86.0 and abs(tx) < 17.5:
+            continue
+        # Exclude Praia do Norte sandy beach
+        if tx < -40.0 and ty < OCEAN_Y + 4.5:
+            continue
+
+        # Vegetation mask: grassy hillside ledges & cliff tops (Normal.Z > 0.72, above sea spray)
+        if nz > 0.72 and ty > -2.5:
+            veg_vals[i] = 1.0
+        # Boulder/scree mask: rocky cliff ledges, rims & talus slopes (0.44 < Normal.Z < 0.88)
+        if 0.44 < nz < 0.88 and ty > -9.0 and abs(tx) < 46.0 and -54.0 < tz < 64.0:
+            rock_vals[i] = 1.0
+
+    veg_attr.data.foreach_set("value", veg_vals)
+    rock_attr.data.foreach_set("value", rock_vals)
+
+    emit_obj = bpy.data.objects.new("Nazare_Scatter_Emitter_Tmp", emit_mesh)
+    bpy.context.collection.objects.link(emit_obj)
+
+    # 3. Execute Blender Geometry Nodes Poisson Disk scatters!
+    veg_obj = _run_geonodes_poisson_scatter(
+        name="Nazare_Scattered_Vegetation",
+        emitter_obj=emit_obj,
+        mask_attr_name="scatter_veg_mask",
+        asset_collection=veg_coll,
+        distance_min=2.35,
+        density_max=0.22,
+        scale_min=0.65,
+        scale_max=1.25,
+        tilt_rad=0.20,
+        seed=404,
+    )
+    rock_obj = _run_geonodes_poisson_scatter(
+        name="Nazare_Scattered_Boulders",
+        emitter_obj=emit_obj,
+        mask_attr_name="scatter_rock_mask",
+        asset_collection=rock_coll,
+        distance_min=2.95,
+        density_max=0.13,
+        scale_min=0.68,
+        scale_max=1.55,
+        tilt_rad=0.35,
+        seed=808,
+    )
+
+    veg_tris = sum(len(p.vertices) - 2 for p in veg_obj.data.polygons)
+    rock_tris = sum(len(p.vertices) - 2 for p in rock_obj.data.polygons)
+    print(
+        f"  Geometry Nodes Poisson Scatter realized: "
+        f"Vegetation={veg_tris:,} tris (~{veg_tris // 36} bushes/tufts), "
+        f"Boulders={rock_tris:,} tris (~{rock_tris // 20} jagged boulders)"
+    )
+
+    # 4. Clean up temporary emitter & template assets so only realized meshes export to GLB
+    bpy.data.objects.remove(emit_obj, do_unlink=True)
+    bpy.data.meshes.remove(emit_mesh)
+    for coll in (veg_coll, rock_coll):
+        for o in list(coll.objects):
+            m = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            if m and m.users == 0:
+                bpy.data.meshes.remove(m)
+        bpy.data.collections.remove(coll)
+
+    return veg_obj, rock_obj
 
 
 # ---------------------------------------------------------------------------
@@ -1674,78 +2375,21 @@ def build_ocean_mesh(ocean_placeholder_mat):
 
 
 # ---------------------------------------------------------------------------
-# 6. Authentic Nazaré Coastal Scrub Carpets, Utility Poles + Overhead Wires,
-#    Rustic Timber Cliff Bollards & Concrete Roadside Barriers (ZERO CARTOON TREES!)
+# 6. Authentic Nazaré Utility Poles + Overhead Wires,
+#    Low Dark-Stone Parapet Wall + Galvanized Railings & Concrete Jersey Barriers
+#    (Smooth green blob cushions DELETED -> replaced by Step-3 Geometry Nodes Scatter!)
 # ---------------------------------------------------------------------------
 def build_coastal_greenery_and_props(mats):
     """
-    100% authentic Nazaré headland details matching the 5 real location photos:
-      - Low, organic bumpy dark-olive / sage coastal scrub / ice-plant carpets
-        hugging the cliff edges & rock crests (ZERO palm/umbrella trees!)
-      - Weathered Portuguese wooden/concrete utility poles + thin sagging black overhead power cables!
-      - Low grey concrete roadside curb + short rustic timber cliff-edge bollards
+    100% authentic Nazaré headland infrastructure matching real location photos:
+      - Weathered Portuguese wooden/concrete utility poles + thin sagging black overhead power cables
+      - Low dark-stone parapet wall + galvanized double-bar metal pipe railings
       - Weathered grey concrete Jersey barriers near the Fortress Plaza edge
-    mats: [scrub_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat]
+    mats: [0:unused_placeholder, 1:timber, 2:concrete_curb, 3:pole_wood, 4:cable_black, 5:galv_metal, 6:parapet_stone]
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
     col_layer = bm.loops.layers.color.new("Col")
-
-    # ------------------------------------------------------------------
-    # A. Low, Organic Bumpy Dark-Olive / Sage Coastal Scrub Carpets
-    #    (Smoothly vertex-displaced high-res cushions hugging rock lips & slopes)
-    # ------------------------------------------------------------------
-    scrub_clusters = [
-        # Along East (+X) rock crest & upper headland slope
-        (13.2, -42.0, 3.8, 0.72, 4.6),
-        (15.5, -33.0, 4.5, 0.85, 5.2),
-        (13.6, -18.0, 3.4, 0.68, 4.4),
-        (16.8, -11.0, 4.8, 0.90, 5.5),
-        (14.0, 9.5, 3.6, 0.72, 4.2),
-        (17.5, 19.0, 4.6, 0.84, 5.4),
-        (19.5, 29.0, 4.2, 0.78, 4.8),
-        # Along West (-X) rock crest & cliff rim
-        (-13.4, -40.0, 3.6, 0.68, 4.5),
-        (-15.2, -32.0, 4.0, 0.76, 4.8),
-        (-13.8, -12.0, 3.5, 0.66, 4.4),
-        (-14.2, 4.5, 3.8, 0.70, 4.6),
-        (-16.8, 25.5, 3.4, 0.64, 4.0),
-        # Upper headland hillside patches visible in background
-        (23.0, -44.0, 6.2, 1.05, 7.0),
-        (25.5, -24.0, 6.8, 1.15, 7.5),
-        (24.0, 2.0, 6.0, 1.00, 6.8),
-        (22.5, 38.0, 4.5, 0.82, 5.0),
-        (-21.0, -45.0, 5.2, 0.90, 6.0),
-    ]
-    for c_idx, (sx, sz, rx, ry_h, rz) in enumerate(scrub_clusters):
-        sy = float(evaluate_surface_height(np.clip(sx, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(sz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
-        res = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
-        vset = set(res["verts"])
-        for v in res["verts"]:
-            nx0, ny0, nz0 = v.co.x, v.co.y, v.co.z
-            # Organic multi-lobe coastal scrub bumpiness (zero geometric sphere look!)
-            bump = (
-                0.78
-                + 0.16 * math.sin(nx0 * 3.4 + c_idx * 1.7) * math.cos(ny0 * 3.1 - c_idx)
-                + 0.10 * math.sin((nx0 + ny0) * 5.2 + nz0 * 4.0 + c_idx)
-            )
-            # Flatten bottom so it hugs terrain seamlessly
-            h_scale = ry_h * (0.25 if nz0 < 0.0 else 1.0)
-            wx = sx + nx0 * rx * bump
-            wz = sz - ny0 * rz * bump
-            local_g = float(evaluate_surface_height(np.clip(wx, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(wz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
-            wy = local_g - 0.12 + max(0.0, nz0 + 0.15) * h_scale * bump
-            v.co = Vector(_to_blender(wx, wy, wz))
-
-        shade = 0.82 + 0.18 * ((c_idx % 3) * 0.5)
-        for f in bm.faces:
-            if all(v in vset for v in f.verts):
-                f.material_index = 0
-                f.smooth = True
-                for loop in f.loops:
-                    co = loop.vert.co
-                    loop[uv_layer].uv = (co.x * 0.95, co.y * 0.95)
-                    loop[col_layer] = (shade * 0.88, shade * 0.96, shade * 0.80, 1.0)
 
     # ------------------------------------------------------------------
     # B. Weathered Portuguese Wooden/Concrete Utility Poles + Sagging Black Overhead Power Cables!
@@ -2074,26 +2718,34 @@ def main():
     iron_dark_mat = make_pbr_mat("Nazare_Iron_Mat", base_color=(0.14, 0.15, 0.16, 1.0), roughness=0.50, metallic=0.72)
     spectator_dark_mat = make_pbr_mat("Nazare_Spectator_Mat", base_color=(0.11, 0.13, 0.16, 1.0), roughness=0.88)
 
-    # Cliff, Beach, Ocean & Authentic Coastal Scrub / Infrastructure materials
+    # Cliff, Coastal Grass, Beach, Ocean & Infrastructure materials
     cliff_mat = make_pbr_mat(
         "Nazare_Cliff_Mat",
         albedo_img=tex["rock"][0],
         normal_img=tex["rock"][1],
-        normal_strength=1.35,
+        normal_strength=1.45,
         roughness=0.90,
         roughness_img=tex["rock"][2],
         use_vertex_color=True,
     )
-    sand_mat = make_pbr_mat("Nazare_PraiaSand_Mat", base_color=(0.74, 0.66, 0.53, 1.0), roughness=0.94)
-    ocean_placeholder = make_pbr_mat("Nazare_Ocean_Mat", base_color=(0.08, 0.22, 0.28, 1.0), roughness=0.14)
-    scrub_mat = make_pbr_mat(
-        "Nazare_Scrub_Mat",
-        albedo_img=tex["scrub"][0],
-        normal_img=tex["scrub"][1],
-        normal_strength=1.45,
+    grass_mat = make_pbr_mat(
+        "Nazare_CoastalGrass_Mat",
+        albedo_img=tex["grass"][0],
+        normal_img=tex["grass"][1],
+        normal_strength=1.30,
         roughness=0.92,
+        roughness_img=tex["grass"][2],
         use_vertex_color=True,
     )
+    foliage_mat = make_pbr_mat(
+        "Nazare_CoastalFoliage_Mat",
+        base_color=(1.0, 1.0, 1.0, 1.0),
+        roughness=0.84,
+        use_vertex_color=True,
+        double_sided=True,
+    )
+    sand_mat = make_pbr_mat("Nazare_PraiaSand_Mat", base_color=(0.74, 0.66, 0.53, 1.0), roughness=0.94)
+    ocean_placeholder = make_pbr_mat("Nazare_Ocean_Mat", base_color=(0.08, 0.22, 0.28, 1.0), roughness=0.14)
     parapet_stone_mat = make_pbr_mat(
         "Nazare_ParapetStone_Mat",
         albedo_img=tex["parapet"][0],
@@ -2108,7 +2760,7 @@ def main():
     cable_black_mat = make_pbr_mat("Nazare_PowerCable_Mat", base_color=(0.06, 0.06, 0.07, 1.0), roughness=0.65)
     galv_metal_mat = make_pbr_mat("Nazare_GalvMetal_Mat", base_color=(0.58, 0.61, 0.64, 1.0), roughness=0.38, metallic=0.80)
 
-    print("2/4 Building 3D meshes (Estrada do Farol, stratified limestone halfpipes, surf vans, Forte de São Miguel, coastal scrub & utility poles)...")
+    print("2/4 Building 3D meshes (Estrada do Farol, 3D displaced craggy cliffs, Poly Haven slope-blended PBR, Geometry Nodes scatter, surf vans & Forte de São Miguel)...")
     build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat)
     build_surf_vans_and_ramp_carpentry([
         wood_mat, dark_timber_mat, steel_mat, van_white, van_glass, van_tire, chrome_mat,
@@ -2119,10 +2771,12 @@ def main():
         fort_stone_mat, fort_parapet_mat, dark_embrasure_mat, farol_red_mat,
         farol_white_mat, lantern_glow_mat, iron_dark_mat, spectator_dark_mat,
     ])
-    build_cliffs_and_praia_do_norte(cliff_mat, sand_mat)
+    cliff_obj = build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat)
+    outcrop_obj = build_craggy_rock_outcrops(cliff_mat, grass_mat)
+    build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
     build_ocean_mesh(ocean_placeholder)
     build_coastal_greenery_and_props([
-        scrub_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
+        foliage_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
     ])
 
     print("3/4 Exporting & verifying nazare_farol_lidar.json...")
@@ -2135,8 +2789,8 @@ def main():
         export_format="GLB",
         export_yup=True,
         export_image_format="JPEG",
-        export_image_quality=84,
-        export_jpeg_quality=84,
+        export_image_quality=80,
+        export_jpeg_quality=80,
         export_all_vertex_colors=True,
     )
     glb_mb = os.path.getsize(OUTPUT_GLB) / (1024 * 1024)

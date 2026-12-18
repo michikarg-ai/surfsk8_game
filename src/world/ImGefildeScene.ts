@@ -1604,7 +1604,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=3')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=4')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1999,14 +1999,14 @@ export class ImGefildeScene {
           ? this.nazareDayEnvRT.texture
           : (this.nazareDayEnvMap ?? this.goldenEnvMap);
         this.scene.environmentIntensity = 0.95;
-        // Subtle Atlantic marine storm mist matching skybox horizon seamlessly
-        this.scene.fog = new THREE.FogExp2(0x8ea3b0, 0.00095);
+        // Subtle Atlantic marine aerial perspective mist matching skybox horizon seamlessly
+        this.scene.fog = new THREE.FogExp2(0x8ea3b0, 0.00145);
         // Cool silver-blue overcast sky bounce + damp slate-asphalt/cliff ground bounce
         this.hemiLight.color.setHex(0x9fb6c8);
         this.hemiLight.groundColor.setHex(0x3f4448);
-        // Soft dramatic sunlight break through storm clouds
-        this.sunLight.color.setHex(0xe8eff5);
-        this.sunLight.position.set(-34.0, 42.0, 44.0);
+        // Dramatic oblique Atlantic sunlight grazing across the displaced craggy cliffs & boulders
+        this.sunLight.color.setHex(0xedf2f7);
+        this.sunLight.position.set(-44.0, 27.0, 38.0);
         // Cool Atlantic marine sky bounce fill
         this.fillLight.color.setHex(0x7c97ad);
         this.fillLight.position.set(24, 18, -28);
