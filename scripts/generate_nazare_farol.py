@@ -89,15 +89,19 @@ QP_X_LIP = 8.6   # top steel coping lip (3.4m wide STRICTLY CONCAVE u^2.2 transi
 QP_X_BACK = 10.4 # flat horizontal top deck behind coping
 QP_CONCAVE_EXP = 2.2  # h(u) = H * u^2.2 -> h'(0)=0, h''(u)>0 strictly concave, max slope ~1.16 at coping!
 
-# Detailed Surf Pickup / Flatbed Truck parked RIGHT ON Estrada do Farol with rideable wooden tailgate ramp planks!
+# Detailed Surf Pickup / Flatbed Truck parked RIGHT ON Estrada do Farol with continuous rideable
+# wooden ramp planks running up the rear tailgate, across the flatbed, AND up over the Cab Roof (Führerhaus)!
 ROAD_TRUCK_SPEC = {
-    "x": 2.35,          # parked cleanly in one lane, leaving the opposite lane wide open to pass
-    "z": -44.0,         # mid-upper downhill straightaway
-    "bed_h": 0.96,      # flatbed deck height above road asphalt
-    "half_w": 1.12,     # rideable ramp planks & flatbed half-width (2.24m wide!)
-    "plank_z0": -51.35, # uphill road entry of wooden ramp planks (4.7m long -> ~11.5° smooth launch!)
-    "plank_z1": -46.65, # open rear tailgate lip meeting flatbed deck
-    "bed_z1": -43.40,   # front edge of flatbed deck behind cab
+    "x": 2.35,           # parked cleanly in one lane, leaving the opposite lane wide open to pass
+    "z": -44.0,          # mid-upper downhill straightaway
+    "bed_h": 0.96,       # flatbed deck height above road asphalt
+    "cab_h": 2.08,       # wooden launch deck right atop the cab roof (Führerhaus)!
+    "half_w": 1.12,      # rideable ramp planks & flatbed half-width (2.24m wide!)
+    "plank_z0": -51.35,  # uphill road entry of rear tailgate wooden planks (4.7m -> ~11.5° smooth incline)
+    "plank_z1": -46.65,  # open rear tailgate lip meeting flatbed deck
+    "cab_ramp_z0": -45.65, # start of 2nd plank ramp climbing from flatbed up onto the Führerhaus roof
+    "cab_ramp_z1": -42.75, # top lip meeting cab roof deck (2.9m long -> ~21° smooth launch!)
+    "cab_deck_z1": -41.65, # front launch edge of Führerhaus roof deck!
 }
 
 # 3 Surf Van Pullouts + Crisp Straight Planar Wooden Ramps tucked cleanly opposite the Quarterpipes
@@ -285,20 +289,30 @@ def evaluate_surface_details(x, z):
             np.where((dz_abs <= half_l - 0.05) & (sx >= QP_X_IN + 0.05) & (sx <= QP_X_BACK + 0.15), 1.0, 0.0),
         )
 
-    # 2c. Rideable Wooden Tailgate Ramp Planks + Flatbed Deck on the Road Surf Pickup Truck!
+    # 2c. Continuous Rideable Wooden Ramp Planks: Road -> Tailgate -> Flatbed -> Cab Roof (Führerhaus) Launch!
     tx_c = ROAD_TRUCK_SPEC["x"]
     tb_h = ROAD_TRUCK_SPEC["bed_h"]
+    tc_h = ROAD_TRUCK_SPEC["cab_h"]
     th_w = ROAD_TRUCK_SPEC["half_w"]
     pz0 = ROAD_TRUCK_SPEC["plank_z0"]
     pz1 = ROAD_TRUCK_SPEC["plank_z1"]
-    bz1 = ROAD_TRUCK_SPEC["bed_z1"]
-    # Linear ramp up the wooden planks (pz0 -> pz1), flat across flatbed (pz1 -> bz1), smooth drop past cab edge
-    t_up = np.clip((z - pz0) / (pz1 - pz0), 0.0, 1.0)
-    t_dn = np.clip((bz1 + 1.45 - z) / 1.45, 0.0, 1.0)
-    truck_prof_z = np.minimum(t_up, t_dn)
+    cz0 = ROAD_TRUCK_SPEC["cab_ramp_z0"]
+    cz1 = ROAD_TRUCK_SPEC["cab_ramp_z1"]
+    cd1 = ROAD_TRUCK_SPEC["cab_deck_z1"]
+    exit_z1 = cd1 + 2.45  # smooth 2.45m front launch drop-off over hood (slope ~0.85 <= 1.45, zero wall trap!)
+
+    # Piecewise linear exact height along Z:
+    #   [pz0..pz1]: 0 -> bed_h | [pz1..cz0]: bed_h | [cz0..cz1]: bed_h -> cab_h | [cz1..cd1]: cab_h | [cd1..exit_z1]: cab_h -> 0
+    tr_h_z = np.zeros_like(z, dtype=np.float64)
+    tr_h_z = np.where((z >= pz0) & (z < pz1), tb_h * ((z - pz0) / (pz1 - pz0)), tr_h_z)
+    tr_h_z = np.where((z >= pz1) & (z < cz0), tb_h, tr_h_z)
+    tr_h_z = np.where((z >= cz0) & (z < cz1), tb_h + (tc_h - tb_h) * ((z - cz0) / (cz1 - cz0)), tr_h_z)
+    tr_h_z = np.where((z >= cz1) & (z <= cd1), tc_h, tr_h_z)
+    tr_h_z = np.where((z > cd1) & (z <= exit_z1), tc_h * ((exit_z1 - z) / (exit_z1 - cd1)), tr_h_z)
+
     dx_tr = np.abs(x - tx_c)
-    truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 1.05, 0.0, 1.0))
-    truck_ramp_y = np.where((z >= pz0) & (z <= bz1 + 1.45), tb_h * truck_prof_z * truck_lat, 0.0)
+    truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 2.15, 0.0, 1.0))
+    truck_ramp_y = tr_h_z * truck_lat
 
     # 3. Fortress Turnaround Plaza & 180° Cliffside Banked Bowl (centered at (0, 35.5))
     dx_p = x
@@ -339,7 +353,7 @@ def evaluate_surface_details(x, z):
         "rock": rock_mask,
         "ramp": ramp_mask,
         "qp_hole": qp_hole_mask,
-        "truck_ramp": np.where((z >= pz0) & (z <= bz1 + 1.45) & (dx_tr <= th_w + 1.05), 1.0, 0.0),
+        "truck_ramp": np.where((z >= pz0) & (z <= exit_z1) & (dx_tr <= th_w + 2.15), 1.0, 0.0),
         "y_base_terrain": y_base_terrain,
         "bowl": bowl_mask,
         "plaza": plaza_floor_mask,
@@ -673,28 +687,38 @@ def generate_textures():
     )
 
     # ------------------------------------------------------------------
-    # 1. Real Damp/Weathered Asphalt Road (`Estrada do Farol`, 1024x1024)
+    # 1. Crisp High-Res Poly Haven CC0 Asphalt Road (`asphalt_02`, 1024x1024)
+    #    Tiled 2x2 from real 2K CC0 asphalt PBR for razor-sharp aggregate (ZERO giant blurry pixels!)
     #    UV layout: u in [0..1] maps across road width x in [-6m..+6m]
     #      - u in [0.00..0.088]: Portuguese calçada cobblestone walkway (seaward/right shoulder)
     #      - u in [0.088..0.106]: Concrete roadside curb
     #      - u in [0.118..0.130] & [0.870..0.882]: Weathered solid white edge lines
-    #      - u in [0.491..0.509]: Crisp dashed white center road line (2 dashes / 8m tile)
+    #      - u in [0.491..0.509]: Crisp dashed white center road line (2 dashes / 6m tile)
     #      - u in [0.905..0.925]: Inland concrete curb
-    #    Roughness map: damp wet-sheen tarmac (0.36..0.52) reflecting stormy Atlantic sky!
     # ------------------------------------------------------------------
     agg = _tileable_value_noise_2d(xx * 256.0, yy * 256.0, 256, 256, seed=113)
     pebble = _tileable_value_noise_2d(xx * 128.0, yy * 128.0, 128, 128, seed=127)
     damp_macro = _tileable_fbm_2d(xx, yy, 4, 4, octaves=4, seed=101)
     damp_med = _tileable_fbm_2d(xx, yy, 12, 12, octaves=4, seed=109)
 
-    if ph_f5 is not None:
-        base_asphalt_tile = _make_seamless_photo_tile(ph_f5[530:705, 315:565], n, blend_frac=0.22, detrend=0.72, sharpen=0.35)
-        # Cool damp slate-grey tarmac tone matching frame_01 / frame_05 + crisp micro-aggregate
-        asphalt_rgb = base_asphalt_tile * 0.86 + (agg[:, :, None] - 0.5) * 0.045 + (pebble[:, :, None] - 0.5) * 0.025
-        asphalt_rgb = np.clip(asphalt_rgb, 0.0, 1.0)
+    ph_asphalt = _fetch_polyhaven_pbr("asphalt_02", target_size=512, resolution="2k")
+    if ph_asphalt is not None:
+        a_diff_512, a_nrm_512, a_rgh_512 = ph_asphalt
+        # Tile 2x2 into 1024x1024 for ultra-crisp fine mineral aggregate with zero blotchiness!
+        a_diff_tile = np.tile(a_diff_512, (2, 2, 1))
+        a_nrm_tile = np.tile(a_nrm_512, (2, 2, 1))
+        a_rgh_tile = np.tile(a_rgh_512, (2, 2))
+        # Cool damp Atlantic slate-grey tarmac grade matching stormy Nazaré overcast
+        a_luma = _rgb_luma(a_diff_tile)[:, :, None]
+        slate_tint = np.concatenate([a_luma * 0.92, a_luma * 0.98, a_luma * 1.07], axis=-1)
+        asphalt_rgb = np.clip(a_diff_tile * 0.35 + slate_tint * 0.65, 0.0, 1.0)
+        # Subtle damp darkening
+        asphalt_rgb = np.clip(asphalt_rgb * (0.84 + 0.08 * damp_macro[:, :, None]), 0.0, 1.0)
     else:
-        base_a = 0.34 + 0.06 * damp_macro + 0.05 * damp_med + 0.045 * (agg - 0.5)
-        asphalt_rgb = np.stack([base_a * 0.96, base_a * 1.00, base_a * 1.05], axis=-1)
+        a_nrm_tile = None
+        a_rgh_tile = None
+        base_a = 0.31 + 0.05 * damp_macro + 0.04 * damp_med + 0.055 * (agg - 0.5) + 0.03 * (pebble - 0.5)
+        asphalt_rgb = np.stack([base_a * 0.94, base_a * 0.99, base_a * 1.06], axis=-1)
 
     # Subtle darkened damp tire tracks along both lanes (u ~ 0.30 and u ~ 0.70)
     tire_l = np.exp(-((xx - 0.30) ** 2) / 0.0045)
@@ -702,9 +726,12 @@ def generate_textures():
     tire_mask = np.clip(tire_l + tire_r, 0.0, 1.0)
     asphalt_rgb = asphalt_rgb * (1.0 - 0.08 * tire_mask[:, :, None])
 
-    # Damp wet-sheen roughness map (0.36..0.54 on road, smoother/wetter in tire tracks & puddles!)
+    # Damp wet-sheen roughness map (0.36..0.58 on road, smoother/wetter in tire tracks & puddles!)
     puddle_mask = np.clip((damp_macro * 0.65 + damp_med * 0.35 - 0.48) * 3.0, 0.0, 1.0)
-    road_rough = 0.50 - 0.12 * puddle_mask - 0.07 * tire_mask + 0.05 * (agg - 0.5)
+    if a_rgh_tile is not None:
+        road_rough = np.clip(a_rgh_tile * 0.62 + 0.08 - 0.10 * puddle_mask - 0.06 * tire_mask, 0.34, 0.78)
+    else:
+        road_rough = 0.50 - 0.12 * puddle_mask - 0.07 * tire_mask + 0.05 * (agg - 0.5)
     road_height = 0.45 * _rgb_luma(asphalt_rgb) + 0.35 * agg + 0.20 * pebble
 
     # Portuguese calçada cobblestone walkway on seaward/right shoulder (u in [0.00..0.088])
@@ -749,19 +776,23 @@ def generate_textures():
     asphalt_rgh = _make_blender_image("Nazare_Asphalt_Rgh", _gray_to_rgba(np.clip(road_rough, 0.36, 0.85)), is_data=True)
 
     # ------------------------------------------------------------------
-    # 2. Fortress Turnaround Plaza Weathered Damp Asphalt (1024x1024)
-    #    Seamless photo-extracted damp tarmac (no road stripes)
+    # 2. Fortress Turnaround Plaza & Roadside Shoulder Aprons (512x512 tiled at 2m/tile = 256 px/m!)
+    #    Crisp Poly Haven CC0 `asphalt_02` PBR (zero stretched smears, zero road stripes!)
     # ------------------------------------------------------------------
-    if ph_f5 is not None:
-        plaza_base = _make_seamless_photo_tile(ph_f5[530:705, 315:565], n, blend_frac=0.22, detrend=0.72, sharpen=0.35)
-        plaza_rgb = np.clip(plaza_base * 0.88 + (agg[:, :, None] - 0.5) * 0.04, 0.0, 1.0)
+    if ph_asphalt is not None:
+        a_diff_p, a_nrm_p, a_rgh_p = ph_asphalt
+        a_luma_p = _rgb_luma(a_diff_p)[:, :, None]
+        slate_p = np.concatenate([a_luma_p * 0.94, a_luma_p * 0.98, a_luma_p * 1.05], axis=-1)
+        plaza_rgb = np.clip((a_diff_p * 0.35 + slate_p * 0.65) * 0.86, 0.0, 1.0)
+        plaza_nrm_rgba = _rgb_to_rgba(a_nrm_p)
+        plaza_rough = np.clip(a_rgh_p * 0.66 + 0.10, 0.38, 0.80)
     else:
-        p_base = 0.36 + 0.07 * damp_macro + 0.05 * damp_med + 0.04 * (agg - 0.5)
-        plaza_rgb = np.stack([p_base * 0.97, p_base * 0.99, p_base * 1.03], axis=-1)
-    plaza_rough = np.clip(0.52 - 0.10 * puddle_mask + 0.06 * (agg - 0.5), 0.40, 0.68)
-    plaza_h = 0.50 * _rgb_luma(plaza_rgb) + 0.50 * agg
+        p_base = 0.34 + 0.06 * damp_macro[::2, ::2] + 0.05 * damp_med[::2, ::2] + 0.05 * (agg[::2, ::2] - 0.5)
+        plaza_rgb = np.stack([p_base * 0.96, p_base * 0.99, p_base * 1.04], axis=-1)
+        plaza_nrm_rgba = _height_to_normal_rgba(0.50 * _rgb_luma(plaza_rgb) + 0.50 * agg[::2, ::2], 1.8)
+        plaza_rough = np.clip(0.52 + 0.06 * (agg[::2, ::2] - 0.5), 0.40, 0.68)
     plaza_alb = _make_blender_image("Nazare_PlazaAsphalt_Alb", _rgb_to_rgba(plaza_rgb))
-    plaza_nrm = _make_blender_image("Nazare_PlazaAsphalt_Nrm", _height_to_normal_rgba(plaza_h, 1.8), is_data=True)
+    plaza_nrm = _make_blender_image("Nazare_PlazaAsphalt_Nrm", plaza_nrm_rgba, is_data=True)
     plaza_rgh = _make_blender_image("Nazare_PlazaAsphalt_Rgh", _gray_to_rgba(plaza_rough), is_data=True)
 
     # ------------------------------------------------------------------
@@ -1056,7 +1087,18 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
             row.append(v)
         verts.append(row)
 
-    # Material indices: 0 = road asphalt, 1 = stratified limestone rock, 2 = plaza asphalt, 3 = ramp wood
+    # Precompute crisp axis-aligned rectangular shoulder pocket mask for all 7 Quarterpipes & 3 Van Pullouts
+    # so the shoulder/rock seam is 100% straight along grid lines (ZERO jagged diagonal sawtooth teeth!)
+    def _is_in_shoulder_pocket(qx, qz):
+        for qp in QUARTERPIPE_SPECS:
+            if (qx * qp["side"] > 5.8) and (abs(qz - qp["z_center"]) <= 0.5 * qp["length"] + 1.4):
+                return True
+        for spec in PULLOUT_SPECS:
+            if (qx * spec["side"] > 5.8) and (abs(qz - spec["z_center"]) <= 5.8):
+                return True
+        return False
+
+    # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder asphalt, 3 = ramp wood
     for iz in range(LIDAR_NZ - 1):
         for ix in range(LIDAR_NX - 1):
             v00 = verts[iz][ix]
@@ -1067,19 +1109,23 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
             f = bm.faces.new((v00, v01, v11, v10))
             f.smooth = True
 
+            qx = 0.5 * (XX[iz, ix] + XX[iz, ix + 1])
+            qz = 0.5 * (ZZ[iz, ix] + ZZ[iz + 1, ix])
             m_ramp = masks["ramp"][iz, ix]
-            m_rock = masks["rock"][iz, ix]
             m_plaza = masks["plaza"][iz, ix]
             m_bowl = masks["bowl"][iz, ix]
 
             if m_ramp > 0.5:
                 f.material_index = 3
-            elif m_rock > 0.28 and m_plaza < 0.5:
-                f.material_index = 1
             elif m_plaza > 0.45 or m_bowl > 0.35:
                 f.material_index = 2
-            else:
+            elif abs(qx) <= 6.0:
                 f.material_index = 0
+            elif _is_in_shoulder_pocket(qx, qz):
+                # Crisp axis-aligned shoulder/apron pad under & beside Quarterpipes and Surf Vans (ZERO UV clamping!)
+                f.material_index = 2
+            else:
+                f.material_index = 1
 
             for loop in f.loops:
                 vx = loop.vert.co.x
@@ -1087,16 +1133,15 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                 vy = loop.vert.co.z
 
                 if f.material_index == 0:
-                    # Road-aligned UV: u = [0..1] across road width (-6m..+6m), v = 1 tile per 8m downhill
-                    # Maps dashed white centerline at x=0, solid white edges, concrete curbs & seaward calçada walkway!
+                    # Road-aligned UV strictly within [-6m..+6m], v = 1 crisp tile per 6m downhill!
                     u_road = max(0.0, min(1.0, (vx + 6.0) / 12.0))
-                    loop[uv_layer].uv = (u_road, vz / 8.0)
+                    loop[uv_layer].uv = (u_road, vz / 6.0)
                     loop[col_layer] = (0.97, 0.98, 1.00, 1.0)
 
                 elif f.material_index == 1:
                     # Stratified limestone rock halfpipe: horizontal elevation-aligned UVs!
                     # so sedimentary bands run naturally horizontally along the rock walls!
-                    loop[uv_layer].uv = ((vx + vz) * 0.12, vy * 0.30)
+                    loop[uv_layer].uv = ((vx + vz) * 0.14, vy * 0.30)
                     rel_h = max(0.0, min(1.0, (vy - float(evaluate_road_base_y(vz))) / 2.2))
                     # Subtle sunlit cream-tan top crest, slightly cooler weathered rock base
                     loop[col_layer] = (
@@ -1107,19 +1152,22 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                     )
 
                 elif f.material_index == 2:
-                    # Fortress Turnaround Plaza & Banked Bowl: realistic weathered grey asphalt
-                    # floor transitioning to pale dusty coastal concrete/limestone on banked bowl rim!
-                    loop[uv_layer].uv = (vx * 0.13, vz * 0.13)
-                    bowl_t = max(0.0, min(1.0, vy / 1.95))
-                    r_isl = math.hypot(vx, vz - PLAZA_CENTER_Z)
-                    island_t = max(0.0, min(1.0, (3.6 - r_isl) / 1.4)) * (1.0 if vz > 28.0 else 0.0)
-                    concrete_t = max(bowl_t * 0.72, island_t * 0.55)
-                    loop[col_layer] = (
-                        0.86 + 0.13 * concrete_t,
-                        0.87 + 0.11 * concrete_t,
-                        0.89 + 0.05 * concrete_t,
-                        1.0,
-                    )
+                    # Uniform world-space metric UVs (2m per 512px tile -> 256 px/m, ZERO stretching!)
+                    # Used on Fortress Plaza, Banked Bowl & all Quarterpipe/Pullout shoulder aprons!
+                    loop[uv_layer].uv = (vx * 0.50, vz * 0.50)
+                    if vz > 24.0:
+                        bowl_t = max(0.0, min(1.0, vy / 1.95))
+                        r_isl = math.hypot(vx, vz - PLAZA_CENTER_Z)
+                        island_t = max(0.0, min(1.0, (3.6 - r_isl) / 1.4)) * (1.0 if vz > 28.0 else 0.0)
+                        concrete_t = max(bowl_t * 0.72, island_t * 0.55)
+                        loop[col_layer] = (
+                            0.86 + 0.13 * concrete_t,
+                            0.87 + 0.11 * concrete_t,
+                            0.89 + 0.05 * concrete_t,
+                            1.0,
+                        )
+                    else:
+                        loop[col_layer] = (0.92, 0.93, 0.95, 1.0)
                 else:
                     loop[uv_layer].uv = (vx * 0.25, vz * 0.25)
                     loop[col_layer] = (0.94, 0.91, 0.86, 1.0)
@@ -1610,15 +1658,18 @@ def build_surf_vans_and_ramp_carpentry(mats):
 
     # ------------------------------------------------------------------
     # Detailed European Surf Pickup / Flatbed Truck Parked RIGHT ON Estrada do Farol
-    # with Wide Rideable Wooden Tailgate Ramp Planks!
+    # with Continuous Rideable Wooden Ramp Planks up the Tailgate, Flatbed & Over the Cab Roof (Führerhaus)!
     # ------------------------------------------------------------------
     tr_x = ROAD_TRUCK_SPEC["x"]
     tr_z = ROAD_TRUCK_SPEC["z"]
     tr_bed_h = ROAD_TRUCK_SPEC["bed_h"]
+    tr_cab_h = ROAD_TRUCK_SPEC["cab_h"]
     tr_hw = ROAD_TRUCK_SPEC["half_w"]
     pz0 = ROAD_TRUCK_SPEC["plank_z0"]
     pz1 = ROAD_TRUCK_SPEC["plank_z1"]
-    bz1 = ROAD_TRUCK_SPEC["bed_z1"]
+    cz0 = ROAD_TRUCK_SPEC["cab_ramp_z0"]
+    cz1 = ROAD_TRUCK_SPEC["cab_ramp_z1"]
+    cd1 = ROAD_TRUCK_SPEC["cab_deck_z1"]
 
     tr_y = float(evaluate_road_base_y(tr_z))
     y_tr_fwd = float(evaluate_road_base_y(tr_z + 1.5))
@@ -1633,7 +1684,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
     _add_box(tr_bm, (0.0, 0.46, 2.84), (0.52, 0.12, 0.02), mat_idx=16)  # front plate
     _add_box(tr_bm, (0.0, 0.44, -2.77), (0.52, 0.12, 0.02), mat_idx=16) # rear plate
 
-    # 2. Sculpted Two-Tone Coastal Blue & Cream Pickup Cab (local z: +0.62 .. +2.72)
+    # 2. Sculpted Two-Tone Coastal Blue & Cream Pickup Cab (Führerhaus, local z: +0.62 .. +2.72)
     cab_lower = [
         (0.42, 0.62),
         (0.42, 2.60),
@@ -1648,13 +1699,13 @@ def build_surf_vans_and_ramp_carpentry(mats):
         (1.22, 2.52),
         (1.36, 2.34),
         (1.94, 1.88),
-        (2.04, 1.62),
-        (2.04, 0.72),
+        (2.02, 1.62),
+        (2.02, 0.72),
     ]
     _add_extruded_van_section(
         tr_bm,
         cab_upper,
-        lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.82)),
+        lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.80)),
         mat_idx=3,
         smooth=False,
     )
@@ -1674,10 +1725,11 @@ def build_surf_vans_and_ramp_carpentry(mats):
         _add_box(tr_bm, (hx * 0.72, 0.90, 2.745), (0.28, 0.22, 0.06), mat_idx=13)
         _add_box(tr_bm, (hx * 0.92, 0.90, 2.725), (0.12, 0.21, 0.06), mat_idx=14)
         _add_box(tr_bm, (hx * 0.94, 0.72, -2.67), (0.20, 0.26, 0.06), mat_idx=15)
-    # Cab roof surf rack + yellow big-wave surfboard
-    _add_box(tr_bm, (0.0, 2.11, 1.18), (1.56, 0.035, 0.045), mat_idx=5)
-    _add_box(tr_bm, (0.0, 2.11, 1.68), (1.56, 0.035, 0.045), mat_idx=5)
-    _add_big_wave_surfboard(tr_bm, 0.0, 2.17, 1.35, 2.45, 0.48, 0.072, 7, 1, 5)
+    # Heavy-duty tubular steel cab roof rack supporting the overhead wooden launch deck!
+    for rx_rack in (-0.82, 0.82):
+        _add_box(tr_bm, (rx_rack, 2.04, 1.32), (0.05, 0.06, 1.35), mat_idx=5)
+    for rz_rack in (0.78, 1.32, 1.86):
+        _add_box(tr_bm, (0.0, 2.04, rz_rack), (1.82, 0.05, 0.06), mat_idx=5)
 
     # 3. Rideable Flatbed Cargo Deck (local z: -2.65 .. +0.60, exact height = tr_bed_h = 0.96m!)
     _add_box(tr_bm, (0.0, tr_bed_h - 0.05, -1.025), (tr_hw * 2.0, 0.10, 3.28), mat_idx=0)
@@ -1687,6 +1739,8 @@ def build_surf_vans_and_ramp_carpentry(mats):
         _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.24, -1.025), (0.09, 0.04, 3.32), mat_idx=2)
     # Open fold-down rear tailgate hinged horizontally at rear edge (local z: -2.65 .. -3.10)
     _add_box(tr_bm, (0.0, tr_bed_h - 0.08, -2.86), (tr_hw * 2.0, 0.08, 0.44), rot_euler=(-0.18, 0.0, 0.0), mat_idx=10)
+    # Yellow big-wave surfboard strapped cleanly to the OUTSIDE right side rail of the flatbed (100% clear of the ramp planks!)
+    _add_big_wave_surfboard(tr_bm, tr_hw + 0.18, tr_bed_h + 0.06, -1.05, 2.45, 0.14, 0.42, 7, 1, 5)
 
     # 4. 4 Detailed Multi-Piece Wheels grounded at y = 0.0!
     for side_s in (-1, 1):
@@ -1712,32 +1766,52 @@ def build_surf_vans_and_ramp_carpentry(mats):
             pass
     tr_bm.free()
 
-    # 5. Wide Rideable Wooden Tailgate Ramp Planks (3 sturdy birch planks leaning from road pz0 -> tailgate pz1!)
-    y_p0 = float(evaluate_road_base_y(pz0))
-    y_p1 = float(evaluate_road_base_y(pz1)) + tr_bed_h
-    plank_len = math.hypot(pz1 - pz0, y_p1 - y_p0)
-    plank_pitch = math.atan2(y_p0 - y_p1, pz1 - pz0)
-    p_mid_y = 0.5 * (y_p0 + y_p1)
-    p_mid_z = 0.5 * (pz0 + pz1)
+    # 5. Continuous Rideable Wooden Ramp Planks:
+    #    Section A: Road (pz0=-51.35) -> Rear Tailgate (pz1=-46.65) [0.00m -> 0.96m]
+    #    Section B: Flatbed (cz0=-45.65) -> Cab Roof / Führerhaus (cz1=-42.75) [0.96m -> 2.08m]
+    #    Section C: Cab Roof Launch Deck (cz1=-42.75 .. cd1=-41.65) [2.08m flat launch deck!]
+    def _add_plank_run(z_start, y_rel_start, z_end, y_rel_end, width_half):
+        ya = float(evaluate_road_base_y(z_start)) + y_rel_start
+        yb = float(evaluate_road_base_y(z_end)) + y_rel_end
+        seg_l = math.hypot(z_end - z_start, yb - ya)
+        seg_pitch = math.atan2(ya - yb, z_end - z_start)
+        ym = 0.5 * (ya + yb)
+        zm = 0.5 * (z_start + z_end)
+        pw = (width_half * 2.0 - 0.08) / 3.0
+        for p_idx in range(3):
+            px = tr_x - width_half + 0.04 + pw * (p_idx + 0.5)
+            p_verts = _add_box(bm, (px, ym - 0.035, zm), (pw - 0.03, 0.07, seg_l + 0.04), rot_euler=(seg_pitch, 0.0, 0.0), mat_idx=0)
+            pvset = set(p_verts)
+            for f in bm.faces:
+                if all(v in pvset for v in f.verts):
+                    for loop in f.loops:
+                        co = loop.vert.co
+                        loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.32)
+        for side_s in (-1, 1):
+            _add_box(bm, (tr_x + side_s * (width_half - 0.03), ym + 0.03, zm), (0.07, 0.09, seg_l + 0.04), rot_euler=(seg_pitch, 0.0, 0.0), mat_idx=1)
+        return ya, yb, ym, zm
 
-    # 3 wide side-by-side wooden ramp boards with crisp dark gaps + timber side edge rails + steel entry plate!
-    plank_w = (tr_hw * 2.0 - 0.08) / 3.0
-    for p_idx in range(3):
-        px = tr_x - tr_hw + 0.04 + plank_w * (p_idx + 0.5)
-        p_verts = _add_box(bm, (px, p_mid_y - 0.035, p_mid_z), (plank_w - 0.03, 0.07, plank_len), rot_euler=(plank_pitch, 0.0, 0.0), mat_idx=0)
-        pvset = set(p_verts)
-        for f in bm.faces:
-            if all(v in pvset for v in f.verts):
-                for loop in f.loops:
-                    co = loop.vert.co
-                    loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.32)
-    # Dark timber side edge cleats & underside support struts
+    # Section A: Road -> Tailgate
+    y_a0, y_a1, y_am, z_am = _add_plank_run(pz0, 0.0, pz1, tr_bed_h, tr_hw)
     for side_s in (-1, 1):
-        _add_box(bm, (tr_x + side_s * (tr_hw - 0.03), p_mid_y + 0.03, p_mid_z), (0.07, 0.09, plank_len), rot_euler=(plank_pitch, 0.0, 0.0), mat_idx=1)
-        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), y_p1 - tr_bed_h * 0.55, pz1 - 0.45), (0.10, tr_bed_h * 0.90, 0.10), mat_idx=1)
-        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), p_mid_y - 0.28, p_mid_z), (0.10, 0.48, 0.10), mat_idx=1)
-    # Crisp steel entry threshold plate flush with road asphalt
-    _add_box(bm, (tr_x, y_p0 + 0.012, pz0 + 0.12), (tr_hw * 2.0, 0.024, 0.28), mat_idx=2)
+        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), y_a1 - tr_bed_h * 0.55, pz1 - 0.45), (0.10, tr_bed_h * 0.90, 0.10), mat_idx=1)
+        _add_box(bm, (tr_x + side_s * (tr_hw - 0.14), y_am - 0.28, z_am), (0.10, 0.48, 0.10), mat_idx=1)
+    _add_box(bm, (tr_x, y_a0 + 0.012, pz0 + 0.12), (tr_hw * 2.0, 0.024, 0.28), mat_idx=2)
+
+    # Section B: Flatbed -> Cab Roof (Führerhaus)
+    y_b0, y_b1, y_bm, z_bm = _add_plank_run(cz0, tr_bed_h, cz1, tr_cab_h, tr_hw * 0.94)
+    # Sturdy timber A-frame support struts resting cleanly on the flatbed under the cab ramp!
+    for side_s in (-1, 1):
+        bed_y_mid = float(evaluate_road_base_y(z_bm)) + tr_bed_h
+        strut_h = max(0.25, (y_bm - 0.05) - bed_y_mid)
+        _add_box(bm, (tr_x + side_s * (tr_hw * 0.82), bed_y_mid + strut_h * 0.5, z_bm), (0.10, strut_h, 0.10), mat_idx=1)
+        bed_y_front = float(evaluate_road_base_y(cz1 - 0.65)) + tr_bed_h
+        strut_hf = max(0.35, (y_b1 - 0.22) - bed_y_front)
+        _add_box(bm, (tr_x + side_s * (tr_hw * 0.82), bed_y_front + strut_hf * 0.5, cz1 - 0.65), (0.10, strut_hf, 0.10), mat_idx=1)
+
+    # Section C: Cab Roof (Führerhaus) Launch Deck + Steel Launch Lip!
+    _, y_c1, _, _ = _add_plank_run(cz1, tr_cab_h, cd1, tr_cab_h, tr_hw * 0.94)
+    _add_box(bm, (tr_x, y_c1 + 0.015, cd1), (tr_hw * 1.88, 0.04, 0.10), mat_idx=2)
 
     # Recalculate outward normals across all vans, Quarterpipes & road truck ramp so zero faces are ever backface-culled!
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
