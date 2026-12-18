@@ -955,6 +955,63 @@ export class FlowLineChallenge {
   ];
 
   /**
+   * 3 Tailored Nazaré Farol (`nazare_farol`) Downhill Surfskate Flow Lines:
+   * - Tier 0: Estrada do Farol Wall-to-Wall Downhill Carve
+   * - Tier 1: Surf Van Kicker Run into Forte de São Miguel Plaza
+   * - Tier 2: Full Nazaré Farol Downhill + 180° Fortress Bowl Rally
+   */
+  public static readonly NAZARE_WAYPOINTS_TIER_0: readonly THREE.Vector2[] = [
+    new THREE.Vector2(0.0, -39.0),
+    new THREE.Vector2(4.2, -33.0),
+    new THREE.Vector2(7.6, -26.5),
+    new THREE.Vector2(3.0, -19.5),
+    new THREE.Vector2(-6.5, -13.0),
+    new THREE.Vector2(-7.8, -6.5),
+    new THREE.Vector2(-1.5, 1.0),
+    new THREE.Vector2(7.0, 8.0),
+    new THREE.Vector2(2.0, 16.0),
+    new THREE.Vector2(-5.5, 24.0),
+    new THREE.Vector2(-8.5, 34.0),
+    new THREE.Vector2(0.0, 44.0),
+    new THREE.Vector2(9.2, 37.0),
+  ];
+
+  public static readonly NAZARE_WAYPOINTS_TIER_1: readonly THREE.Vector2[] = [
+    new THREE.Vector2(-1.5, -40.0),
+    new THREE.Vector2(-6.9, -28.0),
+    new THREE.Vector2(-6.9, -21.0),
+    new THREE.Vector2(-1.0, -14.0),
+    new THREE.Vector2(7.0, -6.5),
+    new THREE.Vector2(7.0, 1.5),
+    new THREE.Vector2(0.5, 8.5),
+    new THREE.Vector2(-7.0, 15.5),
+    new THREE.Vector2(-4.5, 25.0),
+    new THREE.Vector2(-10.5, 35.5),
+    new THREE.Vector2(-5.0, 44.5),
+    new THREE.Vector2(4.5, 44.5),
+    new THREE.Vector2(10.5, 35.5),
+    new THREE.Vector2(4.5, 28.0),
+  ];
+
+  public static readonly NAZARE_WAYPOINTS_TIER_2: readonly THREE.Vector2[] = [
+    new THREE.Vector2(0.0, -40.5),
+    new THREE.Vector2(7.8, -33.5),
+    new THREE.Vector2(-6.9, -24.5),
+    new THREE.Vector2(8.0, -14.5),
+    new THREE.Vector2(7.0, -2.0),
+    new THREE.Vector2(-8.0, 6.5),
+    new THREE.Vector2(-7.0, 15.5),
+    new THREE.Vector2(7.5, 23.0),
+    new THREE.Vector2(11.5, 34.5),
+    new THREE.Vector2(6.5, 44.5),
+    new THREE.Vector2(0.0, 46.0),
+    new THREE.Vector2(-7.0, 44.5),
+    new THREE.Vector2(-11.5, 35.0),
+    new THREE.Vector2(-4.0, 29.0),
+    new THREE.Vector2(0.0, 35.5),
+  ];
+
+  /**
    * 3 Tailored Dogtown Backyard (`dogtown_pool`) Flow Lines:
    * - Tier 0: Kidney Pool Wall-to-Wall Carve (sweeping high up the turquoise shallow & deep walls)
    * - Tier 1: Backyard DIY Street Line (Porch Roll-In -> Picnic Table -> DIY Kicker -> Brick Planter Bank -> East Wall-Bank)
@@ -1556,6 +1613,11 @@ export class FlowLineChallenge {
       if (tier === 0) return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_0;
       if (tier === 1) return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_1;
       return FlowLineChallenge.DOGTOWN_WAYPOINTS_TIER_2;
+    }
+    if (parkId === 'nazare_farol') {
+      if (tier === 0) return FlowLineChallenge.NAZARE_WAYPOINTS_TIER_0;
+      if (tier === 1) return FlowLineChallenge.NAZARE_WAYPOINTS_TIER_1;
+      return FlowLineChallenge.NAZARE_WAYPOINTS_TIER_2;
     }
     // Default to im_gefilde
     if (tier === 0) return FlowLineChallenge.WAYPOINTS_2D.slice(0, 45);

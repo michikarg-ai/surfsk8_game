@@ -147,6 +147,14 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     modelUrl: 'models/dogtown_pool_game.glb',
     lidarUrl: 'models/dogtown_pool_lidar.json',
   },
+  {
+    id: 'nazare_farol',
+    name: 'NAZARÉ FAROL',
+    subtitle: 'Estrada do Farol • Big-Wave Cliffs',
+    thumbUrl: 'textures/nazare_farol_thumb.png?v=1',
+    modelUrl: 'models/nazare_farol_game.glb',
+    lidarUrl: 'models/nazare_farol_lidar.json',
+  },
 ];
 
 export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
@@ -199,6 +207,9 @@ export class LandingPage {
     }
     if (p === 'dogtown_pool' || p === 'dogtown' || p === 'dogtown_backyard' || p === '3') {
       return 3;
+    }
+    if (p === 'nazare_farol' || p === 'nazare' || p === 'farol' || p === '4') {
+      return 4;
     }
     return 0;
   })();
@@ -517,6 +528,8 @@ export class LandingPage {
 
   private getParkRegionTag(parkId: string): string {
     switch (parkId) {
+      case 'nazare_farol':
+        return 'PT';
       case 'dogtown_pool':
         return 'LA 75';
       case 'pacifica_bowl':
@@ -583,7 +596,7 @@ export class LandingPage {
 
   private updateLandingBackground(parkId: string): void {
     const bgPath =
-      parkId === 'pacifica_bowl' || parkId === 'dogtown_pool'
+      parkId === 'pacifica_bowl' || parkId === 'dogtown_pool' || parkId === 'nazare_farol'
         ? PACIFICA_LANDING_BG
         : DEFAULT_LANDING_BG;
     const bgUrl = resolveAssetUrl(bgPath);

@@ -354,7 +354,8 @@ class SurfskateMunichGame {
     const initialAtmosphere: AtmosphereMode =
       initialParkId === 'airport_skatepark' ||
       initialParkId === 'pacifica_bowl' ||
-      initialParkId === 'dogtown_pool'
+      initialParkId === 'dogtown_pool' ||
+      initialParkId === 'nazare_farol'
         ? 'golden_hour'
         : 'night';
     this.worldScene.setAtmosphereMode(initialAtmosphere);
@@ -365,7 +366,8 @@ class SurfskateMunichGame {
     this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(this.landingPage.getSelectedPark().id === 'dogtown_pool');
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
-    this.parkCrew.rootGroup.visible = initialParkId !== 'dogtown_pool';
+    this.parkCrew.rootGroup.visible =
+      initialParkId !== 'dogtown_pool' && initialParkId !== 'nazare_farol';
     this.afterHoursWanted = new AfterHoursWanted(this.scene, this.parkSurface, initialSpecialParkId);
     this.afterHoursWanted.setNightMode(initialAtmosphere === 'night');
     this.hud.setParkTheme(initialSpecialParkId);
@@ -401,6 +403,9 @@ class SurfskateMunichGame {
       this.controller.setSpawn(15.5, -18.8, 2.88);
     } else if (parkId === 'dogtown_pool') {
       this.controller.setSpawn(12.6, -7.2, 2.35);
+    } else if (parkId === 'nazare_farol') {
+      // Top of Estrada do Farol facing straight downhill (+Z, heading = Math.PI) toward Forte de São Miguel Arcanjo
+      this.controller.setSpawn(0.0, -44.0, Math.PI);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
@@ -427,7 +432,7 @@ class SurfskateMunichGame {
     const normParkId = this.normalizeSpecialParkId(parkId);
     const crewNpcId = this.getCrewNpcIdForPark(normParkId);
     this.parkCrew.setPark(normParkId, this.parkSurface);
-    this.parkCrew.rootGroup.visible = parkId !== 'dogtown_pool';
+    this.parkCrew.rootGroup.visible = parkId !== 'dogtown_pool' && parkId !== 'nazare_farol';
     this.afterHoursWanted.setPark(normParkId, this.parkSurface);
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
@@ -1960,7 +1965,10 @@ class SurfskateMunichGame {
       ) {
         this.dogtownNeighbor.notifyAirLanding(prevAirTime);
       }
-      if (this.parkSurface.getParkId() !== 'dogtown_pool') {
+      if (
+        this.parkSurface.getParkId() !== 'dogtown_pool' &&
+        this.parkSurface.getParkId() !== 'nazare_farol'
+      ) {
         const crewState = this.parkCrew.update(dt, this.controller.position, this.controller.speed);
         this.hud.updateCrewInteract(
           crewState.canInteract,

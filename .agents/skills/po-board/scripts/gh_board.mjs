@@ -116,7 +116,7 @@ function checkDefinitionOfReady(issueNumber) {
 
 function getProjectMetadata() {
   const query = `
-    query($owner: String!, $number: Int!) {
+    query($owner: String!, $number: Int!, $cursor: String) {
       user(login: $owner) {
         projectV2(number: $number) {
           id
@@ -133,7 +133,11 @@ function getProjectMetadata() {
               }
             }
           }
-          items(first: 100) {
+          items(first: 100, after: $cursor) {
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
             nodes {
               id
               fieldValueByName(name: "Status") {
@@ -156,23 +160,43 @@ function getProjectMetadata() {
       }
     }
   `;
-  const out = runGhArgs([
-    'api',
-    'graphql',
-    '-f',
-    `query=${query}`,
-    '-F',
-    `owner=${OWNER}`,
-    '-F',
-    `number=${PROJECT_NUMBER}`,
-  ]);
-  if (!out) return null;
-  try {
-    const parsed = JSON.parse(out);
-    return parsed?.data?.user?.projectV2 || null;
-  } catch {
-    return null;
+  let project = null;
+  const allNodes = [];
+  let cursor = null;
+  while (true) {
+    const args = [
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `owner=${OWNER}`,
+      '-F',
+      `number=${PROJECT_NUMBER}`,
+    ];
+    if (cursor) {
+      args.push('-f', `cursor=${cursor}`);
+    }
+    const out = runGhArgs(args);
+    if (!out) return project;
+    try {
+      const parsed = JSON.parse(out);
+      const pv2 = parsed?.data?.user?.projectV2;
+      if (!pv2) return project;
+      if (!project) project = pv2;
+      const nodes = pv2.items?.nodes || [];
+      allNodes.push(...nodes);
+      const pageInfo = pv2.items?.pageInfo;
+      if (!pageInfo?.hasNextPage || !pageInfo?.endCursor) break;
+      cursor = pageInfo.endCursor;
+    } catch {
+      return project;
+    }
   }
+  if (project) {
+    project.items = { nodes: allNodes };
+  }
+  return project;
 }
 
 async function cmdList() {

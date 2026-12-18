@@ -88,7 +88,9 @@ export class ParkSurface {
           ? 'pacifica_bowl'
           : url.includes('dogtown')
             ? 'dogtown_pool'
-            : 'im_gefilde');
+            : url.includes('nazare')
+              ? 'nazare_farol'
+              : 'im_gefilde');
     this.parkId = targetParkId;
     try {
       const resp = await fetch(resolveAssetUrl(url));
@@ -245,7 +247,9 @@ export class ParkSurface {
           ? h > 0.55
           : this.parkId === 'dogtown_pool'
             ? (h < -0.05 && h > -0.55) || h > 0.55
-            : h > 0.35;
+            : this.parkId === 'nazare_farol'
+              ? (z > 24.5 && h > 1.15) || (z <= 24.5 && Math.abs(x) > 7.8)
+              : h > 0.35;
 
     return {
       height: h,
@@ -278,6 +282,15 @@ export class ParkSurface {
   }
 
   private getZoneName(x: number, z: number, h: number): string {
+    if (this.parkId === 'nazare_farol') {
+      if (z > 24.5) return 'Forte de São Miguel Plaza';
+      const inUpperWest = x < -5.0 && z >= -29.5 && z <= -18.5;
+      const inMidEast = x > 5.0 && z >= -7.5 && z <= 3.5;
+      const inLowerWest = x < -5.0 && z >= 10.5 && z <= 20.5;
+      if (inUpperWest || inMidEast || inLowerWest) return 'Surf Van Pullout';
+      if (Math.abs(x) > 5.8) return 'Limestone Rock Halfpipe';
+      return 'Estrada do Farol';
+    }
     if (this.parkId === 'dogtown_pool') {
       if (h < -0.15) {
         return x < 0.4 ? 'Dogtown Deep End (-3.15m)' : 'Dogtown Shallow End';

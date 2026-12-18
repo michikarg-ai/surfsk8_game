@@ -580,8 +580,15 @@ export class ImGefildeScene {
     return rt;
   }
 
-  private createPacificaOceanMaterial(): THREE.ShaderMaterial {
+  private createPacificaOceanMaterial(options?: {
+    waterY?: number;
+    swellScale?: number;
+    isNazare?: boolean;
+  }): THREE.ShaderMaterial {
     const isNight = this.mode === 'night';
+    const waterY = options?.waterY ?? -0.46;
+    const swellScale = options?.swellScale ?? 1.0;
+    const isNazare = options?.isNazare ? 1.0 : 0.0;
     return new THREE.ShaderMaterial({
       side: THREE.FrontSide,
       transparent: true,
@@ -591,6 +598,9 @@ export class ImGefildeScene {
         uTime: { value: this.pacificaTimeUniform.value },
         uWaveTime: { value: this.pacificaOceanWaveTime },
         uBigSwellFactor: this.pacificaBigSwellUniform,
+        uWaterY: { value: waterY },
+        uSwellScale: { value: swellScale },
+        uIsNazare: { value: isNazare },
         uSunDir: {
           value: (isNight
             ? ImGefildeScene.PACIFICA_MOON_DIR
@@ -600,8 +610,8 @@ export class ImGefildeScene {
         uMoonDir: { value: ImGefildeScene.PACIFICA_MOON_DIR.clone() },
         uSunColor: { value: new THREE.Color(isNight ? 0x8ab8f0 : 0xffb874) },
         uSkyHorizonColor: { value: new THREE.Color(isNight ? 0x081122 : 0xb4704c) },
-        uShallowColor: { value: new THREE.Color(isNight ? 0x072638 : 0x168d89) },
-        uDeepColor: { value: new THREE.Color(isNight ? 0x030e1c : 0x0a3952) },
+        uShallowColor: { value: new THREE.Color(isNight ? 0x072638 : isNazare > 0.5 ? 0x117a82 : 0x168d89) },
+        uDeepColor: { value: new THREE.Color(isNight ? 0x030e1c : isNazare > 0.5 ? 0x062742 : 0x0a3952) },
         uNightFactor: { value: isNight ? 1.0 : 0.0 },
         uSkyTex: { value: this.pacificaSkyTex },
       },
@@ -609,6 +619,9 @@ export class ImGefildeScene {
         uniform float uTime;
         uniform float uWaveTime;
         uniform float uBigSwellFactor;
+        uniform float uWaterY;
+        uniform float uSwellScale;
+        uniform float uIsNazare;
         varying vec3 vWorldPos;
         varying vec3 vNormal;
         varying float vWaveCrest;
@@ -649,19 +662,23 @@ export class ImGefildeScene {
 
         void main() {
           vec2 xz = position.xz;
-          // Lock z <= 29.15m cleanly under wet-sand shoreline, ramp up offshore, taper flat at far horizon
-          float shoreRamp = smoothstep(29.15, 37.0, xz.y);
-          float farTaper = 1.0 - smoothstep(210.0, 415.0, xz.y);
-          float latTaper = 1.0 - smoothstep(420.0, 620.0, abs(xz.x));
-          float baseMask = shoreRamp * farTaper * latTaper;
+          // Pacifica locks z <= 29.15m cleanly under wet-sand shoreline; Nazaré rolls big Atlantic swells offshore
+          float pacificaShoreRamp = smoothstep(29.15, 37.0, xz.y);
+          float pacificaFarTaper = 1.0 - smoothstep(210.0, 415.0, xz.y);
+          float pacificaLatTaper = 1.0 - smoothstep(420.0, 620.0, abs(xz.x));
+          float pacificaMask = pacificaShoreRamp * pacificaFarTaper * pacificaLatTaper;
 
-          float swellAmpMul = 1.0 + uBigSwellFactor * 1.45;
-          float swellSteepMul = 1.0 + uBigSwellFactor * 0.65;
+          float nazareDist = length(xz - vec2(0.0, 40.0));
+          float nazareMask = 1.0 - smoothstep(240.0, 430.0, nazareDist);
+          float baseMask = mix(pacificaMask, nazareMask, uIsNazare);
+
+          float swellAmpMul = (1.0 + uBigSwellFactor * 1.45) * uSwellScale;
+          float swellSteepMul = (1.0 + uBigSwellFactor * 0.65) * mix(1.0, 1.35, uIsNazare);
           float ampScale = baseMask * swellAmpMul;
           float steepScale = baseMask * swellSteepMul;
 
           float swashPulse = 0.5 + 0.5 * sin(xz.x * 0.11 + uWaveTime * 1.35 + 0.75 * sin(xz.x * 0.047 - uWaveTime * 0.42));
-          float swashLift = smoothstep(28.68, 29.32, xz.y)
+          float swashLift = (1.0 - uIsNazare) * smoothstep(28.68, 29.32, xz.y)
                           * (1.0 - smoothstep(30.0, 34.5, xz.y))
                           * 0.048 * swashPulse * swellAmpMul;
 
@@ -669,14 +686,14 @@ export class ImGefildeScene {
           vec3 dPdx = vec3(1.0, 0.0, 0.0);
           vec3 dPdz = vec3(0.0, 0.0, 1.0);
 
-          // 4 directional coastal Gerstner wave trains rolling shoreward (-Z)
-          addGerstnerWave(xz, vec2(0.14, -0.99),  24.0, 0.28, 0.22,  0.92, ampScale, steepScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(-0.26, -0.965), 15.0, 0.25, 0.13,  1.05, ampScale, steepScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(0.36, -0.933),  9.8, 0.22, 0.075, 1.18, ampScale, steepScale, disp, dPdx, dPdz);
-          addGerstnerWave(xz, vec2(-0.12, -0.993), 6.8, 0.18, 0.045, 1.32, ampScale, steepScale, disp, dPdx, dPdz);
+          // 4 directional coastal Gerstner wave trains rolling shoreward
+          addGerstnerWave(xz, mix(vec2(0.14, -0.99), vec2(0.86, -0.51), uIsNazare),  mix(24.0, 44.0, uIsNazare), 0.28, 0.22,  0.92, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, mix(vec2(-0.26, -0.965), vec2(0.72, -0.69), uIsNazare), mix(15.0, 29.0, uIsNazare), 0.25, 0.13,  1.05, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, mix(vec2(0.36, -0.933), vec2(0.92, -0.38), uIsNazare),  mix(9.8, 18.0, uIsNazare), 0.22, 0.075, 1.18, ampScale, steepScale, disp, dPdx, dPdz);
+          addGerstnerWave(xz, mix(vec2(-0.12, -0.993), vec2(0.54, -0.84), uIsNazare), mix(6.8, 12.0, uIsNazare), 0.18, 0.045, 1.32, ampScale, steepScale, disp, dPdx, dPdz);
 
           float waveHeight = swashLift + disp.y;
-          vec3 finalPos = vec3(xz.x + disp.x, -0.46 + waveHeight, xz.y + disp.z);
+          vec3 finalPos = vec3(xz.x + disp.x, uWaterY + waveHeight, xz.y + disp.z);
           vec3 waveNormal = normalize(cross(dPdz, dPdx));
 
           vec4 wp = modelMatrix * vec4(finalPos, 1.0);
@@ -1207,6 +1224,7 @@ export class ImGefildeScene {
       nextParkId !== undefined &&
       nextParkId !== 'pacifica_bowl' &&
       nextParkId !== 'dogtown_pool' &&
+      nextParkId !== 'nazare_farol' &&
       this.isIOSOrMobile()
     ) {
       this.disposePacificaSkyResources();
@@ -1405,6 +1423,84 @@ export class ImGefildeScene {
         }
       });
       loadedParkScene = dogtownGltf.scene;
+    } else if (parkId === 'nazare_farol') {
+      // Nazaré Farol (Estrada do Farol downhill -> Forte de São Miguel Arcanjo & Atlantic Ocean)
+      // Reuses the 360 coastal golden-hour skybox (zero extra skybox bloat, full iOS disposal safety)
+      const skyPath = this.isIOSOrMobile()
+        ? 'textures/pacifica_skybox_360_mobile.jpeg?v=1'
+        : 'textures/pacifica_skybox_360.jpeg?v=5';
+      const skyPromise = this.pacificaSkyTex
+        ? Promise.resolve(this.pacificaSkyTex)
+        : texLoader.loadAsync(resolveAssetUrl(skyPath));
+
+      const [nazareGltf, loadedSkyTex] = await Promise.all([
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=1')),
+        skyPromise,
+      ]);
+      if (token !== this.parkLoadToken) {
+        this.disposeObjectTree(nazareGltf.scene);
+        if (loadedSkyTex !== this.pacificaSkyTex) {
+          loadedSkyTex.dispose();
+        }
+        return false;
+      }
+
+      this.ensurePacificaSkyAssets(loadedSkyTex);
+
+      nazareGltf.scene.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          if (mesh.name === 'Nazare_Ocean_Water') {
+            if (Array.isArray(mesh.material)) {
+              for (const m of mesh.material) {
+                this.disposeMaterialTextures(m);
+                m.dispose();
+              }
+            } else if (mesh.material) {
+              this.disposeMaterialTextures(mesh.material);
+              mesh.material.dispose();
+            }
+            const oceanMat = this.createPacificaOceanMaterial({
+              waterY: -18.0,
+              swellScale: 4.2,
+              isNazare: true,
+            });
+            mesh.material = oceanMat;
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            mesh.geometry.computeBoundingBox();
+            mesh.geometry.boundingBox?.expandByScalar(6.5);
+            pendingPacificaOceanMat = oceanMat;
+            return;
+          }
+
+          mesh.castShadow = mesh.name !== 'Nazare_Cliffs_And_Beach';
+          mesh.receiveShadow = true;
+
+          const collectNazareMat = (mat: THREE.Material) => {
+            if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+              const std = mat as THREE.MeshStandardMaterial;
+              if (!pendingPacificaMaterials.has(std)) {
+                let kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' = 'default';
+                if (
+                  std.name === 'Nazare_Chrome_Mat' ||
+                  std.name === 'Nazare_VanGlass_Mat' ||
+                  std.name.includes('Surfboard')
+                ) {
+                  kind = 'glossy';
+                }
+                pendingPacificaMaterials.set(std, { mat: std, kind });
+              }
+            }
+          };
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach(collectNazareMat);
+          } else if (mesh.material) {
+            collectNazareMat(mesh.material);
+          }
+        }
+      });
+      loadedParkScene = nazareGltf.scene;
     } else if (parkId === 'airport_skatepark') {
       const [airportGltf, airportColorTex] = await Promise.all([
         loader.loadAsync(resolveAssetUrl('models/airport_skatepark_game.glb?v=2')),
@@ -1522,10 +1618,13 @@ export class ImGefildeScene {
     this.activeParkGroup.add(loadedParkScene);
 
     const isGolden =
-      parkId === 'airport_skatepark' || parkId === 'pacifica_bowl' || parkId === 'dogtown_pool';
+      parkId === 'airport_skatepark' ||
+      parkId === 'pacifica_bowl' ||
+      parkId === 'dogtown_pool' ||
+      parkId === 'nazare_farol';
 
-    // Pacifica Beach Bowl & Dogtown Backyard already ship their own horizon ground skirts and drop to -3.15m
-    if (parkId !== 'pacifica_bowl' && parkId !== 'dogtown_pool') {
+    // Pacifica Beach Bowl, Dogtown Backyard & Nazaré Farol ship their own horizon ground/ocean skirts
+    if (parkId !== 'pacifica_bowl' && parkId !== 'dogtown_pool' && parkId !== 'nazare_farol') {
       // Subtle ground plane well beneath the scan perimeter (-1.5m) so it never overlaps low pockets
       const outerGroundGeo = new THREE.CircleGeometry(90, 64);
       outerGroundGeo.rotateX(-Math.PI / 2);
@@ -1625,7 +1724,8 @@ export class ImGefildeScene {
     const isGolden = this.mode === 'golden_hour';
     const isPacifica = this.currentParkId === 'pacifica_bowl';
     const isDogtown = this.currentParkId === 'dogtown_pool';
-    const usesCalSky = isPacifica || isDogtown;
+    const isNazare = this.currentParkId === 'nazare_farol';
+    const usesCalSky = isPacifica || isDogtown || isNazare;
     const q = this.currentQuality;
     const onIOS = this.isIOS();
 
@@ -1633,17 +1733,17 @@ export class ImGefildeScene {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     }
 
-    // Expand directional shadow frustum for Pacifica (42m) and Dogtown Backyard (30m); restore exact 26m bounds otherwise
-    const shadowHalfExtent = isPacifica ? 42 : isDogtown ? 30 : 26;
+    // Expand directional shadow frustum for Pacifica (42m), Dogtown (30m), and Nazaré Farol (58m)
+    const shadowHalfExtent = isNazare ? 58 : isPacifica ? 42 : isDogtown ? 30 : 26;
     const shadowCam = this.sunLight.shadow.camera;
     shadowCam.left = -shadowHalfExtent;
     shadowCam.right = shadowHalfExtent;
     shadowCam.top = shadowHalfExtent;
     shadowCam.bottom = -shadowHalfExtent;
-    shadowCam.far = isPacifica ? 120 : isDogtown ? 95 : 85;
+    shadowCam.far = isNazare ? 175 : isPacifica ? 120 : isDogtown ? 95 : 85;
     shadowCam.updateProjectionMatrix();
     this.sunLight.shadow.bias = usesCalSky ? -0.0005 : -0.0004;
-    this.sunLight.shadow.normalBias = isPacifica ? 0.042 : isDogtown ? 0.028 : 0.015;
+    this.sunLight.shadow.normalBias = isNazare ? 0.048 : isPacifica ? 0.042 : isDogtown ? 0.028 : 0.015;
 
     if (q === 'high') {
       this.sunLight.castShadow = true;
@@ -1704,7 +1804,8 @@ export class ImGefildeScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const isPacifica = this.currentParkId === 'pacifica_bowl';
     const isDogtown = this.currentParkId === 'dogtown_pool';
-    const usesCalSky = isPacifica || isDogtown;
+    const isNazare = this.currentParkId === 'nazare_farol';
+    const usesCalSky = isPacifica || isDogtown || isNazare;
 
     this.skyDome.visible = !usesCalSky;
     this.pacificaSkyDome.visible = usesCalSky;
@@ -1720,7 +1821,9 @@ export class ImGefildeScene {
               ? 0.95
               : isDogtown
                 ? 1.04
-                : 1.14;
+                : isNazare
+                  ? 1.06
+                  : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
       this.pacificaNightFactorUniform.value = 0.0;
@@ -1729,17 +1832,19 @@ export class ImGefildeScene {
         usesCalSky && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
           : this.goldenEnvMap;
-      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : 1.0;
+      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : isNazare ? 0.90 : 1.0;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
       this.scene.fog = usesCalSky
-        ? new THREE.FogExp2(0xb4704c, isDogtown ? 0.0024 : 0.0032)
+        ? new THREE.FogExp2(0xb4704c, isNazare ? 0.0020 : isDogtown ? 0.0024 : 0.0032)
         : new THREE.FogExp2(0xb87648, 0.0022);
       // Deep cool dusk sky/ground shadow fill for rich pool transition contrast
       this.hemiLight.color.setHex(usesCalSky ? 0x2e416a : 0x3a4d78);
       this.hemiLight.groundColor.setHex(usesCalSky ? 0x13192c : 0x1d2236);
       // Warm low-angle sunset key light aligned with Golden Hour sun azimuth
       this.sunLight.color.setHex(usesCalSky ? 0xff9442 : 0xff9c4a);
-      if (isPacifica) {
+      if (isNazare) {
+        this.sunLight.position.set(-28.0, 15.5, 58.0);
+      } else if (isPacifica) {
         this.sunLight.position.set(-18.2, 11.4, 48.3);
       } else if (isDogtown) {
         this.sunLight.position.set(-20.0, 13.5, 40.0);

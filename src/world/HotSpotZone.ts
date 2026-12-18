@@ -37,6 +37,13 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'dt_brick_bank', name: '🧱 BRICK PLANTER BANK', x: 1.0, z: 14.5, radius: 5.0 },
     { id: 'dt_diy_kicker', name: '⚡ DIY PLYWOOD KICKER', x: -12.4, z: -10.2, radius: 4.2 },
   ],
+  nazare_farol: [
+    { id: 'nz_upper_van', name: '🚐 UPPER SURF VAN KICKER', x: -6.9, z: -24.0, radius: 4.8 },
+    { id: 'nz_rock_canyon', name: '🪨 LIMESTONE ROCK HALFPIPE', x: 7.4, z: -14.0, radius: 5.0 },
+    { id: 'nz_mid_van', name: '🪵 MID-HILL BANK RAMP', x: 7.0, z: -2.0, radius: 4.8 },
+    { id: 'nz_lower_van', name: '⚡ CLIFFSIDE LAUNCH KICKER', x: -7.0, z: 15.5, radius: 4.8 },
+    { id: 'nz_fort_plaza', name: '🏰 FORTE DE SÃO MIGUEL BOWL', x: 0.0, z: 39.5, radius: 6.2 },
+  ],
 };
 
 export class HotSpotZone {

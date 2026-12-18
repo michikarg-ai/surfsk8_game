@@ -2564,18 +2564,26 @@ export class SurfskateController {
         const parkId = this.park.getParkId();
         const isPacifica = parkId === 'pacifica_bowl';
         const isDogtown = parkId === 'dogtown_pool';
+        const isNazare = parkId === 'nazare_farol';
         // Pacifica's LiDAR grid includes a 2.0m perimeter sand apron; keep skater inside concrete [-32, 32] x [-64, 22]
         // Dogtown Backyard's LiDAR grid includes a 1.0m perimeter fence margin; keep skater inside fenced deck [-20, 20] x [-18, 18]
-        // EXCEPT in the East Plaza Taco Truck bay (z in [-31.5, -17.5]), where the skater can ride smoothly
-        // into & around the golden trigger ring (33.42, -24.44) right up to Chef Mateo's serving counter!
-        const margin = isPacifica ? 2.0 : isDogtown ? 1.0 : 0.9;
-        const minX = bounds.xMin + margin;
+        // Nazaré Farol keeps skaters safely inside the Estrada do Farol canyon/rock halfpipes & Fortress Plaza without falling off the cliff
+        const margin = isPacifica ? 2.0 : isDogtown ? 1.0 : isNazare ? 2.2 : 0.9;
+        let minX = bounds.xMin + margin;
         const baseMaxX = bounds.xMax - margin;
         const minZ = bounds.zMin + margin;
         const maxZ = bounds.zMax - margin;
 
         let maxX = baseMaxX;
-        if (isPacifica) {
+        if (isNazare) {
+          // Corridor widens smoothly from ±10.3m along Estrada do Farol to ±14.6m in Fortress Turnaround Plaza
+          const z = this.position.z;
+          const tPlaza = THREE.MathUtils.clamp((z - 19.0) / 10.0, 0, 1);
+          const sPlaza = tPlaza * tPlaza * (3 - 2 * tPlaza);
+          const halfCorridor = 10.3 + 4.3 * sPlaza;
+          minX = -halfCorridor;
+          maxX = halfCorridor;
+        } else if (isPacifica) {
           // Smoothly open the East Plaza bay in front of Pacifica_TacoTruck (37.8, -24.5)
           const z = this.position.z;
           let bayBlend = 0;

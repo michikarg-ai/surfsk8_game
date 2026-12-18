@@ -103,6 +103,20 @@ export class PretzelCollectibles {
     { id: 5, name: 'SE Deep Bowl', position: new THREE.Vector3(12.8, 3.10, 21.8) },
   ];
 
+  private static readonly NAZARE_SPOTS_XZ: ReadonlyArray<{
+    id: number;
+    name: string;
+    x: number;
+    z: number;
+    yOffset?: number;
+  }> = [
+    { id: 1, name: 'Upper Surf Van Kicker', x: -6.9, z: -23.7, yOffset: 0.72 },
+    { id: 2, name: 'East Limestone Halfpipe', x: 8.2, z: -14.0, yOffset: 0.75 },
+    { id: 3, name: 'Mid-Hill Bank Ramp', x: 7.0, z: -2.2, yOffset: 0.75 },
+    { id: 4, name: 'Cliffside Launch Kicker', x: -7.0, z: 15.8, yOffset: 0.72 },
+    { id: 5, name: 'Forte de São Miguel Bowl', x: 0.0, z: 45.2, yOffset: 0.80 },
+  ];
+
   private static readonly DOGTOWN_SPOTS_XZ: ReadonlyArray<{
     id: number;
     name: string;
@@ -1010,6 +1024,15 @@ export class PretzelCollectibles {
       });
     } else if (nextTheme === 'tape') {
       PretzelCollectibles.DOGTOWN_SPOTS_XZ.forEach((spot, idx) => {
+        const item = this.items[idx];
+        if (!item) return;
+        const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
+        item.name = spot.name;
+        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.72), spot.z);
+        item.container.position.copy(item.basePos);
+      });
+    } else if (parkId === 'nazare_farol') {
+      PretzelCollectibles.NAZARE_SPOTS_XZ.forEach((spot, idx) => {
         const item = this.items[idx];
         if (!item) return;
         const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
