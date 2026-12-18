@@ -44,12 +44,12 @@ export class NazareBigWaves {
     // 1. Hero Main Monster Wave Arc — unobstructed colossal breaking wave right beside & behind Forte de São Miguel Arcanjo
     {
       radius: 126,
-      height: 50,
+      height: 52,
       thetaStart: -0.80,
       thetaLength: 0.96,
       centerX: 0,
       centerZ: 24,
-      bottomY: -4.5,
+      bottomY: -6.5,
       opacity: 1.0,
       flipU: false,
       uOffset: 0.0,
@@ -58,12 +58,12 @@ export class NazareBigWaves {
     // 2. Secondary Outer Praia do Norte Swell Arc — continues live Atlantic surf along the seaward right flank
     {
       radius: 146,
-      height: 48,
+      height: 50,
       thetaStart: -1.52,
       thetaLength: 0.90,
       centerX: 0,
       centerZ: 20,
-      bottomY: -5.5,
+      bottomY: -7.5,
       opacity: 0.85,
       flipU: true,
       uOffset: 0.0,
@@ -325,9 +325,9 @@ export class NazareBigWaves {
 
           void main() {
             // Ultra-smooth 4-edge alpha feathering — blends invisibly into the 360° storm skybox & Atlantic Ocean!
-            float edgeX = smoothstep(0.0, 0.24, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
-            float edgeTop = smoothstep(0.92, 0.56, vUv.y);
-            float edgeBottom = smoothstep(0.0, 0.12, vUv.y);
+            float edgeX = smoothstep(0.0, 0.26, vUv.x) * smoothstep(1.0, 0.74, vUv.x);
+            float edgeTop = smoothstep(0.94, 0.50, vUv.y);
+            float edgeBottom = smoothstep(0.0, 0.28, vUv.y);
             float alpha = edgeX * edgeTop * edgeBottom * uOpacity;
             if (alpha < 0.008) discard;
 
@@ -337,9 +337,14 @@ export class NazareBigWaves {
 
             // Rich stormy Atlantic contrast & sky-matched cool grade so there is ZERO halo against the 360° skybox
             col = pow(max(col, vec3(0.0)), vec3(1.26));
-            vec3 waveGrade = vec3(0.86, 0.94, 0.98);
-            vec3 skyGrade = vec3(0.76, 0.82, 0.88);
-            col *= mix(waveGrade, skyGrade, smoothstep(0.42, 0.82, vUv.y));
+            vec3 waveGrade = vec3(0.84, 0.92, 0.96);
+            vec3 skyGrade = vec3(0.72, 0.79, 0.86);
+            col *= mix(waveGrade, skyGrade, smoothstep(0.40, 0.82, vUv.y));
+
+            // Softly blend outer feathered margins into stormy Atlantic marine mist to eliminate any seam line
+            vec3 stormMist = vec3(0.22, 0.28, 0.33);
+            float outerFeather = 1.0 - edgeX * edgeTop * smoothstep(0.0, 0.34, vUv.y);
+            col = mix(col, stormMist, outerFeather * 0.45);
 
             gl_FragColor = vec4(col, alpha);
             #include <tonemapping_fragment>

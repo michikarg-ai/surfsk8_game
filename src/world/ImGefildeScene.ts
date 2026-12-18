@@ -728,7 +728,7 @@ export class ImGefildeScene {
     return new THREE.ShaderMaterial({
       side: THREE.FrontSide,
       transparent: true,
-      depthWrite: true,
+      depthWrite: !options?.isNazare,
       fog: false,
       uniforms: {
         uTime: { value: this.pacificaTimeUniform.value },
@@ -805,7 +805,7 @@ export class ImGefildeScene {
           float pacificaMask = pacificaShoreRamp * pacificaFarTaper * pacificaLatTaper;
 
           float nazareDist = length(xz - vec2(0.0, 40.0));
-          float nazareMask = 1.0 - smoothstep(240.0, 430.0, nazareDist);
+          float nazareMask = 1.0 - smoothstep(180.0, 360.0, nazareDist);
           float baseMask = mix(pacificaMask, nazareMask, uIsNazare);
 
           float swellAmpMul = (1.0 + uBigSwellFactor * 1.45) * uSwellScale;
@@ -1156,8 +1156,8 @@ export class ImGefildeScene {
           vec3 foamCol = mix(foamDayCol, foamNightCol, uNightFactor);
           col = mix(col, foamCol, foamMask * mix(0.82, 0.92, uBigSwellFactor));
 
-          // 7. Seamless far-horizon atmospheric mist matching the 360 skybox horizon azimuth
-          float horizonMist = smoothstep(mix(205.0, 290.0, uIsNazare), mix(420.0, 460.0, uIsNazare), dist);
+          // 7. Seamless far-horizon atmospheric mist matching the 360 skybox behind the ocean
+          float horizonMist = smoothstep(mix(205.0, 115.0, uIsNazare), mix(420.0, 325.0, uIsNazare), dist);
           if (horizonMist > 0.001) {
             vec3 horSampleDir = normalize(vec3(vWorldPos.x - cameraPosition.x, 0.002, vWorldPos.z - cameraPosition.z));
             vec3 pacificaHorCol = mix(
@@ -1165,25 +1165,46 @@ export class ImGefildeScene {
               uSkyHorizonColor,
               0.12
             );
-            vec2 nazareHorUv = pacificaEquirectUv(horSampleDir);
-            vec3 nazareHorSample = pow(max(texture2D(uSkyTex, nazareHorUv).rgb, vec3(0.0)), vec3(1.04)) * 0.98;
-            vec3 nazareHorCol = mix(
-              mix(nazareHorSample, uSkyHorizonColor, 0.22),
-              uSkyHorizonColor,
-              uNightFactor
-            );
+
+            // For Nazaré, sample the exact skybox viewing ray directly behind this ocean fragment
+            // using the identical grading + lower-hemisphere deepSea blend as Nazare_Atlantic_SkyDome
+            vec3 nazareRayDir = normalize(vWorldPos - cameraPosition);
+            vec2 nazareRayUv = pacificaEquirectUv(nazareRayDir);
+            vec3 nazareSkyDay = pow(max(texture2D(uSkyTex, nazareRayUv).rgb, vec3(0.0)), vec3(1.04)) * 0.98;
+            if (nazareRayDir.y < -0.02) {
+              vec3 deepSea = vec3(0.055, 0.105, 0.125);
+              nazareSkyDay = mix(nazareSkyDay, deepSea, smoothstep(-0.02, -0.35, nazareRayDir.y) * 0.55);
+            }
+            vec3 nazareSkyNight = nazareSkyDay * vec3(0.11, 0.17, 0.28);
+            if (nazareRayDir.y < 0.0) {
+              nazareSkyNight = mix(nazareSkyNight, vec3(0.008, 0.018, 0.032), smoothstep(0.0, -0.18, nazareRayDir.y));
+            }
+            vec3 nazareHorCol = mix(nazareSkyDay, nazareSkyNight, uNightFactor);
+
             vec3 horizonSkyCol = mix(pacificaHorCol, nazareHorCol, uIsNazare);
             col = mix(col, horizonSkyCol, horizonMist);
           }
 
-          // 8. Feather leading waterline edge cleanly over glossy wet sand (zero hard polygon cut)
+          // 8. Feather leading waterline edge (Pacifica) or wide radial + bounds alpha fade (Nazaré)
           float sandT = clamp((vWorldPos.z - 22.5) / 14.5, 0.0, 1.0);
           float sandSmooth = sandT * sandT * sandT * (10.0 - 15.0 * sandT + 6.0 * sandT * sandT);
           float sandY = -0.09 - 0.92 * sandSmooth;
           float waterClearance = max(0.0, vWorldPos.y - sandY);
           float nearShoreZone = 1.0 - smoothstep(29.8, 31.5, vWorldPos.z);
           float clearanceAlpha = mix(1.0, smoothstep(0.0, 0.032, waterClearance), nearShoreZone);
-          float edgeAlpha = mix(smoothstep(-0.35, 0.45, shoreDist) * clearanceAlpha, 1.0, uIsNazare);
+          float pacificaEdgeAlpha = smoothstep(-0.35, 0.45, shoreDist) * clearanceAlpha;
+
+          // Nazaré: dissolve smoothly to 0.0 well before the [-460..460] x [-260..460] ocean mesh edge
+          float nazareRadialDist = length(vWorldPos.xz - vec2(0.0, 40.0));
+          float nazareRadialFade = 1.0 - smoothstep(145.0, 355.0, nazareRadialDist);
+          float nazareCamFade = 1.0 - smoothstep(160.0, 365.0, dist);
+          float nazareBoundsFade =
+            (1.0 - smoothstep(180.0, 400.0, abs(vWorldPos.x))) *
+            (1.0 - smoothstep(190.0, 400.0, vWorldPos.z)) *
+            (1.0 - smoothstep(100.0, 225.0, -vWorldPos.z));
+          float nazareEdgeAlpha = nazareRadialFade * nazareCamFade * nazareBoundsFade;
+
+          float edgeAlpha = mix(pacificaEdgeAlpha, nazareEdgeAlpha, uIsNazare);
           if (edgeAlpha <= 0.004) {
             discard;
           }
@@ -1477,6 +1498,7 @@ export class ImGefildeScene {
             mesh.material = oceanMat;
             mesh.castShadow = false;
             mesh.receiveShadow = false;
+            mesh.renderOrder = -10;
             mesh.geometry.computeBoundingBox();
             mesh.geometry.boundingBox?.expandByScalar(2.2);
             pendingPacificaOceanMat = oceanMat;
@@ -1638,6 +1660,7 @@ export class ImGefildeScene {
             mesh.material = oceanMat;
             mesh.castShadow = false;
             mesh.receiveShadow = false;
+            mesh.renderOrder = -10;
             mesh.geometry.computeBoundingBox();
             mesh.geometry.boundingBox?.expandByScalar(6.5);
             pendingPacificaOceanMat = oceanMat;
