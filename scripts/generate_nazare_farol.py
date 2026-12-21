@@ -55,14 +55,14 @@ REF_PHOTO_SCRUB = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b31
 LIDAR_MIN_X = -18.0
 LIDAR_MAX_X = 18.0
 LIDAR_MIN_Z = -114.0
-LIDAR_MAX_Z = 50.0
+LIDAR_MAX_Z = 78.0
 LIDAR_NX = 113  # ~0.321m X step
-LIDAR_NZ = 513  # ~0.320m Z step
+LIDAR_NZ = 545  # ~0.353m Z step
 LIDAR_STEP_X = (LIDAR_MAX_X - LIDAR_MIN_X) / (LIDAR_NX - 1)
 LIDAR_STEP_Z = (LIDAR_MAX_Z - LIDAR_MIN_Z) / (LIDAR_NZ - 1)
 
 PLAYABLE_MIN_Z = -112.0
-PLAYABLE_MAX_Z = 48.0
+PLAYABLE_MAX_Z = 75.5
 
 # Player spawn at the high top of Estrada do Farol facing straight downhill (+Z) toward the Fort
 PLAYER_SPAWN = (0.0, -106.0)
@@ -70,8 +70,15 @@ PLAYER_SPAWN = (0.0, -106.0)
 # Ocean water level deep below the Nazaré promontory cliffs
 OCEAN_Y = -18.0
 
-# Fortress Turnaround Plaza center (preserved at exact existing bottom coordinates!)
+# Fortress Turnaround Plaza center & Inner Fort Courtyard Skate Pool center
 PLAZA_CENTER_Z = 35.5
+FORT_GATE_Z0 = 51.8
+FORT_GATE_Z1 = 55.4
+FORT_GATE_HALF_W = 2.40  # 4.8m wide open arched stone doorway!
+FORT_POOL_CENTER_Z = 65.5
+FORT_POOL_RX = 6.4
+FORT_POOL_RZ = 5.4
+FORT_POOL_DEPTH = 1.65
 
 # 7 Crisp Alternating CONCAVE Roadside Quarterpipes along Estrada do Farol
 # (side: +1 = East/Left downhill, -1 = West/Right downhill)
@@ -313,16 +320,38 @@ def evaluate_surface_details(x, z):
     truck_ramp_y = tr_h_z * truck_lat
 
     # 3. Fortress Turnaround Plaza & 180° Cliffside Banked Bowl (centered at (0, 35.5))
+    #    With a clean straight flat gateway cutout on the South (+Z) side leading straight into the open Fort Archway!
     dx_p = x
     dz_p = z - PLAZA_CENTER_Z
     r_plaza = np.hypot(dx_p / 1.15, dz_p)
-    bowl_z_mask = smoothstep5((z - 24.5) / 4.5)
+    bowl_z_mask = smoothstep5((z - 24.5) / 4.5) * (1.0 - smoothstep5((z - 47.5) / 4.0))
+    # Gateway corridor cut: flat y=0.0 for |x| <= 2.7m when z > 40.0 so riders roll straight into the Fort!
+    gate_cut = smoothstep5((z - 39.0) / 3.8) * (1.0 - smoothstep5((np.abs(x) - 2.7) / 3.2))
     u_bowl = np.clip((r_plaza - 8.4) / 3.8, 0.0, 1.0)
-    bowl_y = 2.05 * smoothstep5(u_bowl) * bowl_z_mask
-    bowl_mask = smoothstep5((r_plaza - 8.2) / 0.8) * bowl_z_mask
+    bowl_y = 2.05 * smoothstep5(u_bowl) * bowl_z_mask * (1.0 - gate_cut)
+    bowl_mask = smoothstep5((r_plaza - 8.2) / 0.8) * bowl_z_mask * (1.0 - gate_cut)
 
     r_island = np.hypot(dx_p, dz_p)
     island_y = 0.44 * (1.0 - smoothstep5(r_island / 3.4)) * bowl_z_mask
+
+    # 4. Inner Fort Courtyard Sunken Concrete Skate Pool / Bowl (centered at (0.0, 65.5), 12.8m x 10.8m, 1.65m deep!)
+    #    Smooth concave transition walls (max slope ~1.13 <= 1.42) + clean North roll-in ramp facing the open Fort gate!
+    dz_pool = z - FORT_POOL_CENTER_Z
+    r_pool = np.hypot(x / FORT_POOL_RX, dz_pool / FORT_POOL_RZ)
+    u_pool = np.clip((r_pool - 0.54) / 0.46, 0.0, 1.0)
+    # Strictly concave pool wall: flat bottom (-1.65m) -> smooth concave climb to courtyard deck (0.0m)
+    pool_base_y = -FORT_POOL_DEPTH * (1.0 - np.power(u_pool, 1.60))
+    # Gentle North roll-in ramp facing the open Fort archway (|x| <= 1.6m, z in [57.8..62.6])
+    rollin_x = 1.0 - smoothstep5((np.abs(x) - 1.55) / 1.35)
+    rollin_t = np.clip((z - 57.8) / 4.8, 0.0, 1.0)
+    rollin_y = -FORT_POOL_DEPTH * smoothstep5(rollin_t)
+    in_rollin = (z >= 57.5) & (z <= 63.0) & (r_pool < 1.15)
+    pool_y = np.where(in_rollin, pool_base_y * (1.0 - rollin_x) + np.minimum(pool_base_y, rollin_y) * rollin_x, pool_base_y)
+    # Only active inside Fort courtyard (z > 55.5)
+    courtyard_mask = smoothstep5((z - 55.2) / 1.5)
+    pool_y = pool_y * courtyard_mask
+    pool_mask = np.where((r_pool < 1.02) & (z > 55.5), 1.0, 0.0)
+    pool_tile_mask = np.where((r_pool >= 0.87) & (r_pool <= 1.01) & (z > 55.5) & (~((np.abs(x) < 1.7) & (z < 61.5))), 1.0, 0.0)
 
     # Top-of-hill backstop berm (z < -111.0)
     top_berm_y = 1.65 * smoothstep5((-110.8 - z) / 2.8)
@@ -335,6 +364,7 @@ def evaluate_surface_details(x, z):
             top_berm_y,
         )
         + island_y
+        + pool_y
     )
     y = (
         road_y
@@ -344,6 +374,7 @@ def evaluate_surface_details(x, z):
             np.maximum(np.maximum(ramp_y, qp_y), np.maximum(truck_ramp_y, top_berm_y)),
         )
         + island_y
+        + pool_y
     )
     plaza_floor_mask = smoothstep5((z - 24.0) / 3.0)
 
@@ -355,6 +386,8 @@ def evaluate_surface_details(x, z):
         "y_base_terrain": y_base_terrain,
         "bowl": bowl_mask,
         "plaza": plaza_floor_mask,
+        "pool": pool_mask,
+        "pool_tile": pool_tile_mask,
         "road_y": road_y,
     }
 
@@ -1347,9 +1380,15 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                 return True
         return False
 
-    # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder asphalt, 3 = ramp wood
+    # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder/pool concrete, 3 = ramp wood
     for iz in range(LIDAR_NZ - 1):
         for ix in range(LIDAR_NX - 1):
+            qx = 0.5 * (XX[iz, ix] + XX[iz, ix + 1])
+            qz = 0.5 * (ZZ[iz, ix] + ZZ[iz + 1, ix])
+            # Trim terrain quads outside the Fort bastion footprint for z > 52.0 so no floor sticks out past the stone walls!
+            if qz > 52.0 and (abs(qx) > 13.6 or qz > 76.2):
+                continue
+
             v00 = verts[iz][ix]
             v10 = verts[iz][ix + 1]
             v11 = verts[iz + 1][ix + 1]
@@ -1358,13 +1397,13 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
             f = bm.faces.new((v00, v01, v11, v10))
             f.smooth = True
 
-            qx = 0.5 * (XX[iz, ix] + XX[iz, ix + 1])
-            qz = 0.5 * (ZZ[iz, ix] + ZZ[iz + 1, ix])
             m_ramp = masks["ramp"][iz, ix]
             m_plaza = masks["plaza"][iz, ix]
             m_bowl = masks["bowl"][iz, ix]
+            m_pool = masks["pool"][iz, ix]
+            m_pool_tile = masks["pool_tile"][iz, ix]
 
-            if m_plaza > 0.45 or m_bowl > 0.35:
+            if m_plaza > 0.45 or m_bowl > 0.35 or qz > 48.0:
                 f.material_index = 2
             elif abs(qx) <= 6.0:
                 f.material_index = 0
@@ -1400,9 +1439,26 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
 
                 elif f.material_index == 2:
                     # Uniform world-space metric UVs (2m per 512px tile -> 256 px/m, ZERO stretching!)
-                    # Used on Fortress Plaza, Banked Bowl & all Quarterpipe/Pullout shoulder aprons!
+                    # Used on Fortress Plaza, Banked Bowl, Quarterpipe aprons & Inner Fort Courtyard Skate Pool!
                     loop[uv_layer].uv = (vx * 0.50, vz * 0.50)
-                    if vz > 24.0:
+                    if vz > 54.0:
+                        if m_pool_tile > 0.5 and vy < -0.02 and vy > -0.45:
+                            # Iconic Portuguese blue-and-white ceramic waterline pool tile band!
+                            tile_alt = ((int(math.floor(vx * 3.0)) + int(math.floor(vz * 3.0))) & 1) == 0
+                            loop[col_layer] = (0.14, 0.48, 0.86, 1.0) if tile_alt else (0.92, 0.96, 1.00, 1.0)
+                        elif m_pool > 0.5 or vy < -0.05:
+                            # Smooth pale-turquoise/concrete skate pool marcite plaster!
+                            depth_t = max(0.0, min(1.0, -vy / FORT_POOL_DEPTH))
+                            loop[col_layer] = (
+                                0.88 - 0.18 * depth_t,
+                                0.96 - 0.08 * depth_t,
+                                1.00 - 0.02 * depth_t,
+                                1.0,
+                            )
+                        else:
+                            # Warm sunlit Portuguese limestone courtyard flagstone deck around pool!
+                            loop[col_layer] = (0.96, 0.92, 0.84, 1.0)
+                    elif vz > 24.0:
                         bowl_t = max(0.0, min(1.0, vy / 1.95))
                         r_isl = math.hypot(vx, vz - PLAZA_CENTER_Z)
                         island_t = max(0.0, min(1.0, (3.6 - r_isl) / 1.4)) * (1.0 if vz > 28.0 else 0.0)
@@ -2194,179 +2250,160 @@ def build_surf_vans_and_ramp_carpentry(mats):
 # ---------------------------------------------------------------------------
 def build_forte_sao_miguel(mats):
     """
+    Hollowed Open-Courtyard Forte de São Miguel Arcanjo & Red Farol Lighthouse:
+      - Wide OPEN arched stone entrance gate (4.8m wide x 3.9m tall, z = 51.8..55.2)
+      - Thick solid stone perimeter bastion walls (100% outward normals from BOTH outside & inside!)
+      - Open-sky inner courtyard enclosing the sunken concave skate pool (center=(0, 65.5))
+      - 3D white bullnose coping ring & Portuguese blue-white ceramic waterline tile trim around pool lip
+      - White service block & crimson-red Farol lighthouse on the seaward upper bastion terrace!
     mats: [fort_stone_mat, fort_parapet_mat, dark_embrasure_mat, farol_red_mat,
            farol_white_mat, lantern_glow_mat, iron_dark_mat, spectator_dark_mat]
     """
     bm = bmesh.new()
 
-    # Angular star-bastion footprint matching Photos 1, 3, 4 (recessed central entrance notch at (0, 54.0)!)
-    bastion_poly = [
-        (-13.8, 52.0),  # Front-West wing corner (projects forward, darker weathered stone)
-        (-2.6, 52.2),   # Left side of recessed central entrance notch
-        (-2.2, 54.4),   # Inner-left entrance wall
-        (2.2, 54.4),    # Inner-right entrance wall
-        (2.6, 52.2),    # Right side of recessed central entrance notch
-        (13.6, 51.8),   # Front-East wing corner (projects forward, paler sunlit stone)
-        (16.2, 62.5),   # East bastion point
-        (11.2, 76.5),   # SE seaward flank
-        (0.5, 84.5),    # Iconic seaward prow
-        (-12.5, 75.0),  # SW seaward flank
-        (-16.0, 62.5),  # West bastion point (Farol lighthouse corner)
-    ]
-
     y_bot = OCEAN_Y - 1.0
     y_deck = 5.2
     y_parapet = 6.35
+    wall_h = y_parapet - y_bot
+    wall_cy = 0.5 * (y_bot + y_parapet)
 
-    bot_verts = []
-    top_verts = []
-    for px, pz in bastion_poly:
-        bx_b = px * 1.10
-        bz_b = 67.0 + (pz - 67.0) * 1.08
-        bot_verts.append(bm.verts.new(_to_blender(bx_b, y_bot, bz_b)))
-        top_verts.append(bm.verts.new(_to_blender(px, y_deck, pz)))
+    # 1. Solid Lower Foundation Pedestal deep beneath the courtyard & sunken pool (y = -19.0 .. -2.1)
+    #    Keeps the exterior cliff base of the Fort 100% solid rock/masonry with zero under-floor gaps!
+    _add_box(bm, (0.0, 0.5 * (y_bot - 2.1), 66.5), (29.5, abs(y_bot - (-2.1)), 29.0), mat_idx=0)
 
-    n = len(bastion_poly)
-    for i in range(n):
-        j = (i + 1) % n
-        # Outward-facing CCW winding in Blender Z-up (bx=tx, by=-tz, bz=ty):
-        # Front wall faces -Z (Blender +Y) toward Estrada do Farol!
-        f = bm.faces.new((bot_verts[i], top_verts[i], top_verts[j], bot_verts[j]))
-        f.material_index = 0
-    f_top = bm.faces.new(list(reversed(top_verts)))
-    f_top.material_index = 1
-    f_bot = bm.faces.new(bot_verts)
-    f_bot.material_index = 0
+    # 2. Front Bastion Wall with WIDE OPEN 4.8m x 3.9m Arched Stone Entrance Gate!
+    #    Left Front Wing (x = -14.2 .. -2.4, z = 51.8 .. 55.2)
+    _add_box(bm, (-8.3, wall_cy, 53.5), (11.8, wall_h, 3.4), mat_idx=0)
+    _add_box(bm, (-8.3, y_parapet + 0.08, 53.5), (12.0, 0.18, 3.6), mat_idx=1)
+    #    Right Front Wing (x = +2.4 .. +14.2, z = 51.8 .. 55.2)
+    _add_box(bm, (8.3, wall_cy, 53.5), (11.8, wall_h, 3.4), mat_idx=0)
+    _add_box(bm, (8.3, y_parapet + 0.08, 53.5), (12.0, 0.18, 3.6), mat_idx=1)
+    #    Overhead Stone Bridge Wall spanning cleanly ABOVE the 3.9m tall open gateway (y = 3.95 .. 6.35)
+    _add_box(bm, (0.0, 0.5 * (3.95 + y_parapet), 53.5), (5.2, y_parapet - 3.95, 3.4), mat_idx=0)
+    _add_box(bm, (0.0, y_parapet + 0.08, 53.5), (5.4, 0.18, 3.6), mat_idx=1)
 
-    # Perimeter stone parapet wall + weathered limestone coping cap (flush with bastion top, no overhang)
-    for i in range(n):
-        j = (i + 1) % n
-        ax, az = bastion_poly[i]
-        bx, bz = bastion_poly[j]
-        seg_len = math.hypot(bx - ax, bz - az)
-        mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
-        ang = math.atan2(bx - ax, bz - az)
-        _add_box(
-            bm,
-            (mx, 0.5 * (y_deck + y_parapet), mz),
-            (0.68, y_parapet - y_deck + 0.12, seg_len + 0.18),
-            rot_euler=(0.0, ang, 0.0),
-            mat_idx=0,
-        )
-        _add_box(
-            bm,
-            (mx, y_parapet + 0.08, mz),
-            (0.84, 0.16, seg_len + 0.24),
-            rot_euler=(0.0, ang, 0.0),
-            mat_idx=1,
-        )
+    #    Crisp Semicircular Stone Voussoir Arch Ring & Flanking Jamb Pilasters on BOTH outer & inner faces!
+    arch_cy = 1.95
+    arch_r = 2.48
+    for arch_face_z in (51.82, 55.18):
+        for k in range(13):
+            ang = math.pi * (k / 12.0)
+            vx = math.cos(ang) * arch_r
+            vy = arch_cy + math.sin(ang) * arch_r
+            _add_box(
+                bm,
+                (vx, vy, arch_face_z),
+                (0.56, 0.36, 0.42),
+                rot_euler=(0.0, 0.0, ang - math.pi * 0.5),
+                mat_idx=1,
+            )
+        for jx in (-2.52, 2.52):
+            _add_box(bm, (jx, 1.05, arch_face_z), (0.44, 2.15, 0.42), mat_idx=1)
 
-    # Central Recessed Arched Stone Entrance Doorway facing Estrada do Farol (Photo 3!)
-    # Mounted cleanly flush against the solid front entrance stone wall (z ≈ 54.22..54.40) with zero z-fighting!
-    arch_z = 54.18
-    # Dark recessed interior doorway opening sitting cleanly proud of the tapered stone face
-    _add_box(bm, (0.0, 1.45, arch_z + 0.02), (2.25, 2.70, 0.34), mat_idx=2)
-    # Semicircular stone voussoir arch ring (10 radial stone wedges)
-    arch_cy = 2.45
-    arch_r = 1.25
-    for k in range(11):
-        ang = math.pi * (k / 10.0)
-        vx = math.cos(ang) * arch_r
-        vy = arch_cy + math.sin(ang) * arch_r
-        _add_box(
-            bm,
-            (vx, vy, arch_z - 0.10),
-            (0.42, 0.32, 0.44),
-            rot_euler=(0.0, 0.0, ang - math.pi * 0.5),
-            mat_idx=1,
-        )
-    # Flanking stone jamb pilasters
-    for jx in (-1.28, 1.28):
-        _add_box(bm, (jx, 1.35, arch_z - 0.08), (0.36, 2.35, 0.40), mat_idx=1)
+    #    Carved Stone Niches & Royal Coat-of-Arms Plaque mounted cleanly ABOVE the open archway (y = 5.25)!
+    _add_box(bm, (0.0, 5.25, 51.74), (1.85, 1.15, 0.24), mat_idx=1)
+    for nx in (-0.44, 0.44):
+        _add_box(bm, (nx, 5.25, 51.62), (0.34, 0.78, 0.14), mat_idx=2)
 
-    # Two narrow carved stone niches & royal coat-of-arms plaque above the archway (Photo 3!)
-    _add_box(bm, (0.0, 4.75, arch_z + 0.02), (1.75, 1.25, 0.36), mat_idx=1)
-    for nx in (-0.42, 0.42):
-        _add_box(bm, (nx, 4.75, arch_z - 0.14), (0.34, 0.86, 0.14), mat_idx=2)
+    # 3. Thick Solid Perimeter Bastion Walls enclosing the Open-Sky Inner Courtyard (x in [-11.8..+11.8], z in [55.2..75.8])
+    #    Every wall is a closed solid manifold box -> 100% outward-facing normals from BOTH outside & inside!
+    perimeter_walls = [
+        # West courtyard flank wall (x = -13.1, z = 54.0 .. 76.8)
+        (-13.1, 65.4, 2.6, 22.8, 0.0),
+        # East courtyard flank wall (x = +13.1, z = 54.0 .. 76.8)
+        (13.1, 65.4, 2.6, 22.8, 0.0),
+        # South seaward rear bastion wall + upper lighthouse terrace deck (z = 76.0 .. 84.5)
+        (0.0, 80.2, 28.4, 8.6, 0.0),
+        # Angled SE & SW corner bastion buttresses framing the courtyard & seaward prow
+        (-11.2, 76.5, 4.2, 5.2, 0.55),
+        (11.2, 76.5, 4.2, 5.2, -0.55),
+    ]
+    for wx, wz, wsx, wsz, wyaw in perimeter_walls:
+        _add_box(bm, (wx, wall_cy, wz), (wsx, wall_h, wsz), rot_euler=(0.0, wyaw, 0.0), mat_idx=0)
+        _add_box(bm, (wx, y_parapet + 0.08, wz), (wsx + 0.24, 0.18, wsz + 0.24), rot_euler=(0.0, wyaw, 0.0), mat_idx=1)
 
-    # Low front stone retaining flank wall on the West side of the entrance (Photo 3 & 4)
-    _add_box(bm, (-14.8, 1.6, 54.5), (3.4, 3.2, 4.6), mat_idx=0)
-    _add_box(bm, (-14.8, 3.28, 54.5), (3.55, 0.16, 4.75), mat_idx=1)
+    # Low exterior stone retaining flank wall on West side of entrance
+    _add_box(bm, (-15.2, 1.6, 54.5), (2.8, 3.2, 4.6), mat_idx=0)
+    _add_box(bm, (-15.2, 3.28, 54.5), (3.0, 0.16, 4.75), mat_idx=1)
 
-    # White-plastered upper lighthouse service block rising behind parapet on seaward terrace (Photo 4!)
-    _add_box(bm, (-2.5, y_deck + 1.55, 67.5), (12.0, 3.1, 7.8), rot_euler=(0.0, -0.08, 0.0), mat_idx=4)
-    _add_box(bm, (-2.5, y_deck + 3.18, 67.5), (12.4, 0.22, 8.2), rot_euler=(0.0, -0.08, 0.0), mat_idx=1)
+    # 4. Crisp 3D White Bullnose Pool Coping Ring around the Inner Courtyard Skate Pool Lip!
+    #    Skips the North roll-in entry notch (|x| < 1.75 & z < 61.5) so riders roll straight in smoothly!
+    n_cop = 44
+    for k in range(n_cop):
+        a0 = (k / float(n_cop)) * math.tau
+        a1 = ((k + 1) / float(n_cop)) * math.tau
+        am = 0.5 * (a0 + a1)
+        px0, pz0 = FORT_POOL_RX * math.sin(a0), FORT_POOL_CENTER_Z + FORT_POOL_RZ * math.cos(a0)
+        px1, pz1 = FORT_POOL_RX * math.sin(a1), FORT_POOL_CENTER_Z + FORT_POOL_RZ * math.cos(a1)
+        mx, mz = 0.5 * (px0 + px1), 0.5 * (pz0 + pz1)
+        # Leave the North (-Z) roll-in entry open!
+        if abs(mx) < 1.85 and mz < FORT_POOL_CENTER_Z - 3.2:
+            continue
+        seg_l = math.hypot(px1 - px0, pz1 - pz0)
+        ang_c = math.atan2(px1 - px0, pz1 - pz0)
+        # White bullnose concrete pool coping block flush at y = +0.04m
+        _add_box(bm, (mx, 0.035, mz), (0.34, 0.11, seg_l + 0.06), rot_euler=(0.0, ang_c, 0.0), mat_idx=4)
 
-    # ICONIC FAROL DA NAZARÉ — Bright Crimson-Red Cylindrical Lighthouse peeking over parapet!
-    # Positioned at (-3.5, 64.0) so it peeks centrally-left right over the Fort parapet from Estrada do Farol (Photo 3!)
-    fx, fz = -3.8, 64.5
-    fy0 = y_deck + 1.4
-    # White octagonal/cylindrical base pedestal
+    # 5. White-Plastered Upper Lighthouse Service Block & Crimson-Red Farol Lighthouse
+    #    Positioned on the South Seaward Upper Bastion Terrace (z = 79.5) overlooking the courtyard pool & ocean!
+    _add_box(bm, (-2.0, y_parapet + 1.45, 80.5), (12.0, 2.9, 6.4), rot_euler=(0.0, -0.06, 0.0), mat_idx=4)
+    _add_box(bm, (-2.0, y_parapet + 2.98, 80.5), (12.4, 0.22, 6.8), rot_euler=(0.0, -0.06, 0.0), mat_idx=1)
+
+    fx, fz = -3.4, 79.5
+    fy0 = y_parapet + 1.2
     _add_cylinder(bm, (fx, fy0 + 0.55, fz), 1.85, 1.75, 1.10, segments=20, mat_idx=4)
-    # Bright crimson-red cylindrical tower body
     _add_cylinder(bm, (fx, fy0 + 2.35, fz), 1.45, 1.38, 2.60, segments=24, mat_idx=3)
-    # Red gallery balcony ring
     _add_cylinder(bm, (fx, fy0 + 3.75, fz), 1.85, 1.85, 0.24, segments=24, mat_idx=3)
-    # Gallery railing posts & ring
     for k in range(12):
         a = (k / 12.0) * math.tau
         px = fx + 1.74 * math.cos(a)
         pz = fz + 1.74 * math.sin(a)
         _add_box(bm, (px, fy0 + 4.22, pz), (0.06, 0.78, 0.06), mat_idx=6)
     _add_cylinder(bm, (fx, fy0 + 4.58, fz), 1.78, 1.78, 0.07, segments=24, mat_idx=6)
-    # Bright lantern glass cylinder
     _add_cylinder(bm, (fx, fy0 + 4.60, fz), 1.08, 1.08, 1.45, segments=20, mat_idx=5)
-    # Red vertical astragal mullions
     for k in range(8):
         a = (k / 8.0) * math.tau
         px = fx + 1.12 * math.cos(a)
         pz = fz + 1.12 * math.sin(a)
         _add_box(bm, (px, fy0 + 4.60, pz), (0.09, 1.48, 0.09), mat_idx=3)
-    # Red conical cupola dome + weathervane finial
     _add_cylinder(bm, (fx, fy0 + 5.75, fz), 1.26, 0.16, 0.92, segments=20, mat_idx=3)
     _add_cylinder(bm, (fx, fy0 + 6.55, fz), 0.07, 0.04, 1.05, segments=10, mat_idx=6)
     _add_box(bm, (fx, fy0 + 6.82, fz), (0.65, 0.07, 0.07), mat_idx=6)
 
-    # Subtle Fort Roof Viewing Railings & Coastal Spectator Silhouettes (Photos 1, 2, 5!)
-    # Gives authentic human scale on top of the bastion parapet
+    # 6. Subtle Fort Roof Viewing Railings & Coastal Spectator Silhouettes watching the pool & waves!
     spectator_positions = [
-        (-11.2, 53.0), (-10.4, 53.1), (-8.5, 53.0), (-7.7, 53.1), (-5.2, 53.0),
-        (4.6, 52.8), (5.5, 52.9), (7.8, 52.7), (8.6, 52.8), (10.9, 52.6), (11.7, 52.7),
-        (-13.8, 58.0), (-14.2, 60.5), (-13.6, 65.5),
-        (14.0, 57.5), (14.5, 61.0), (13.4, 66.0),
+        (-11.2, 53.5), (-9.6, 53.5), (-6.4, 53.5),
+        (6.4, 53.5), (9.4, 53.5), (11.4, 53.5),
+        (-13.0, 60.5), (-13.0, 66.5), (13.0, 61.0), (13.0, 67.5),
     ]
     for idx_s, (sx, sz) in enumerate(spectator_positions):
         h_s = 1.62 + (idx_s % 3) * 0.08
-        # Torso + legs silhouette
-        _add_cylinder(bm, (sx, y_deck + h_s * 0.44, sz), 0.19, 0.16, h_s * 0.72, segments=7, mat_idx=7)
-        # Head
-        _add_cylinder(bm, (sx, y_deck + h_s * 0.88, sz), 0.11, 0.10, 0.22, segments=7, mat_idx=7)
+        _add_cylinder(bm, (sx, y_parapet + h_s * 0.44, sz), 0.19, 0.16, h_s * 0.72, segments=7, mat_idx=7)
+        _add_cylinder(bm, (sx, y_parapet + h_s * 0.88, sz), 0.11, 0.10, 0.22, segments=7, mat_idx=7)
 
-    # Thin iron viewing railing along the front parapet top
-    for seg_x0, seg_x1, seg_z in [(-13.2, -3.0, 52.1), (3.0, 13.0, 51.9)]:
+    for seg_x0, seg_x1, seg_z in [(-13.6, -3.2, 52.1), (3.2, 13.6, 52.1)]:
         _add_box(bm, (0.5 * (seg_x0 + seg_x1), y_parapet + 0.58, seg_z), (seg_x1 - seg_x0, 0.04, 0.04), mat_idx=6)
         n_posts = 6
         for k in range(n_posts):
             px = seg_x0 + (seg_x1 - seg_x0) * (k / float(n_posts - 1))
             _add_box(bm, (px, y_parapet + 0.30, seg_z), (0.04, 0.56, 0.04), mat_idx=6)
 
-    # Recalculate & verify outward normals across ALL Fort bastion, parapet, archway & lighthouse meshes!
+    # Recalculate & verify outward normals across ALL exterior & interior Fort walls, archways & lighthouse!
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
 
-    # Explicitly assert all 3 front-facing bastion wall faces point OUTWARD toward -Z (Blender +Y) facing Estrada do Farol
     front_walls_checked = 0
     for f in bm.faces:
         if f.material_index == 0:
             cy_b = sum(v.co.y for v in f.verts) / len(f.verts)
             cz_b = sum(v.co.z for v in f.verts) / len(f.verts)
-            if -55.0 <= cy_b <= -51.0 and cz_b < 0.0 and f.calc_area() > 20.0 and abs(f.normal.y) > abs(f.normal.x):
+            if -52.2 <= cy_b <= -51.4 and cz_b < 4.0 and f.calc_area() > 15.0 and abs(f.normal.y) > abs(f.normal.x):
                 assert f.normal.y > 0.7, f"Fort front bastion wall normal inverted! normal={f.normal}"
                 front_walls_checked += 1
-    assert front_walls_checked >= 3, f"Expected >= 3 front bastion walls verified, got {front_walls_checked}"
-    print(f"  Fort bastion normals verified: all {front_walls_checked} front walls face outward (-Z / Blender +Y)!")
+    assert front_walls_checked >= 2, f"Expected >= 2 front bastion walls verified, got {front_walls_checked}"
+    print(f"  Fort bastion normals verified: {front_walls_checked} solid front wings + hollow open-gate courtyard!")
 
-    # Box-project UVs + Two-Tone Vertex Colors (darker left wing, paler sunlit right wing like Photo 3!)
+    # Box-project UVs + Two-Tone Vertex Colors (darker left wing, paler sunlit right wing)
     uv_layer = bm.loops.layers.uv.new("UVMap")
     col_layer = bm.loops.layers.color.new("Col")
     for f in bm.faces:
@@ -2382,12 +2419,10 @@ def build_forte_sao_miguel(mats):
                 loop[uv_layer].uv = (co.x * 0.14, co.z * 0.14)
 
             if f.material_index == 0:
-                # Iconic Photo 3 asymmetry: West/left bastion wing is darker weathered brown-grey stone,
-                # East/right bastion wing is paler sunlit beige-cream fieldstone!
                 if cx < -1.5:
-                    loop[col_layer] = (0.76, 0.70, 0.64, 1.0)
+                    loop[col_layer] = (0.78, 0.72, 0.66, 1.0)
                 elif cx > 1.5:
-                    loop[col_layer] = (1.00, 0.96, 0.89, 1.0)
+                    loop[col_layer] = (0.98, 0.94, 0.87, 1.0)
                 else:
                     loop[col_layer] = (0.86, 0.81, 0.74, 1.0)
             else:
@@ -2557,8 +2592,11 @@ def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
     XX_disp = np.nan_to_num(XX - (gx_x * inv_s) * ledge_out, nan=XX)
     ZZ_disp = np.nan_to_num(ZZ - (gy_z * inv_s) * ledge_out, nan=ZZ)
 
-    inside_mask = (XX > LIDAR_MIN_X + 0.3) & (XX < LIDAR_MAX_X - 0.3) & (ZZ > LIDAR_MIN_Z + 0.3) & (ZZ < LIDAR_MAX_Z - 0.3)
+    inside_mask = (XX > LIDAR_MIN_X + 0.3) & (XX < LIDAR_MAX_X - 0.3) & (ZZ > LIDAR_MIN_Z + 0.3) & (ZZ < 50.0)
+    # Keep cliff terrain cleanly below the sunken Fort Courtyard Skate Pool (-1.65m -> -2.8m)!
+    in_fort_court = (np.abs(XX) < 15.0) & (ZZ >= 49.0) & (ZZ <= 79.0)
     final_y = np.where(inside_mask, final_y - 0.45, final_y)
+    final_y = np.where(in_fort_court, np.minimum(final_y, -2.8), final_y)
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -3281,7 +3319,7 @@ def build_coastal_greenery_and_props(mats):
         a = math.radians(-108.0 + k * 9.0)
         rx = 15.2 * 1.12 * math.sin(a)
         rz = PLAZA_CENTER_Z + 13.8 * math.cos(a)
-        if rz > 49.0:
+        if rz > 49.0 or (abs(rx) < 4.6 and rz > 43.0):
             continue
         ry = float(evaluate_surface_height(np.clip(rx, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(rz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
         # Galvanized steel railing post
@@ -3290,7 +3328,7 @@ def build_coastal_greenery_and_props(mats):
             a_prev = math.radians(-108.0 + (k - 1) * 9.0)
             px = 15.2 * 1.12 * math.sin(a_prev)
             pz = PLAZA_CENTER_Z + 13.8 * math.cos(a_prev)
-            if pz <= 49.0:
+            if pz <= 49.0 and not (abs(px) < 4.6 and pz > 43.0):
                 py_prev = float(evaluate_surface_height(np.clip(px, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(pz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
                 seg_l = math.hypot(rx - px, rz - pz)
                 ang_seg = math.atan2(rx - px, rz - pz)

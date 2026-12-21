@@ -20,6 +20,7 @@ import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellE
 import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
 import { NazareBigWaves } from './world/NazareBigWaves';
+import { createFarolPlazaLife, FarolPlazaLifeHandle } from './world/FarolPlazaLife';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -61,6 +62,7 @@ class SurfskateMunichGame {
   public tacoChefQuest: PacificTacoChefQuest;
   public dogtownNeighbor: DogtownNeighborEvent;
   public nazareBigWaves: NazareBigWaves;
+  private farolPlazaLife: FarolPlazaLifeHandle | null = null;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -369,6 +371,7 @@ class SurfskateMunichGame {
     this.tacoChefQuest.setEnabled(this.landingPage.getSelectedPark().id === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(this.landingPage.getSelectedPark().id === 'dogtown_pool');
     this.nazareBigWaves.setEnabled(initialParkId === 'nazare_farol');
+    this.syncFarolPlazaLife(initialParkId);
     this.parkCrew = new ParkCrewEncounters(this.scene, this.parkSurface, initialSpecialParkId);
     this.parkCrew.rootGroup.visible =
       initialParkId !== 'dogtown_pool' && initialParkId !== 'nazare_farol';
@@ -420,6 +423,7 @@ class SurfskateMunichGame {
     this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
     this.nazareBigWaves.setEnabled(parkId === 'nazare_farol');
+    this.syncFarolPlazaLife(parkId);
     this.hud.updateTacoQuestStatus(
       parkId === 'dogtown_pool'
         ? this.dogtownNeighbor.getHUDState()
@@ -858,6 +862,23 @@ class SurfskateMunichGame {
     document.body.classList.toggle('reel-mode', this.surfCamera.aspectMode === '9:16');
     this.handleResize();
     this.syncHUDButtons();
+  }
+
+  private syncFarolPlazaLife(parkId: string): void {
+    if (parkId === 'nazare_farol') {
+      if (!this.farolPlazaLife) {
+        this.farolPlazaLife = createFarolPlazaLife({
+          scene: this.scene,
+          sampleGroundY: (x, z) => this.parkSurface.sample(x, z).height,
+          plazaCenter: { x: 0.0, z: 35.5 },
+          shuttlePadPos: { x: -7.2, z: 31.0 },
+          gateCorridorXHalf: 3.2,
+        });
+      }
+    } else if (this.farolPlazaLife) {
+      this.farolPlazaLife.dispose();
+      this.farolPlazaLife = null;
+    }
   }
 
   private normalizeSpecialParkId(parkId: string): CrewParkId & WantedParkId {
@@ -2087,6 +2108,12 @@ class SurfskateMunichGame {
       this.surfCamera.reset(this.controller);
       this.audio.playManeuverChime();
       this.hud.showTrickBanner('⬆️ TOP OF ESTRADA DO FAROL — DROP IN!', true, 'hype');
+    }
+    if (activeParkId === 'nazare_farol' && this.farolPlazaLife) {
+      this.farolPlazaLife.update(timeSec, dt, this.controller.position);
+      if (isGameplayActive && !this.controller.isBailing) {
+        this.farolPlazaLife.resolveCarCollision?.(this.controller.position);
+      }
     }
     this.scooterRider.update(dt, timeSec, activeParkId);
 

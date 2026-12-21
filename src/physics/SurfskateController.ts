@@ -2572,15 +2572,33 @@ export class SurfskateController {
         let minX = bounds.xMin + margin;
         const baseMaxX = bounds.xMax - margin;
         const minZ = isNazare ? Math.max(bounds.zMin + margin, -110.0) : bounds.zMin + margin;
-        const maxZ = isNazare ? Math.min(bounds.zMax - margin, 46.8) : bounds.zMax - margin;
+        const maxZ = isNazare ? Math.min(bounds.zMax - margin, 74.6) : bounds.zMax - margin;
 
         let maxX = baseMaxX;
         if (isNazare) {
-          // Corridor widens smoothly from ±10.3m along Estrada do Farol to ±14.6m in Fortress Turnaround Plaza
+          // Corridor widens smoothly from ±10.3m along Estrada do Farol to ±14.6m in Fortress Plaza,
+          // funnels cleanly through the 4.8m open Fort stone archway (z in [50.0..56.0], ±2.05m),
+          // and opens back up to ±10.6m inside the enclosed Fort Courtyard Skate Pool (z > 56.0)!
           const z = this.position.z;
-          const tPlaza = THREE.MathUtils.clamp((z - 19.0) / 10.0, 0, 1);
-          const sPlaza = tPlaza * tPlaza * (3 - 2 * tPlaza);
-          const halfCorridor = 10.3 + 4.3 * sPlaza;
+          let halfCorridor: number;
+          if (z > 48.0) {
+            // Smooth funnel into the open Fort archway throat (z = 51.8 .. 55.4) and back out into the inner courtyard
+            if (z < 51.4) {
+              const tIn = THREE.MathUtils.clamp((z - 48.0) / 3.4, 0, 1);
+              const sIn = tIn * tIn * (3 - 2 * tIn);
+              halfCorridor = 14.6 * (1 - sIn) + 2.05 * sIn;
+            } else if (z <= 55.6) {
+              halfCorridor = 2.05;
+            } else {
+              const tOut = THREE.MathUtils.clamp((z - 55.6) / 2.2, 0, 1);
+              const sOut = tOut * tOut * (3 - 2 * tOut);
+              halfCorridor = 2.05 * (1 - sOut) + 10.6 * sOut;
+            }
+          } else {
+            const tPlaza = THREE.MathUtils.clamp((z - 19.0) / 10.0, 0, 1);
+            const sPlaza = tPlaza * tPlaza * (3 - 2 * tPlaza);
+            halfCorridor = 10.3 + 4.3 * sPlaza;
+          }
           minX = -halfCorridor;
           maxX = halfCorridor;
         } else if (isPacifica) {

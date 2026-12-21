@@ -248,7 +248,9 @@ export class ParkSurface {
           : this.parkId === 'dogtown_pool'
             ? (h < -0.05 && h > -0.55) || h > 0.55
             : this.parkId === 'nazare_farol'
-              ? (z > 24.5 && h > 1.15) || (z <= 24.5 && Math.abs(x) > 7.4)
+              ? (z > 55.0 && h < -0.05 && h > -0.58) ||
+                (z > 24.5 && z <= 50.0 && h > 1.15) ||
+                (z <= 24.5 && Math.abs(x) > 7.4)
               : h > 0.35;
 
     return {
@@ -283,7 +285,9 @@ export class ParkSurface {
 
   private getZoneName(x: number, z: number, h: number): string {
     if (this.parkId === 'nazare_farol') {
-      if (z > 24.5) return 'Forte de São Miguel Plaza';
+      if (z > 55.2) return h < -0.15 ? 'Fort Courtyard Skate Pool' : 'Fort Courtyard Deck';
+      if (z > 51.0) return 'Fort Stone Archway';
+      if (z > 24.5) return 'Fort Plaza Bowl';
       // 7 Alternating Roadside Quarterpipes along Estrada do Farol
       const inEastQP =
         x > 5.0 &&
