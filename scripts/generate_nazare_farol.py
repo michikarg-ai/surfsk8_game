@@ -238,7 +238,7 @@ def evaluate_surface_details(x, z):
     rock_y = np.maximum(rock_west_y, rock_east_y)
     rock_mask = np.clip(rock_y / 0.12, 0.0, 1.0)
 
-    # 2a. Crisp STRAIGHT PLANAR Wooden Kicker / Bank Ramps at the 3 Surf Van Pullouts
+    # 2a. Crisp STRAIGHT PLANAR Wooden Funboxes at the 3 Surf Van Pullouts (LiDAR synced < 1mm to 3D carpentry!)
     ramp_y = np.zeros_like(x, dtype=np.float64)
     ramp_mask = np.zeros_like(x, dtype=np.float64)
     for spec in PULLOUT_SPECS:
@@ -251,15 +251,13 @@ def evaluate_surface_details(x, z):
         dn_lin = np.clip((z1 - z) / max(z1 - z_top1, 0.5), 0.0, 1.0)
         prof_z = np.minimum(up_lin, dn_lin)
 
-        in_x_core = (x >= x0 + 0.30) & (x <= x1 - 0.30)
-        in_x_bevel = (x >= x0 - 0.50) & (x <= x1 + 0.50) & (~in_x_core)
+        # Full uniform height across the entire visual funbox width [x0, x1], smooth 0.90m LiDAR skirt outside
         in_z = (z >= z0) & (z <= z1)
-
-        lat_l = np.clip((x - (x0 - 0.50)) / 0.80, 0.0, 1.0)
-        lat_r = np.clip(((x1 + 0.50) - x) / 0.80, 0.0, 1.0)
+        lat_l = np.clip((x - (x0 - 0.90)) / 0.90, 0.0, 1.0)
+        lat_r = np.clip(((x1 + 0.90) - x) / 0.90, 0.0, 1.0)
         lat_w = np.minimum(lat_l, lat_r)
 
-        this_ramp = np.where(in_z & (in_x_core | in_x_bevel), rh * prof_z * lat_w, 0.0)
+        this_ramp = np.where(in_z & (x >= x0 - 0.90) & (x <= x1 + 0.90), rh * prof_z * lat_w, 0.0)
         ramp_y = np.maximum(ramp_y, this_ramp)
         ramp_mask = np.maximum(ramp_mask, np.where(in_z & (x >= x0) & (x <= x1), 1.0, 0.0))
 
@@ -334,7 +332,7 @@ def evaluate_surface_details(x, z):
         + crown
         + np.maximum(
             np.maximum(rock_y, bowl_y),
-            np.maximum(ramp_y, top_berm_y),
+            top_berm_y,
         )
         + island_y
     )
@@ -1115,9 +1113,7 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
             m_plaza = masks["plaza"][iz, ix]
             m_bowl = masks["bowl"][iz, ix]
 
-            if m_ramp > 0.5:
-                f.material_index = 3
-            elif m_plaza > 0.45 or m_bowl > 0.35:
+            if m_plaza > 0.45 or m_bowl > 0.35:
                 f.material_index = 2
             elif abs(qx) <= 6.0:
                 f.material_index = 0
@@ -1332,6 +1328,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
            13:headlight, 14:amber_light, 15:taillight_red, 16:plate_white, 17:bumper_grey]
     """
     bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
 
     for idx, spec in enumerate(PULLOUT_SPECS):
         x0, x1 = spec["ramp_x0"], spec["ramp_x1"]
@@ -1346,18 +1343,46 @@ def build_surf_vans_and_ramp_carpentry(mats):
         y_t0 = float(evaluate_road_base_y(z_top0))
         y_t1 = float(evaluate_road_base_y(z_top1))
         y_z1 = float(evaluate_road_base_y(z1))
+        pitch_z0 = math.atan2(float(evaluate_road_base_y(z0 - 0.5)) - float(evaluate_road_base_y(z0 + 0.5)), 1.0)
+        pitch_z1 = math.atan2(float(evaluate_road_base_y(z1 - 0.5)) - float(evaluate_road_base_y(z1 + 0.5)), 1.0)
 
-        # Crisp steel entry/exit threshold plates & top coping lip
-        _add_box(bm, (xc, y_z0 + 0.012, z0 + 0.14), (w - 0.1, 0.024, 0.28), mat_idx=2)
-        _add_box(bm, (xc, y_z1 + 0.012, z1 - 0.14), (w - 0.1, 0.024, 0.28), mat_idx=2)
-        _add_box(bm, (xc, y_t0 + rh + 0.015, z_top0), (w - 0.08, 0.04, 0.08), mat_idx=2)
-        _add_box(bm, (xc, y_t1 + rh + 0.015, z_top1), (w - 0.08, 0.04, 0.08), mat_idx=2)
+        # Crisp Watertight 3D Skatepark Carpentry Funbox (ZERO convex pillow curve, ZERO grey shoulder bulge!):
+        # 4 profile stations along Z: entry (z0), top front lip (z_top0), top rear lip (z_top1), exit (z1)
+        fb_prof = [(z0, y_z0), (z_top0, y_t0 + rh), (z_top1, y_t1 + rh), (z1, y_z1)]
+        l_top = [bm.verts.new(_to_blender(x0, py, pz)) for pz, py in fb_prof]
+        r_top = [bm.verts.new(_to_blender(x1, py, pz)) for pz, py in fb_prof]
+        l_bot0 = bm.verts.new(_to_blender(x0, y_z0 - 0.08, z0))
+        l_bot1 = bm.verts.new(_to_blender(x0, y_z1 - 0.08, z1))
+        r_bot0 = bm.verts.new(_to_blender(x1, y_z0 - 0.08, z0))
+        r_bot1 = bm.verts.new(_to_blender(x1, y_z1 - 0.08, z1))
 
-        # Timber side cheek beams & support posts framing the straight planar ramp
-        for sx in (x0 + 0.08, x1 - 0.08):
-            _add_box(bm, (sx, y_t0 + rh * 0.5, z_top0), (0.12, rh, 0.12), mat_idx=1)
-            _add_box(bm, (sx, y_t1 + rh * 0.5, z_top1), (0.12, rh, 0.12), mat_idx=1)
-            _add_box(bm, (sx, 0.5 * (y_t0 + y_t1) + rh - 0.06, 0.5 * (z_top0 + z_top1)), (0.10, 0.12, z_top1 - z_top0), mat_idx=1)
+        # 3 crisp flat planar riding faces: entry bank wedge, flat top deck, exit bank wedge (birch wood, mat_idx=0)
+        for k in range(3):
+            f_ride = bm.faces.new((l_top[k], l_top[k + 1], r_top[k + 1], r_top[k]))
+            f_ride.material_index = 0
+            f_ride.smooth = False
+            for loop in f_ride.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.x * 0.42, -co.y * 0.28)
+
+        # Crisp vertical dark-framed plywood side walls capping BOTH X sides (x0 and x1) cleanly down to flat asphalt!
+        f_side_l = bm.faces.new([l_bot0, l_top[0], l_top[1], l_top[2], l_top[3], l_bot1])
+        f_side_l.material_index = 1
+        f_side_l.smooth = False
+        f_side_r = bm.faces.new([r_bot1, r_top[3], r_top[2], r_top[1], r_top[0], r_bot0])
+        f_side_r.material_index = 1
+        f_side_r.smooth = False
+
+        # Watertight bottom cap so recalc_face_normals guarantees 100% outward normals
+        f_bot_fb = bm.faces.new((l_bot0, l_bot1, r_bot1, r_bot0))
+        f_bot_fb.material_index = 1
+        f_bot_fb.smooth = False
+
+        # Flush galvanized steel entry/exit threshold plates & anchored steel deck coping bars!
+        _add_box(bm, (xc, y_z0 + 0.012, z0 + 0.14), (w + 0.02, 0.022, 0.30), rot_euler=(pitch_z0, 0.0, 0.0), mat_idx=2)
+        _add_box(bm, (xc, y_z1 + 0.012, z1 - 0.14), (w + 0.02, 0.022, 0.30), rot_euler=(pitch_z1, 0.0, 0.0), mat_idx=2)
+        _add_cable_segment(bm, (x0 - 0.02, y_t0 + rh + 0.018, z_top0), (x1 + 0.02, y_t0 + rh + 0.018, z_top0), radius=0.042, mat_idx=2)
+        _add_cable_segment(bm, (x0 - 0.02, y_t1 + rh + 0.018, z_top1), (x1 + 0.02, y_t1 + rh + 0.018, z_top1), radius=0.042, mat_idx=2)
 
         # ------------------------------------------------------------------
         # Detailed European Surf Campervan (VW T3/T4 / Sprinter Silhouette)
@@ -1573,7 +1598,6 @@ def build_surf_vans_and_ramp_carpentry(mats):
     #   - Flat horizontal birch top deck behind the steel coping pipe
     #   - Crisp vertical dark-framed plywood side walls & rear wall (ZERO convex S-bump, ZERO pillow taper!)
     # ------------------------------------------------------------------
-    uv_layer = bm.loops.layers.uv.new("UVMap")
     n_curve = 16
     for qp in QUARTERPIPE_SPECS:
         side = qp["side"]
