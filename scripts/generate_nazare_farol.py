@@ -337,23 +337,26 @@ def evaluate_surface_details(x, z):
     island_y = 0.44 * (1.0 - smoothstep5(r_island / 3.4)) * bowl_z_mask
 
     # 4. Inner Fort Courtyard Sunken Concrete Skate Pool / Bowl (centered at (0.0, 65.5), 12.8m x 10.8m, 1.65m deep!)
-    #    Smooth concave transition walls (max slope ~1.13 <= 1.42) + clean North roll-in ramp facing the open Fort gate!
+    #    Smooth concave transition walls (max slope ~1.13 <= 1.42) + clean C2 North roll-in ramp facing the open Fort gate!
     dz_pool = z - FORT_POOL_CENTER_Z
     r_pool = np.hypot(x / FORT_POOL_RX, dz_pool / FORT_POOL_RZ)
     u_pool = np.clip((r_pool - 0.54) / 0.46, 0.0, 1.0)
     # Strictly concave pool wall: flat bottom (-1.65m) -> smooth concave climb to courtyard deck (0.0m)
     pool_base_y = -FORT_POOL_DEPTH * (1.0 - np.power(u_pool, 1.60))
-    # Gentle North roll-in ramp facing the open Fort archway (|x| <= 1.6m, z in [57.8..62.6])
-    rollin_x = 1.0 - smoothstep5((np.abs(x) - 1.55) / 1.35)
-    rollin_t = np.clip((z - 57.8) / 4.8, 0.0, 1.0)
+    # Smooth, symmetrical, C2-continuous North roll-in ramp facing the open Fort archway!
+    # Razor-straight horizontal entry at z = 58.8m (y = 0.00m, ZERO hard boolean cutoff / ZERO V-notch!),
+    # smoothly rolling down into the flat pool bottom (-1.65m) by z = 62.6m, with clean side cheeks (|x| in [1.55..2.50]).
+    rollin_x = 1.0 - smoothstep5((np.abs(x) - 1.55) / 0.95)
+    rollin_t = np.clip((z - 58.8) / 3.8, 0.0, 1.0)
     rollin_y = -FORT_POOL_DEPTH * smoothstep5(rollin_t)
-    in_rollin = (z >= 57.5) & (z <= 63.0) & (r_pool < 1.15)
-    pool_y = np.where(in_rollin, pool_base_y * (1.0 - rollin_x) + np.minimum(pool_base_y, rollin_y) * rollin_x, pool_base_y)
+    rollin_z_env = 1.0 - smoothstep5((z - 62.6) / 0.8)
+    rollin_w = rollin_x * rollin_z_env
+    pool_y = pool_base_y * (1.0 - rollin_w) + np.minimum(pool_base_y, rollin_y) * rollin_w
     # Only active inside Fort courtyard (z > 55.5)
     courtyard_mask = smoothstep5((z - 55.2) / 1.5)
     pool_y = pool_y * courtyard_mask
-    pool_mask = np.where((r_pool < 1.02) & (z > 55.5), 1.0, 0.0)
-    pool_tile_mask = np.where((r_pool >= 0.87) & (r_pool <= 1.01) & (z > 55.5) & (~((np.abs(x) < 1.7) & (z < 61.5))), 1.0, 0.0)
+    pool_mask = np.where(((r_pool < 1.02) | ((rollin_w > 0.05) & (z >= 58.8) & (z <= 63.0))) & (z > 55.5), 1.0, 0.0)
+    pool_tile_mask = np.where((r_pool >= 0.87) & (r_pool <= 1.01) & (z > 55.5) & (~((np.abs(x) < 2.55) & (z < 62.0))), 1.0, 0.0)
 
     # Top-of-hill backstop berm (z < -111.0)
     top_berm_y = 1.65 * smoothstep5((-110.8 - z) / 2.8)
@@ -2427,22 +2430,32 @@ def build_forte_sao_miguel(mats):
     _add_box(bm, (-15.2, 3.28, 54.5), (3.0, 0.16, 4.75), mat_idx=1)
 
     # 4. Crisp 3D White Bullnose Pool Coping Ring around the Inner Courtyard Skate Pool Lip!
-    #    Skips the North roll-in entry notch (|x| < 1.75 & z < 61.5) so riders roll straight in smoothly!
-    n_cop = 44
+    #    Stops cleanly at the exact outer edges of the North roll-in channel (|x| = 2.58m, on 100% solid flat y=0 deck)
+    #    with beveled/tapered flush end-caps (ZERO overhanging square blocks over the drop!) + flush roll-in entry threshold!
+    a_gap = math.asin(min(0.95, 2.58 / FORT_POOL_RX))
+    a_arc_start = math.pi + a_gap
+    a_arc_end = math.tau + (math.pi - a_gap)
+    n_cop = 40
     for k in range(n_cop):
-        a0 = (k / float(n_cop)) * math.tau
-        a1 = ((k + 1) / float(n_cop)) * math.tau
-        am = 0.5 * (a0 + a1)
+        a0 = a_arc_start + (k / float(n_cop)) * (a_arc_end - a_arc_start)
+        a1 = a_arc_start + ((k + 1) / float(n_cop)) * (a_arc_end - a_arc_start)
         px0, pz0 = FORT_POOL_RX * math.sin(a0), FORT_POOL_CENTER_Z + FORT_POOL_RZ * math.cos(a0)
         px1, pz1 = FORT_POOL_RX * math.sin(a1), FORT_POOL_CENTER_Z + FORT_POOL_RZ * math.cos(a1)
         mx, mz = 0.5 * (px0 + px1), 0.5 * (pz0 + pz1)
-        # Leave the North (-Z) roll-in entry open!
-        if abs(mx) < 1.85 and mz < FORT_POOL_CENTER_Z - 3.2:
-            continue
         seg_l = math.hypot(px1 - px0, pz1 - pz0)
         ang_c = math.atan2(px1 - px0, pz1 - pz0)
-        # White bullnose concrete pool coping block flush at y = +0.04m
-        _add_box(bm, (mx, 0.035, mz), (0.34, 0.11, seg_l + 0.06), rot_euler=(0.0, ang_c, 0.0), mat_idx=4)
+        # Taper the first & last 2 segments smoothly down flush onto the solid courtyard deck!
+        end_dist = min(k, n_cop - 1 - k)
+        if end_dist == 0:
+            h_cop, y_cop = 0.045, 0.015
+        elif end_dist == 1:
+            h_cop, y_cop = 0.075, 0.025
+        else:
+            h_cop, y_cop = 0.105, 0.035
+        _add_box(bm, (mx, y_cop, mz), (0.34, h_cop, seg_l + 0.04), rot_euler=(0.0, ang_c, 0.0), mat_idx=4)
+
+    # Flush galvanized steel/concrete pro roll-in entry threshold plate along the razor-straight entry lip (z = 58.80m)
+    _add_box(bm, (0.0, 0.008, 58.80), (4.60, 0.018, 0.24), mat_idx=1)
 
     # 5. White-Plastered Upper Lighthouse Service Block & Crimson-Red Farol Lighthouse
     #    Positioned on the South Seaward Upper Bastion Terrace (z = 79.5) overlooking the courtyard pool & ocean!
@@ -3797,7 +3810,7 @@ def main():
         export_format="GLB",
         export_yup=True,
         export_image_format="JPEG",
-        export_image_quality=68,
+        export_image_quality=67,
         export_jpeg_quality=68,
         export_all_vertex_colors=True,
     )
