@@ -131,7 +131,7 @@ PULLOUT_SPECS = [
         "van_x": 11.0,
         "van_z": -36.0,
         "van_yaw": -0.07,
-        "van_color": (0.64, 0.34, 0.20, 1.0),  # warm Portuguese terracotta-sand lower body
+        "van_color": (0.74, 0.52, 0.16, 1.0),  # faded coastal mustard-ochre lower body
         "van_upper": "cream",
         "ramp_x0": 5.6,
         "ramp_x1": 8.4,
@@ -148,7 +148,7 @@ PULLOUT_SPECS = [
         "van_x": -11.4,
         "van_z": 15.5,
         "van_yaw": 0.05,
-        "van_color": (0.24, 0.27, 0.31, 1.0),  # sleek coastal charcoal-slate lower body
+        "van_color": (0.24, 0.46, 0.42, 1.0),  # vintage coastal seafoam-sage lower body
         "van_upper": "cream",
         "ramp_x0": -8.4,
         "ramp_x1": -5.7,
@@ -663,6 +663,244 @@ def _make_blender_image(name, rgba, is_data=False):
     return img
 
 
+def _paint_sticker(alb, rgh, cx, cy, rx, ry, angle_deg, kind="wave", seed=0):
+    """
+    Paint a crisp, anti-aliased retro surf/skate/travel vinyl sticker with a clean white die-cut border
+    directly into the (H, W, 3) albedo & (H, W) roughness arrays.
+    cx, cy, rx, ry are in normalized [0..1] UV coordinates.
+    """
+    h, w, _ = alb.shape
+    pad = int(max(rx, ry) * max(h, w) * 1.65) + 4
+    ix0 = max(0, int(cx * w) - pad)
+    ix1 = min(w, int(cx * w) + pad)
+    iy0 = max(0, int(cy * h) - pad)
+    iy1 = min(h, int(cy * h) + pad)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return
+
+    yy, xx = np.mgrid[iy0:iy1, ix0:ix1]
+    dx = (xx / float(w) - cx)
+    dy = (yy / float(h) - cy)
+    ca = math.cos(math.radians(angle_deg))
+    sa = math.sin(math.radians(angle_deg))
+    # Local sticker coords in [-1..1]
+    u = (dx * ca + dy * sa) / max(rx, 1e-4)
+    v = (-dx * sa + dy * ca) / max(ry, 1e-4)
+
+    sub_alb = alb[iy0:iy1, ix0:ix1]
+    sub_rgh = rgh[iy0:iy1, ix0:ix1]
+
+    if kind in ("wave", "sun", "oval_fg", "shaka_badge", "yin_yang"):
+        dist = np.hypot(u, v)
+        outer = dist <= 1.0
+        inner = dist <= 0.86
+    elif kind == "diamond":
+        dist = np.abs(u) + np.abs(v)
+        outer = dist <= 1.0
+        inner = dist <= 0.84
+    else:
+        # Rounded rectangle / strip sticker (checker, portugal, stripe, lightning)
+        outer = (np.abs(u) <= 1.0) & (np.abs(v) <= 1.0)
+        inner = (np.abs(u) <= 0.88) & (np.abs(v) <= 0.82)
+
+    # White vinyl die-cut border
+    border_col = np.array([0.93, 0.91, 0.86], dtype=np.float32)
+    sub_alb[outer] = border_col
+    sub_rgh[outer] = 0.28  # vinyl sticker sheen!
+
+    if kind == "wave":
+        # Retro sunset & teal Atlantic wave crest round badge
+        col = np.zeros((iy1 - iy0, ix1 - ix0, 3), dtype=np.float32)
+        col[:, :] = np.array([0.95, 0.56, 0.16], dtype=np.float32)  # warm sunset orange top
+        sun_m = np.hypot(u - 0.18, v + 0.25) < 0.32
+        col[sun_m] = np.array([0.98, 0.86, 0.28], dtype=np.float32)
+        wave_y = 0.08 + 0.24 * np.sin(u * 3.8 + 0.6)
+        sea_m = v > wave_y
+        col[sea_m] = np.array([0.07, 0.44, 0.54], dtype=np.float32)
+        foam_m = (v > wave_y - 0.09) & (v <= wave_y + 0.06)
+        col[foam_m] = np.array([0.94, 0.96, 0.97], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "checker":
+        # Classic black & white skate checkerboard strip
+        chk = (((np.floor((u + 1.0) * 4.0).astype(np.int32) + np.floor((v + 1.0) * 2.0).astype(np.int32)) & 1) == 0)
+        col = np.where(chk[:, :, None], np.array([0.08, 0.08, 0.09], dtype=np.float32), np.array([0.94, 0.93, 0.90], dtype=np.float32))
+        sub_alb[inner] = col[inner]
+
+    elif kind == "portugal":
+        # Portuguese coastal flag strip (deep green left 40%, crimson red right 60%, gold emblem)
+        col = np.where((u < -0.18)[:, :, None], np.array([0.06, 0.42, 0.18], dtype=np.float32), np.array([0.78, 0.12, 0.12], dtype=np.float32))
+        emblem = np.hypot(u + 0.18, v) < 0.34
+        col[emblem] = np.array([0.94, 0.78, 0.16], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "lightning":
+        # Bold retro yellow lightning bolt on dark navy/black rectangle
+        col = np.full((iy1 - iy0, ix1 - ix0, 3), np.array([0.10, 0.13, 0.20], dtype=np.float32))
+        bolt = ((v < 0.05) & (np.abs(u - (-0.15 - v * 0.45)) < 0.22)) | ((v >= -0.05) & (np.abs(u - (0.12 - v * 0.45)) < 0.22))
+        col[bolt] = np.array([0.98, 0.80, 0.10], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "stripe":
+        # Retro 70s surf horizontal tricolor stripes (coral-red, golden-yellow, turquoise)
+        col = np.full((iy1 - iy0, ix1 - ix0, 3), np.array([0.86, 0.24, 0.16], dtype=np.float32))
+        col[v > -0.26] = np.array([0.95, 0.70, 0.14], dtype=np.float32)
+        col[v > 0.26] = np.array([0.10, 0.58, 0.62], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "oval_fg":
+        # Classic Euro oval coastal surf spot sticker (bold dark ring + turquoise/coral center bar)
+        col = np.full((iy1 - iy0, ix1 - ix0, 3), np.array([0.95, 0.94, 0.90], dtype=np.float32))
+        ring = (np.hypot(u, v) > 0.70) & (np.hypot(u, v) <= 0.84)
+        col[ring] = np.array([0.12, 0.14, 0.18], dtype=np.float32)
+        bar = (np.abs(v) < 0.22) & (np.abs(u) < 0.64)
+        col[bar] = np.array([0.09, 0.48, 0.58], dtype=np.float32)
+        dot = (np.abs(v) < 0.10) & (np.abs(u) < 0.46)
+        col[dot] = np.array([0.95, 0.45, 0.14], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "diamond":
+        # Retro coral/teal surf fin diamond badge
+        col = np.full((iy1 - iy0, ix1 - ix0, 3), np.array([0.12, 0.54, 0.56], dtype=np.float32))
+        fin = (u > -0.25) & (u < 0.35) & (v > -0.45) & (v < 0.45) & ((u + v * 0.5) > -0.15)
+        col[fin] = np.array([0.96, 0.86, 0.24], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "sun":
+        # Retro crimson/gold sunburst round sticker
+        ang = np.arctan2(v, u)
+        rays = (np.sin(ang * 10.0) > 0.0)
+        col = np.where(rays[:, :, None], np.array([0.88, 0.22, 0.14], dtype=np.float32), np.array([0.96, 0.80, 0.22], dtype=np.float32))
+        core = np.hypot(u, v) < 0.35
+        col[core] = np.array([0.96, 0.94, 0.88], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    elif kind == "yin_yang":
+        # Classic surf-skate yin-yang circle
+        ang_m = u < 0.0
+        col = np.where(ang_m[:, :, None], np.array([0.09, 0.10, 0.12], dtype=np.float32), np.array([0.94, 0.93, 0.90], dtype=np.float32))
+        top_c = np.hypot(u, v + 0.42) < 0.42
+        bot_c = np.hypot(u, v - 0.42) < 0.42
+        col[top_c] = np.array([0.09, 0.10, 0.12], dtype=np.float32)
+        col[bot_c] = np.array([0.94, 0.93, 0.90], dtype=np.float32)
+        dot_t = np.hypot(u, v + 0.42) < 0.14
+        dot_b = np.hypot(u, v - 0.42) < 0.14
+        col[dot_t] = np.array([0.94, 0.93, 0.90], dtype=np.float32)
+        col[dot_b] = np.array([0.09, 0.10, 0.12], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+    else:
+        # Shaka / retro coral-teal surf badge
+        col = np.full((iy1 - iy0, ix1 - ix0, 3), np.array([0.88, 0.32, 0.18], dtype=np.float32))
+        stripe_m = np.abs(v) < 0.24
+        col[stripe_m] = np.array([0.96, 0.86, 0.32], dtype=np.float32)
+        sub_alb[inner] = col[inner]
+
+
+def _generate_van_livery_pbr(name_prefix, base_rgb, size=768, rust_amount=0.85, sticker_bomb=True, seed=700):
+    """
+    Generate a rich weathered coastal automotive PBR livery (Albedo, Normal, Roughness):
+      - Sun-faded oxidized two-tone paint + subtle salt-spray grime & door/panel seam lines
+      - Multi-octave coastal rust streaks & flaking oxide corrosion patches (with rough matte finish!)
+      - Crisp colorful retro surf/skate/travel vinyl stickers with white die-cut borders!
+    UV mapping convention on van body:
+      u in [0..1] along vehicle length/width, v in [0..1] from rocker bottom (0.0) to roof (1.0).
+    """
+    yy, xx = np.mgrid[0:size, 0:size] / float(size)
+    # Flip yy so row 0 = bottom (v=0) and row size-1 = top (v=1) for intuitive painting
+    v = 1.0 - yy
+
+    # 1. Sun-faded oxidized coastal paint base + subtle salt grime
+    fade_n = _tileable_fbm_2d(xx, yy, 6, 6, octaves=4, seed=seed + 1)
+    fine_n = _tileable_fbm_2d(xx, yy, 24, 24, octaves=3, seed=seed + 7)
+    base = np.array(base_rgb, dtype=np.float32)[None, None, :]
+    chalk = np.array([0.84, 0.82, 0.77], dtype=np.float32)[None, None, :]
+    # Subtle sun-oxidation toward chalky faded tone near upper shoulders
+    ox_mask = np.clip((fade_n - 0.35) * 0.45 * (0.4 + 0.6 * v), 0.0, 0.28)
+    alb = base * (1.0 - ox_mask[:, :, None]) + chalk * ox_mask[:, :, None]
+    alb = np.clip(alb * (0.94 + 0.10 * (fine_n[:, :, None] - 0.5)), 0.0, 1.0).astype(np.float32)
+    rgh = np.clip(0.32 + 0.16 * ox_mask + 0.06 * fine_n, 0.24, 0.58).astype(np.float32)
+    hgt = (0.50 + 0.06 * fine_n).astype(np.float32)
+
+    # Crisp dark automotive panel seam lines (door gaps & horizontal beltline groove)
+    seam_v = (np.abs(v - 0.52) < 0.005) | (np.abs(v - 0.06) < 0.004)
+    seam_u = (np.abs((xx * 3.0) % 1.0 - 0.5) < 0.004) & (v < 0.88)
+    seam_m = seam_v | seam_u
+    alb[seam_m] *= 0.42
+    rgh[seam_m] = 0.82
+    hgt[seam_m] -= 0.28
+
+    # 2. Realistic Coastal Salt-Rust Streaks & Flaking Oxide Corrosion Patches!
+    if rust_amount > 0.05:
+        rust_macro = _tileable_fbm_2d(xx, yy, 5, 5, octaves=4, seed=seed + 19)
+        rust_detail = _tileable_fbm_2d(xx, yy, 20, 20, octaves=4, seed=seed + 31)
+        # Vertical drip streaks running downward from window corners & beltline seams!
+        drip_n = _tileable_fbm_2d(xx, yy * 0.22, 18, 3, octaves=3, seed=seed + 43)
+
+        # Concentrate rust along lower rocker panels (v < 0.22), beltline seam (v ~ 0.52), and random body spots
+        rocker_zone = np.clip((0.26 - v) / 0.24, 0.0, 1.0)
+        belt_zone = np.exp(-((v - 0.50) ** 2) / 0.0065) * 0.72
+        wheel_zone = (np.exp(-((xx - 0.22) ** 2) / 0.008) + np.exp(-((xx - 0.78) ** 2) / 0.008)) * np.clip((0.42 - v) / 0.35, 0.0, 1.0)
+        drip_zone = np.clip((drip_n - 0.52) * 2.2, 0.0, 1.0) * np.clip((0.62 - v) / 0.40, 0.0, 1.0) * 0.65
+        spot_zone = np.clip((rust_macro - 0.56) * 2.8, 0.0, 1.0) * 0.75
+
+        rust_field = np.maximum.reduce([rocker_zone * 0.95, belt_zone, wheel_zone * 0.92, drip_zone, spot_zone])
+        rust_mask = np.clip((rust_field * (0.55 + 0.75 * rust_detail) - (0.42 - 0.16 * rust_amount)) * 3.8, 0.0, 1.0)
+
+        # Two-tone rust oxide: bright flaky rust-orange core + dark burnt-sienna/brown corrosion edges
+        rust_orange = np.array([0.52, 0.21, 0.07], dtype=np.float32)[None, None, :]
+        rust_dark = np.array([0.22, 0.10, 0.05], dtype=np.float32)[None, None, :]
+        rust_col = rust_dark * (1.0 - rust_detail[:, :, None]) + rust_orange * rust_detail[:, :, None]
+
+        alb = alb * (1.0 - rust_mask[:, :, None]) + rust_col * rust_mask[:, :, None]
+        rgh = rgh * (1.0 - rust_mask) + (0.88 + 0.08 * rust_detail) * rust_mask
+        hgt = hgt + (0.14 * rust_detail - 0.06) * rust_mask
+
+    # 3. Retro Surf / Skate / Travel Vinyl Stickers!
+    if sticker_bomb:
+        stickers = [
+            # Dense playful cluster across lower/mid panels & rear hatch!
+            (0.14, 0.64, 0.058, 0.058, -12, "wave"),
+            (0.24, 0.58, 0.068, 0.036, 6,   "checker"),
+            (0.33, 0.66, 0.054, 0.034, -8,  "portugal"),
+            (0.42, 0.56, 0.052, 0.044, 14,  "lightning"),
+            (0.51, 0.64, 0.072, 0.036, -5,  "stripe"),
+            (0.60, 0.59, 0.060, 0.042, 9,   "oval_fg"),
+            (0.69, 0.65, 0.054, 0.054, -15, "diamond"),
+            (0.79, 0.60, 0.056, 0.056, 11,  "sun"),
+            (0.88, 0.66, 0.050, 0.050, -7,  "yin_yang"),
+            (0.18, 0.44, 0.062, 0.040, 8,   "oval_fg"),
+            (0.30, 0.46, 0.055, 0.055, -18, "sun"),
+            (0.45, 0.43, 0.068, 0.034, 4,   "portugal"),
+            (0.57, 0.46, 0.052, 0.052, -10, "wave"),
+            (0.68, 0.42, 0.066, 0.032, 7,   "checker"),
+            (0.82, 0.45, 0.056, 0.046, -13, "lightning"),
+            (0.11, 0.78, 0.052, 0.036, 10,  "stripe"),
+            (0.37, 0.77, 0.048, 0.048, -6,  "yin_yang"),
+            (0.63, 0.76, 0.052, 0.042, 12,  "shaka_badge"),
+            (0.85, 0.78, 0.054, 0.036, -9,  "oval_fg"),
+            (0.26, 0.72, 0.050, 0.050, 16,  "diamond"),
+            (0.74, 0.72, 0.058, 0.034, -4,  "stripe"),
+        ]
+    else:
+        # Tasteful scattered retro surf stickers for the other weathered coastal vans
+        stickers = [
+            (0.22, 0.62, 0.052, 0.052, -9,  "wave"),
+            (0.54, 0.60, 0.056, 0.036, 6,   "portugal"),
+            (0.76, 0.63, 0.058, 0.038, -7,  "oval_fg"),
+            (0.38, 0.46, 0.062, 0.030, 4,   "stripe"),
+            (0.66, 0.48, 0.048, 0.048, 12,  "sun"),
+        ]
+
+    for idx_s, (sx, sy, srx, sry, sang, skind) in enumerate(stickers):
+        _paint_sticker(alb, rgh, sx, sy, srx, sry, sang, kind=skind, seed=seed + idx_s * 13)
+
+    alb_img = _make_blender_image(f"{name_prefix}_Alb", _rgb_to_rgba(alb))
+    nrm_img = _make_blender_image(f"{name_prefix}_Nrm", _height_to_normal_rgba(hgt, 2.6), is_data=True)
+    rgh_img = _make_blender_image(f"{name_prefix}_Rgh", _gray_to_rgba(rgh), is_data=True)
+    return alb_img, nrm_img, rgh_img
+
+
 def generate_textures():
     """
     Generate real photo-extracted seamless PBR textures (Albedo, Sobel Normal, Roughness)
@@ -902,6 +1140,16 @@ def generate_textures():
     wood_alb = _make_blender_image("Nazare_RampWood_Alb", np.clip(wood_rgba, 0.0, 1.0))
     wood_nrm = _make_blender_image("Nazare_RampWood_Nrm", _height_to_normal_rgba((1.0 - planks) * 0.45 + w_grain * 0.55, 2.8), is_data=True)
 
+    # ------------------------------------------------------------------
+    # 8. Custom Coastal Vintage Surf Van & Pickup PBR Livery Textures
+    #    - Hero Rusted Sticker-Bombed Coastal Blue Van (768x768)
+    #    - Oxidized Cream Upper Cabin with Window-Corner Rust & Stickers (512x512)
+    #    - Weathered Coastal Paint + Subtle Rust & Stickers (512x512, vertex-tinted for other vans/pickup)
+    # ------------------------------------------------------------------
+    van_hero = _generate_van_livery_pbr("Nazare_VanHeroRust", (0.17, 0.36, 0.52), size=768, rust_amount=0.92, sticker_bomb=True, seed=701)
+    van_cream_rust = _generate_van_livery_pbr("Nazare_VanCreamRust", (0.90, 0.87, 0.80), size=512, rust_amount=0.58, sticker_bomb=False, seed=733)
+    van_weathered = _generate_van_livery_pbr("Nazare_VanWeathered", (0.86, 0.85, 0.82), size=512, rust_amount=0.38, sticker_bomb=False, seed=769)
+
     return {
         "asphalt": (asphalt_alb, asphalt_nrm, asphalt_rgh),
         "plaza": (plaza_alb, plaza_nrm, plaza_rgh),
@@ -910,6 +1158,9 @@ def generate_textures():
         "grass": (grass_alb, grass_nrm, grass_rgh),
         "parapet": (parapet_alb, parapet_nrm),
         "wood": (wood_alb, wood_nrm),
+        "van_hero": van_hero,
+        "van_cream_rust": van_cream_rust,
+        "van_weathered": van_weathered,
     }
 
 
@@ -1292,33 +1543,74 @@ def _add_big_wave_surfboard(bm, cx, cy, cz, length, max_width, thickness, board_
 
 
 def _add_detailed_wheel(bm, wx, wy, wz, tire_mat_idx, rim_mat_idx, side_sign):
-    """Build a detailed multi-piece automotive wheel: tire, recessed alloy rim, and chrome hubcap."""
-    # Outer rubber tire (22 segments for crisp circular profile)
+    """Build a detailed multi-piece automotive wheel: beveled rubber tire, deep metallic dish rim & lug-nut hubcap."""
+    # Outer rubber tire with subtle chamfered sidewall rings (24 segments for crisp circular profile)
     wmat = Matrix.Translation(Vector(_to_blender(wx, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res = bmesh.ops.create_cone(bm, cap_ends=True, segments=22, radius1=0.37, radius2=0.37, depth=0.25, matrix=wmat)
+    res = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=0.37, radius2=0.37, depth=0.26, matrix=wmat)
     vset = set(res["verts"])
     for f in bm.faces:
         if all(v in vset for v in f.verts):
             f.material_index = tire_mat_idx
             f.smooth = True
 
-    # Silver alloy/steel rim face on outward side
-    rmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.115, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res_r = bmesh.ops.create_cone(bm, cap_ends=True, segments=18, radius1=0.23, radius2=0.23, depth=0.045, matrix=rmat)
+    # Slightly narrower outer tread shoulder bevel for realistic rounded automotive tire profile
+    smat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.135, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    res_s = bmesh.ops.create_cone(bm, cap_ends=True, segments=22, radius1=0.34, radius2=0.29, depth=0.03, matrix=smat)
+    vset_s = set(res_s["verts"])
+    for f in bm.faces:
+        if all(v in vset_s for v in f.verts):
+            f.material_index = tire_mat_idx
+            f.smooth = True
+
+    # Deep metallic dish rim face on outward side
+    rmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.125, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    res_r = bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=0.24, radius2=0.21, depth=0.055, matrix=rmat)
     vset_r = set(res_r["verts"])
     for f in bm.faces:
         if all(v in vset_r for v in f.verts):
             f.material_index = rim_mat_idx
             f.smooth = True
 
-    # Raised chrome center hubcap
-    hmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.140, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res_h = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=0.095, radius2=0.075, depth=0.04, matrix=hmat)
+    # Raised chrome center lug-nut hubcap
+    hmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.155, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    res_h = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=0.095, radius2=0.072, depth=0.042, matrix=hmat)
     vset_h = set(res_h["verts"])
     for f in bm.faces:
         if all(v in vset_h for v in f.verts):
             f.material_index = rim_mat_idx
             f.smooth = True
+
+
+def _apply_vehicle_livery_uvs(veh_bm, uv_l, col_l, tint_rgba, z_min=-2.40, z_max=2.45, y_min=0.32, y_max=2.04):
+    """
+    Box-project clean [0..1]x[0..1] automotive livery UVs onto vehicle body panels in local Blender coords
+    (bx=local_x, by=-local_z, bz=local_y) so rust streaks hug the rocker panels (v~0..0.25) and retro
+    surf/skate stickers wrap crisply across side doors & the rear hatch!
+    """
+    veh_bm.normal_update()
+    z_span = max(z_max - z_min, 1.0)
+    y_span = max(y_max - y_min, 0.5)
+    for f in veh_bm.faces:
+        nrm = f.normal
+        # Only tint weathered shared-livery body panels (mat_idx 11, 12, 18); keep hero & trim white!
+        use_tint = f.material_index in (11, 12, 18)
+        c_val = tint_rgba if use_tint else (1.0, 1.0, 1.0, 1.0)
+        for loop in f.loops:
+            co = loop.vert.co
+            lx, ly, lz = co.x, co.z, -co.y
+            v_uv = max(0.0, min(1.0, (ly - y_min) / y_span))
+            if abs(nrm.x) >= abs(nrm.y) and abs(nrm.x) >= abs(nrm.z):
+                # Left / right side body panels
+                u_uv = max(0.0, min(1.0, (lz - z_min) / z_span))
+            elif abs(nrm.y) >= abs(nrm.z):
+                # Front fascia / rear hatch
+                u_uv = max(0.0, min(1.0, (lx + 1.05) / 2.10))
+            else:
+                # Roof / horizontal hood
+                u_uv = max(0.0, min(1.0, (lx + 1.05) / 2.10))
+                v_uv = max(0.0, min(1.0, (lz - z_min) / z_span))
+            loop[uv_l].uv = (u_uv, v_uv)
+            loop[col_l] = c_val
 
 
 def build_surf_vans_and_ramp_carpentry(mats):
@@ -1329,6 +1621,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
 
     for idx, spec in enumerate(PULLOUT_SPECS):
         x0, x1 = spec["ramp_x0"], spec["ramp_x1"]
@@ -1395,105 +1688,119 @@ def build_surf_vans_and_ramp_carpentry(mats):
         upper_mat_idx = 3  # classic two-tone cream-white upper cabin
 
         van_bm = bmesh.new()
+        van_uv = van_bm.loops.layers.uv.new("UVMap")
+        van_col = van_bm.loops.layers.color.new("Col")
 
-        # 1. Sculpted Lower Body Hull (two-tone lower painted section, y = 0.34 .. 1.18)
+        # 1. Sculpted Chamfered Lower Body Hull (rounded rocker sill, mid-body crease, nose & tail bevels)
         lower_prof = [
-            (0.34, -2.28),
-            (0.34, 2.24),
-            (0.46, 2.40),
-            (0.84, 2.44),   # slight nose overhang
-            (1.18, 2.34),   # hood / beltline front edge
-            (1.18, -2.34),  # rear beltline
-            (0.48, -2.36),
+            (0.32, -2.18),
+            (0.32, 2.16),
+            (0.42, 2.36),
+            (0.56, 2.44),
+            (0.92, 2.45),   # rounded front nose
+            (1.14, 2.38),   # chamfered cowl edge
+            (1.19, 2.32),   # beltline front
+            (1.19, -2.32),  # rear beltline
+            (0.98, -2.37),  # rear hatch taper
+            (0.46, -2.35),
         ]
         _add_extruded_van_section(
             van_bm,
             lower_prof,
-            lambda ly, lz: 0.96 if ly < 0.45 else (0.99 if abs(lz) > 2.25 else 1.02),
+            lambda ly, lz: 0.93 if ly < 0.44 else (0.98 if abs(lz) > 2.22 else (1.03 if ly < 0.96 else 1.01)),
             mat_idx=van_mat_idx,
             smooth=False,
         )
 
-        # 2. Sculpted Upper Cabin with Sloped Front Windshield & Beveled Roof (y = 1.18 .. 2.02)
+        # 2. Sculpted Upper Cabin with Sloped Front Windshield & Rounded Roof Crown (y = 1.19 .. 2.04)
         upper_prof = [
-            (1.18, -2.33),
-            (1.18, 2.33),   # base of windshield
-            (1.30, 2.18),   # short sloped VW T4 nose/cowl
-            (1.88, 1.72),   # top of sloped windshield (~37 deg rake!)
-            (2.01, 1.44),   # beveled front roof edge
-            (2.02, -1.96),  # long flat camper roof
-            (1.89, -2.22),  # beveled rear roof edge
+            (1.19, -2.31),
+            (1.19, 2.31),   # base of windshield
+            (1.31, 2.16),   # short sloped VW nose/cowl
+            (1.88, 1.70),   # top of sloped windshield (~37 deg rake!)
+            (1.99, 1.50),   # rounded front roof brow
+            (2.04, 1.24),   # crowned camper roof front
+            (2.04, -1.82),  # crowned camper roof rear
+            (1.98, -2.08),  # rounded rear roof brow
+            (1.86, -2.23),  # rear hatch upper slope
         ]
         def _upper_half_w(ly, lz):
-            # Realistic automotive tumblehome: 1.01m at beltline -> 0.86m at roof crest
-            t_h = max(0.0, min(1.0, (ly - 1.18) / 0.84))
-            base_w = 1.01 - 0.14 * (t_h ** 1.25)
-            # Slight front/rear corner taper
-            end_taper = 0.04 if abs(lz) > 2.05 else 0.0
+            # Realistic automotive tumblehome + subtle roof-edge bevel
+            t_h = max(0.0, min(1.0, (ly - 1.19) / 0.85))
+            base_w = 1.01 - 0.14 * (t_h ** 1.25) - (0.04 if ly > 1.97 else 0.0)
+            end_taper = 0.04 if abs(lz) > 2.04 else 0.0
             return base_w - end_taper
 
         _add_extruded_van_section(van_bm, upper_prof, _upper_half_w, mat_idx=upper_mat_idx, smooth=False)
 
-        # Subtle chrome/black two-tone beltline trim molding around the entire van
-        _add_box(van_bm, (0.0, 1.18, 0.0), (2.06, 0.045, 4.70), mat_idx=6)
+        # Subtle chrome/black two-tone beltline trim molding + rocker rub strip
+        _add_box(van_bm, (0.0, 1.19, 0.0), (2.06, 0.045, 4.68), mat_idx=6)
 
-        # 3. Sloped Recessed Front Windshield (exact angle matching upper cabin!)
-        ws_ang = -math.atan2(2.18 - 1.72, 1.88 - 1.30)  # pitch matching windshield rake
-        # Black rubber windshield gasket frame
-        _add_box(van_bm, (0.0, 1.59, 1.96), (1.76, 0.70, 0.055), rot_euler=(ws_ang, 0.0, 0.0), mat_idx=5)
-        # Glossy dark tinted windshield glass
-        _add_box(van_bm, (0.0, 1.59, 1.975), (1.66, 0.61, 0.055), rot_euler=(ws_ang, 0.0, 0.0), mat_idx=4)
+        # 3. Sloped Recessed Front Windshield + Dual Windshield Wipers!
+        ws_ang = -math.atan2(2.16 - 1.70, 1.88 - 1.31)
+        _add_box(van_bm, (0.0, 1.59, 1.95), (1.76, 0.70, 0.055), rot_euler=(ws_ang, 0.0, 0.0), mat_idx=5)
+        _add_box(van_bm, (0.0, 1.59, 1.965), (1.66, 0.61, 0.055), rot_euler=(ws_ang, 0.0, 0.0), mat_idx=4)
+        # Dual black windshield wiper blades resting at the cowl base
+        for wx_w in (-0.38, 0.34):
+            _add_box(van_bm, (wx_w, 1.33, 2.15), (0.52, 0.022, 0.022), rot_euler=(ws_ang, 0.0, 0.14), mat_idx=5)
 
-        # 4. Side Cab & Camper Windows with Crisp A/B/C/D Pillars & Black Rubber Trim
-        # (z_center, length) for Front Cab, Mid Sliding Door, Rear Quarter
+        # 4. Side Cab & Camper Windows with Crisp A/B/C/D Pillars, Fuel Cap & Black Rubber Trim
         side_windows = [
-            (1.36, 0.88),   # Front cab door window (behind A-pillar)
-            (0.14, 1.24),   # Mid sliding-door camper window (between B & C pillars)
-            (-1.38, 1.30),  # Rear camper quarter window (between C & D pillars)
+            (1.36, 0.88),   # Front cab door window
+            (0.14, 1.24),   # Mid sliding-door camper window
+            (-1.38, 1.30),  # Rear camper quarter window
         ]
         for side_s in (-1, 1):
             tumble_ang = -side_s * 0.14
             for wz_c, w_len in side_windows:
-                # Black rubber window trim surround
                 _add_box(van_bm, (side_s * 0.945, 1.56, wz_c), (0.045, 0.56, w_len + 0.06), rot_euler=(0.0, 0.0, tumble_ang), mat_idx=5)
-                # Glossy tinted window glass
                 _add_box(van_bm, (side_s * 0.955, 1.56, wz_c), (0.040, 0.48, w_len - 0.02), rot_euler=(0.0, 0.0, tumble_ang), mat_idx=4)
-            # Black door handles (front cab & sliding door) + sliding door rail seam
-            _add_box(van_bm, (side_s * 1.03, 1.04, 0.96), (0.04, 0.055, 0.16), mat_idx=5)
-            _add_box(van_bm, (side_s * 1.03, 1.04, -0.42), (0.04, 0.055, 0.16), mat_idx=5)
-            _add_box(van_bm, (side_s * 1.025, 0.96, -1.35), (0.025, 0.032, 1.55), mat_idx=5)
-            # Side-view wing mirrors on slender stalks!
-            _add_box(van_bm, (side_s * 1.08, 1.24, 1.72), (0.18, 0.035, 0.035), mat_idx=5)
-            _add_box(van_bm, (side_s * 1.18, 1.32, 1.70), (0.07, 0.24, 0.14), mat_idx=5)
+            # Door handles, sliding door rail groove, and lower rocker trim
+            _add_box(van_bm, (side_s * 1.035, 1.04, 0.96), (0.04, 0.055, 0.16), mat_idx=5)
+            _add_box(van_bm, (side_s * 1.035, 1.04, -0.42), (0.04, 0.055, 0.16), mat_idx=5)
+            _add_box(van_bm, (side_s * 1.030, 0.96, -1.35), (0.025, 0.032, 1.55), mat_idx=5)
+            # Angled twin-stalk side-view wing mirrors
+            _add_box(van_bm, (side_s * 1.09, 1.25, 1.72), (0.18, 0.028, 0.028), mat_idx=5)
+            _add_box(van_bm, (side_s * 1.09, 1.40, 1.72), (0.16, 0.028, 0.028), mat_idx=5)
+            _add_box(van_bm, (side_s * 1.19, 1.33, 1.70), (0.065, 0.25, 0.14), rot_euler=(0.0, side_s * 0.18, 0.0), mat_idx=5)
+        # Round fuel filler cap on right side + rear steel exhaust tailpipe
+        _add_box(van_bm, (1.032, 0.82, 0.62), (0.02, 0.14, 0.14), mat_idx=5)
+        _add_box(van_bm, (-0.58, 0.28, -2.42), (0.065, 0.065, 0.28), mat_idx=6)
 
-        # Rear Hatch Window (slightly angled)
-        _add_box(van_bm, (0.0, 1.56, -2.28), (1.58, 0.54, 0.06), rot_euler=(0.14, 0.0, 0.0), mat_idx=5)
-        _add_box(van_bm, (0.0, 1.56, -2.295), (1.48, 0.46, 0.06), rot_euler=(0.14, 0.0, 0.0), mat_idx=4)
+        # Rear Hatch Window + Rear Wiper + Rear Hatch Handle
+        _add_box(van_bm, (0.0, 1.56, -2.27), (1.58, 0.54, 0.06), rot_euler=(0.14, 0.0, 0.0), mat_idx=5)
+        _add_box(van_bm, (0.0, 1.56, -2.285), (1.48, 0.46, 0.06), rot_euler=(0.14, 0.0, 0.0), mat_idx=4)
+        _add_box(van_bm, (0.12, 1.34, -2.33), (0.44, 0.022, 0.022), rot_euler=(0.14, 0.0, -0.08), mat_idx=5)
+        _add_box(van_bm, (0.0, 1.06, -2.375), (0.28, 0.045, 0.04), mat_idx=5)
 
-        # 5. Front Fascia: Matte-Black Slat Radiator Grille, Chrome Badge, Headlights & Turn Signals
-        _add_box(van_bm, (0.0, 0.88, 2.43), (1.16, 0.28, 0.06), mat_idx=5)
-        # 3 horizontal chrome/grey grille slats
+        # 5. Front Fascia: Matte-Black Slat Radiator Grille, Chrome Badge, Recessed Headlight Bezels & Multi-Segment Taillights
+        _add_box(van_bm, (0.0, 0.88, 2.44), (1.16, 0.28, 0.06), mat_idx=5)
         for gy in (0.81, 0.88, 0.95):
-            _add_box(van_bm, (0.0, gy, 2.455), (1.08, 0.022, 0.025), mat_idx=17)
-        # Classic round chrome front emblem
-        bmat = Matrix.Translation(Vector(_to_blender(0.0, 0.92, 2.46))) @ Matrix.Rotation(math.pi * 0.5, 4, "X")
+            _add_box(van_bm, (0.0, gy, 2.465), (1.08, 0.022, 0.025), mat_idx=17)
+        bmat = Matrix.Translation(Vector(_to_blender(0.0, 0.92, 2.47))) @ Matrix.Rotation(math.pi * 0.5, 4, "X")
         res_b = bmesh.ops.create_cone(van_bm, cap_ends=True, segments=14, radius1=0.095, radius2=0.095, depth=0.035, matrix=bmat)
         for f in van_bm.faces:
             if all(v in set(res_b["verts"]) for v in f.verts):
                 f.material_index = 6
 
-        # Bright glass headlights + amber outer turn signals
         for hx in (-1, 1):
-            _add_box(van_bm, (hx * 0.68, 0.88, 2.435), (0.28, 0.22, 0.06), mat_idx=13)
-            _add_box(van_bm, (hx * 0.88, 0.88, 2.415), (0.12, 0.21, 0.06), mat_idx=14)
-            # Red rear taillights + amber rear indicator
-            _add_box(van_bm, (hx * 0.84, 0.78, -2.365), (0.22, 0.34, 0.06), mat_idx=15)
-            _add_box(van_bm, (hx * 0.84, 0.98, -2.365), (0.22, 0.11, 0.06), mat_idx=14)
+            # Dark recessed headlight housing bezel + bright glass lens + amber corner turn signal
+            _add_box(van_bm, (hx * 0.72, 0.88, 2.435), (0.44, 0.27, 0.05), mat_idx=5)
+            _add_box(van_bm, (hx * 0.68, 0.88, 2.452), (0.28, 0.21, 0.04), mat_idx=13)
+            _add_box(van_bm, (hx * 0.89, 0.88, 2.438), (0.11, 0.20, 0.05), mat_idx=14)
+            # Multi-segment rear taillight cluster (dark housing + red brake + amber turn + white reverse!)
+            _add_box(van_bm, (hx * 0.84, 0.86, -2.365), (0.26, 0.48, 0.05), mat_idx=5)
+            _add_box(van_bm, (hx * 0.84, 0.76, -2.382), (0.21, 0.22, 0.04), mat_idx=15)
+            _add_box(van_bm, (hx * 0.84, 0.95, -2.382), (0.21, 0.11, 0.04), mat_idx=14)
+            _add_box(van_bm, (hx * 0.84, 1.04, -2.382), (0.21, 0.07, 0.04), mat_idx=16)
 
-        # Wrap-around dark-grey bumpers + European white license plates (front & rear)
-        _add_box(van_bm, (0.0, 0.42, 2.44), (2.08, 0.20, 0.18), mat_idx=17)
-        _add_box(van_bm, (0.0, 0.42, -2.41), (2.08, 0.20, 0.18), mat_idx=17)
-        _add_box(van_bm, (0.0, 0.44, 2.535), (0.52, 0.12, 0.02), mat_idx=16)
+        # Sculpted wrap-around bumpers with end-caps + European white license plates
+        _add_box(van_bm, (0.0, 0.42, 2.45), (2.10, 0.20, 0.18), mat_idx=17)
+        _add_box(van_bm, (0.0, 0.42, -2.41), (2.10, 0.20, 0.18), mat_idx=17)
+        for ex in (-1, 1):
+            _add_box(van_bm, (ex * 1.03, 0.42, 2.34), (0.08, 0.20, 0.28), mat_idx=5)
+            _add_box(van_bm, (ex * 1.03, 0.42, -2.30), (0.08, 0.20, 0.28), mat_idx=5)
+        _add_box(van_bm, (0.0, 0.44, 2.545), (0.52, 0.12, 0.02), mat_idx=16)
         _add_box(van_bm, (0.0, 0.62, -2.375), (0.52, 0.12, 0.02), mat_idx=16)
 
         # 6. Smooth Continuous 3D Wheel-Arch Fender Flares + 4 Multi-Piece Detailed Wheels
@@ -1569,6 +1876,9 @@ def build_surf_vans_and_ramp_carpentry(mats):
             for bx in (-0.34, 0.34):
                 _add_box(van_bm, (bx, rack_y + 0.085, rz), (0.50, 0.022, 0.04), mat_idx=5)
 
+        # Apply crisp automotive livery UVs & vertex tint in local coordinates BEFORE world transform!
+        _apply_vehicle_livery_uvs(van_bm, van_uv, van_col, spec["van_color"], z_min=-2.40, z_max=2.45, y_min=0.32, y_max=2.04)
+
         # Exact local road downhill slope at van's Z so all 4 tires sit 100% flush on the concrete!
         # In Blender coords (by = -tz, bz = ty), positive X-rotation pitches the +tz (-by) front nose DOWNHILL!
         y_fwd = float(evaluate_road_base_y(vz + 1.5))
@@ -1588,6 +1898,9 @@ def build_surf_vans_and_ramp_carpentry(mats):
                 nf = bm.faces.new([vert_map[v.index] for v in f.verts])
                 nf.material_index = f.material_index
                 nf.smooth = f.smooth
+                for src_l, dst_l in zip(f.loops, nf.loops):
+                    dst_l[uv_layer].uv = src_l[van_uv].uv
+                    dst_l[col_layer] = src_l[van_col]
             except ValueError:
                 pass
         van_bm.free()
@@ -1701,54 +2014,70 @@ def build_surf_vans_and_ramp_carpentry(mats):
     tr_pitch = math.atan2(y_tr_bwd - y_tr_fwd, 3.0)
 
     tr_bm = bmesh.new()
-    # 1. Steel chassis frame rails & rear bumper under flatbed (local z: -2.65 rear .. +2.75 front nose)
+    tr_uv = tr_bm.loops.layers.uv.new("UVMap")
+    tr_col = tr_bm.loops.layers.color.new("Col")
+    # 1. Steel chassis frame rails & sculpted wrap-around bumpers (local z: -2.65 rear .. +2.75 front nose)
     _add_box(tr_bm, (0.0, 0.52, 0.05), (1.42, 0.24, 5.10), mat_idx=5)
-    _add_box(tr_bm, (0.0, 0.44, 2.74), (2.16, 0.20, 0.18), mat_idx=17)  # front bumper
+    _add_box(tr_bm, (0.0, 0.44, 2.75), (2.16, 0.20, 0.18), mat_idx=17)  # front bumper
     _add_box(tr_bm, (0.0, 0.42, -2.68), (2.16, 0.18, 0.16), mat_idx=17) # rear bumper
-    _add_box(tr_bm, (0.0, 0.46, 2.84), (0.52, 0.12, 0.02), mat_idx=16)  # front plate
+    for ex in (-1, 1):
+        _add_box(tr_bm, (ex * 1.04, 0.44, 2.64), (0.08, 0.20, 0.26), mat_idx=5)
+        _add_box(tr_bm, (ex * 1.04, 0.42, -2.58), (0.08, 0.18, 0.24), mat_idx=5)
+    _add_box(tr_bm, (0.0, 0.46, 2.85), (0.52, 0.12, 0.02), mat_idx=16)  # front plate
     _add_box(tr_bm, (0.0, 0.44, -2.77), (0.52, 0.12, 0.02), mat_idx=16) # rear plate
+    _add_box(tr_bm, (-0.56, 0.30, -2.72), (0.065, 0.065, 0.28), mat_idx=6)  # exhaust tailpipe
 
-    # 2. Sculpted Two-Tone Coastal Blue & Cream Pickup Cab (Führerhaus, local z: +0.62 .. +2.72)
+    # 2. Sculpted Chamfered Two-Tone Coastal Blue & Cream Pickup Cab (Führerhaus, local z: +0.62 .. +2.75)
     cab_lower = [
-        (0.42, 0.62),
-        (0.42, 2.60),
-        (0.54, 2.74),
-        (0.92, 2.74),
-        (1.22, 2.60),
+        (0.40, 0.62),
+        (0.40, 2.54),
+        (0.52, 2.73),
+        (0.96, 2.75),
+        (1.16, 2.66),
+        (1.22, 2.56),
         (1.22, 0.62),
     ]
-    _add_extruded_van_section(tr_bm, cab_lower, lambda ly, lz: 1.00 if ly < 0.55 else 1.05, mat_idx=10, smooth=False)
+    _add_extruded_van_section(tr_bm, cab_lower, lambda ly, lz: 0.96 if ly < 0.54 else (1.01 if lz > 2.55 else 1.05), mat_idx=18, smooth=False)
     cab_upper = [
         (1.22, 0.64),
-        (1.22, 2.52),
-        (1.36, 2.34),
-        (1.94, 1.88),
-        (2.02, 1.62),
+        (1.22, 2.50),
+        (1.36, 2.32),
+        (1.92, 1.88),
+        (2.02, 1.66),
         (2.02, 0.72),
     ]
     _add_extruded_van_section(
         tr_bm,
         cab_upper,
-        lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.80)),
+        lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.80)) - (0.03 if ly > 1.96 else 0.0),
         mat_idx=3,
         smooth=False,
     )
-    # Sloped front windshield + cab side windows + rear cab window + wing mirrors
-    ws_ang_tr = -math.atan2(2.34 - 1.88, 1.94 - 1.36)
-    _add_box(tr_bm, (0.0, 1.65, 2.12), (1.78, 0.68, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=5)
-    _add_box(tr_bm, (0.0, 1.65, 2.135), (1.68, 0.58, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=4)
+    # Sloped front windshield + dual windshield wipers + cab side windows + twin-stalk wing mirrors
+    ws_ang_tr = -math.atan2(2.32 - 1.88, 1.92 - 1.36)
+    _add_box(tr_bm, (0.0, 1.64, 2.10), (1.78, 0.68, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=5)
+    _add_box(tr_bm, (0.0, 1.64, 2.115), (1.68, 0.58, 0.055), rot_euler=(ws_ang_tr, 0.0, 0.0), mat_idx=4)
+    for wx_w in (-0.38, 0.34):
+        _add_box(tr_bm, (wx_w, 1.38, 2.30), (0.50, 0.022, 0.022), rot_euler=(ws_ang_tr, 0.0, 0.14), mat_idx=5)
     _add_box(tr_bm, (0.0, 1.62, 0.64), (1.42, 0.46, 0.05), mat_idx=4)  # rear cab window
     for side_s in (-1, 1):
         _add_box(tr_bm, (side_s * 0.96, 1.60, 1.46), (0.045, 0.52, 0.92), rot_euler=(0.0, 0.0, -side_s * 0.14), mat_idx=5)
         _add_box(tr_bm, (side_s * 0.97, 1.60, 1.46), (0.040, 0.44, 0.82), rot_euler=(0.0, 0.0, -side_s * 0.14), mat_idx=4)
-        _add_box(tr_bm, (side_s * 1.12, 1.26, 1.88), (0.18, 0.035, 0.035), mat_idx=5)
-        _add_box(tr_bm, (side_s * 1.22, 1.34, 1.86), (0.07, 0.24, 0.14), mat_idx=5)
-    # Front grille, headlights, amber turn signals & rear taillights
-    _add_box(tr_bm, (0.0, 0.90, 2.74), (1.18, 0.28, 0.06), mat_idx=5)
+        _add_box(tr_bm, (side_s * 1.06, 1.06, 1.15), (0.04, 0.05, 0.16), mat_idx=5)  # door handle
+        _add_box(tr_bm, (side_s * 1.12, 1.25, 1.88), (0.18, 0.028, 0.028), mat_idx=5)
+        _add_box(tr_bm, (side_s * 1.12, 1.40, 1.88), (0.16, 0.028, 0.028), mat_idx=5)
+        _add_box(tr_bm, (side_s * 1.22, 1.33, 1.86), (0.065, 0.25, 0.14), rot_euler=(0.0, side_s * 0.18, 0.0), mat_idx=5)
+    # Front slatted grille, chrome emblem, recessed headlight bezels & multi-segment rear taillights
+    _add_box(tr_bm, (0.0, 0.90, 2.75), (1.18, 0.28, 0.06), mat_idx=5)
+    for gy in (0.83, 0.90, 0.97):
+        _add_box(tr_bm, (0.0, gy, 2.775), (1.10, 0.022, 0.025), mat_idx=17)
     for hx in (-1, 1):
-        _add_box(tr_bm, (hx * 0.72, 0.90, 2.745), (0.28, 0.22, 0.06), mat_idx=13)
-        _add_box(tr_bm, (hx * 0.92, 0.90, 2.725), (0.12, 0.21, 0.06), mat_idx=14)
-        _add_box(tr_bm, (hx * 0.94, 0.72, -2.67), (0.20, 0.26, 0.06), mat_idx=15)
+        _add_box(tr_bm, (hx * 0.76, 0.90, 2.745), (0.44, 0.26, 0.05), mat_idx=5)
+        _add_box(tr_bm, (hx * 0.72, 0.90, 2.762), (0.28, 0.21, 0.04), mat_idx=13)
+        _add_box(tr_bm, (hx * 0.93, 0.90, 2.748), (0.11, 0.20, 0.05), mat_idx=14)
+        _add_box(tr_bm, (hx * 0.94, 0.72, -2.67), (0.24, 0.34, 0.05), mat_idx=5)
+        _add_box(tr_bm, (hx * 0.94, 0.67, -2.688), (0.19, 0.18, 0.04), mat_idx=15)
+        _add_box(tr_bm, (hx * 0.94, 0.82, -2.688), (0.19, 0.09, 0.04), mat_idx=14)
     # Heavy-duty tubular steel cab roof rack supporting the overhead wooden launch deck!
     for rx_rack in (-0.82, 0.82):
         _add_box(tr_bm, (rx_rack, 2.04, 1.32), (0.05, 0.06, 1.35), mat_idx=5)
@@ -1759,17 +2088,20 @@ def build_surf_vans_and_ramp_carpentry(mats):
     _add_box(tr_bm, (0.0, tr_bed_h - 0.05, -1.025), (tr_hw * 2.0, 0.10, 3.28), mat_idx=0)
     # Steel perimeter frame & low side rails flanking flatbed (leaving rear tailgate wide open!)
     for side_s in (-1, 1):
-        _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.09, -1.025), (0.08, 0.28, 3.30), mat_idx=10)
+        _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.09, -1.025), (0.08, 0.28, 3.30), mat_idx=18)
         _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.24, -1.025), (0.09, 0.04, 3.32), mat_idx=2)
     # Open fold-down rear tailgate hinged horizontally at rear edge (local z: -2.65 .. -3.10)
-    _add_box(tr_bm, (0.0, tr_bed_h - 0.08, -2.86), (tr_hw * 2.0, 0.08, 0.44), rot_euler=(-0.18, 0.0, 0.0), mat_idx=10)
+    _add_box(tr_bm, (0.0, tr_bed_h - 0.08, -2.86), (tr_hw * 2.0, 0.08, 0.44), rot_euler=(-0.18, 0.0, 0.0), mat_idx=18)
     # Yellow big-wave surfboard strapped cleanly to the OUTSIDE right side rail of the flatbed (100% clear of the ramp planks!)
     _add_big_wave_surfboard(tr_bm, tr_hw + 0.18, tr_bed_h + 0.06, -1.05, 2.45, 0.14, 0.42, 7, 1, 5)
 
-    # 4. 4 Detailed Multi-Piece Wheels grounded at y = 0.0!
+    # 4. 4 Detailed Multi-Piece Wheels tucked cleanly inside dark recessed wheel wells + front fender flares!
     for side_s in (-1, 1):
         for wz in (-1.62, 1.72):
+            _add_box(tr_bm, (side_s * 0.88, 0.46, wz), (0.34, 0.56, 0.84), mat_idx=5)
             _add_detailed_wheel(tr_bm, side_s * 0.94, 0.37, wz, tire_mat_idx=5, rim_mat_idx=6, side_sign=side_s)
+
+    _apply_vehicle_livery_uvs(tr_bm, tr_uv, tr_col, (0.18, 0.38, 0.54, 1.0), z_min=-2.70, z_max=2.75, y_min=0.40, y_max=2.04)
 
     tr_xform = (
         Matrix.Translation(Vector(_to_blender(tr_x, tr_y, tr_z)))
@@ -1782,10 +2114,14 @@ def build_surf_vans_and_ramp_carpentry(mats):
             nf = bm.faces.new([vmap_tr[v.index] for v in f.verts])
             nf.material_index = f.material_index
             nf.smooth = f.smooth
-            if nf.material_index == 0:
-                for loop in nf.loops:
-                    co = loop.vert.co
-                    loop[uv_layer].uv = (co.x * 0.35, -co.y * 0.35)
+            for src_l, dst_l in zip(f.loops, nf.loops):
+                if nf.material_index == 0:
+                    co = dst_l.vert.co
+                    dst_l[uv_layer].uv = (co.x * 0.35, -co.y * 0.35)
+                    dst_l[col_layer] = (1.0, 1.0, 1.0, 1.0)
+                else:
+                    dst_l[uv_layer].uv = src_l[tr_uv].uv
+                    dst_l[col_layer] = src_l[tr_col]
         except ValueError:
             pass
     tr_bm.free()
@@ -3133,17 +3469,62 @@ def main():
     dark_timber_mat = make_pbr_mat("Nazare_DarkTimber_Mat", base_color=(0.30, 0.24, 0.18, 1.0), roughness=0.90)
     steel_mat = make_pbr_mat("Nazare_Steel_Mat", base_color=(0.62, 0.65, 0.68, 1.0), roughness=0.38, metallic=0.82)
 
-    # Realistic European surf campervan materials
-    van_white = make_pbr_mat("Nazare_VanCream_Mat", base_color=(0.94, 0.92, 0.87, 1.0), roughness=0.26)
-    van_glass = make_pbr_mat("Nazare_VanGlass_Mat", base_color=(0.05, 0.09, 0.14, 1.0), roughness=0.06, metallic=0.30)
+    # Realistic European surf campervan & pickup PBR materials (rusted sticker-bombed hero + weathered coastal liveries!)
+    van_white = make_pbr_mat(
+        "Nazare_VanCream_Mat",
+        albedo_img=tex["van_cream_rust"][0],
+        normal_img=tex["van_cream_rust"][1],
+        normal_strength=0.65,
+        roughness=0.38,
+        roughness_img=tex["van_cream_rust"][2],
+    )
+    van_glass = make_pbr_mat("Nazare_VanGlass_Mat", base_color=(0.04, 0.08, 0.13, 1.0), roughness=0.08, metallic=0.35)
     van_tire = make_pbr_mat("Nazare_Tire_Mat", base_color=(0.05, 0.05, 0.06, 1.0), roughness=0.88)
     chrome_mat = make_pbr_mat("Nazare_Chrome_Mat", base_color=(0.86, 0.88, 0.90, 1.0), roughness=0.16, metallic=0.92)
     board_yellow = make_pbr_mat("Nazare_SurfboardYellow_Mat", base_color=(0.93, 0.74, 0.16, 1.0), roughness=0.14)
     board_red = make_pbr_mat("Nazare_SurfboardRed_Mat", base_color=(0.80, 0.15, 0.13, 1.0), roughness=0.14)
     board_teal = make_pbr_mat("Nazare_SurfboardTeal_Mat", base_color=(0.12, 0.56, 0.62, 1.0), roughness=0.14)
-    van_body_0 = make_pbr_mat("Nazare_VanOceanBlue_Mat", base_color=PULLOUT_SPECS[0]["van_color"], roughness=0.24, metallic=0.15)
-    van_body_1 = make_pbr_mat("Nazare_VanTerracotta_Mat", base_color=PULLOUT_SPECS[1]["van_color"], roughness=0.26, metallic=0.10)
-    van_body_2 = make_pbr_mat("Nazare_VanCharcoal_Mat", base_color=PULLOUT_SPECS[2]["van_color"], roughness=0.24, metallic=0.25)
+    # Hero Van #1 (UpperWest): Rusted, Sticker-Bombed Vintage Coastal Blue VW Camper!
+    van_body_0 = make_pbr_mat(
+        "Nazare_VanHeroRustedSticker_Mat",
+        albedo_img=tex["van_hero"][0],
+        normal_img=tex["van_hero"][1],
+        normal_strength=0.85,
+        roughness=0.45,
+        roughness_img=tex["van_hero"][2],
+        metallic=0.12,
+    )
+    # Vans #2 & #3 + Pickup: Weathered Coastal Metal PBR with subtle rust & stickers (tinted via vertex color!)
+    van_body_1 = make_pbr_mat(
+        "Nazare_VanMustardWeathered_Mat",
+        albedo_img=tex["van_weathered"][0],
+        normal_img=tex["van_weathered"][1],
+        normal_strength=0.70,
+        roughness=0.42,
+        roughness_img=tex["van_weathered"][2],
+        metallic=0.12,
+        use_vertex_color=True,
+    )
+    van_body_2 = make_pbr_mat(
+        "Nazare_VanSeafoamWeathered_Mat",
+        albedo_img=tex["van_weathered"][0],
+        normal_img=tex["van_weathered"][1],
+        normal_strength=0.70,
+        roughness=0.42,
+        roughness_img=tex["van_weathered"][2],
+        metallic=0.15,
+        use_vertex_color=True,
+    )
+    pickup_body_mat = make_pbr_mat(
+        "Nazare_PickupWeathered_Mat",
+        albedo_img=tex["van_weathered"][0],
+        normal_img=tex["van_weathered"][1],
+        normal_strength=0.72,
+        roughness=0.44,
+        roughness_img=tex["van_weathered"][2],
+        metallic=0.14,
+        use_vertex_color=True,
+    )
     headlight_mat = make_pbr_mat(
         "Nazare_Headlight_Mat",
         base_color=(0.95, 0.96, 0.98, 1.0),
@@ -3227,7 +3608,7 @@ def main():
     build_surf_vans_and_ramp_carpentry([
         wood_mat, dark_timber_mat, steel_mat, van_white, van_glass, van_tire, chrome_mat,
         board_yellow, board_red, board_teal, van_body_0, van_body_1, van_body_2,
-        headlight_mat, amber_light_mat, taillight_red_mat, plate_white_mat, bumper_grey_mat,
+        headlight_mat, amber_light_mat, taillight_red_mat, plate_white_mat, bumper_grey_mat, pickup_body_mat,
     ])
     build_forte_sao_miguel([
         fort_stone_mat, fort_parapet_mat, dark_embrasure_mat, farol_red_mat,
@@ -3251,8 +3632,8 @@ def main():
         export_format="GLB",
         export_yup=True,
         export_image_format="JPEG",
-        export_image_quality=80,
-        export_jpeg_quality=80,
+        export_image_quality=72,
+        export_jpeg_quality=72,
         export_all_vertex_colors=True,
     )
     glb_mb = os.path.getsize(OUTPUT_GLB) / (1024 * 1024)
