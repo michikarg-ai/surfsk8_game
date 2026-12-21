@@ -853,6 +853,24 @@ function createPhotographerRigProp(
   };
 }
 
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, size * 0.08, half, half, half);
+  grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.58)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.34)');
+  grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createCirclingVintageCar(
   center: Vec2,
   tracker: ReturnType<typeof buildResourceTracker>,
@@ -862,217 +880,57 @@ function createCirclingVintageCar(
   const bodyTilt = new THREE.Group();
   root.add(bodyTilt);
 
-  const bodyMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x3b8f9c, // retro faded coastal teal
-      roughness: 0.32,
-      metalness: 0.28,
+  // Soft ground contact shadow blob anchoring the sculpted Blender car to the wet plaza asphalt
+  const shadowTex = tracker.trackTex(createContactShadowTexture());
+  const shadowMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
     }),
   );
-  const roofMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xf4ecd9, // warm vintage cream
-      roughness: 0.36,
-      metalness: 0.12,
-    }),
-  );
-  const chromeMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd9e1e8,
-      roughness: 0.18,
-      metalness: 0.88,
-    }),
-  );
-  const windowMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x16222c,
-      roughness: 0.12,
-      metalness: 0.72,
-    }),
-  );
-  const tireMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x1e2024,
-      roughness: 0.88,
-      metalness: 0.05,
-    }),
-  );
-  const headlightMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xfff5d6,
-      emissive: 0xffd98a,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-    }),
-  );
-  const taillightMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd42222,
-      emissive: 0xff2818,
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
-    }),
-  );
-  const trimMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x262a2e, roughness: 0.75, metalness: 0.15 }),
-  );
+  const shadowPlane = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.35, 4.55)), shadowMat);
+  shadowPlane.rotation.x = -Math.PI * 0.5;
+  shadowPlane.position.set(0, 0.028, 0.0);
+  bodyTilt.add(shadowPlane);
 
-  // Lower chassis / body shell (oriented facing +Z)
-  const lowerBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.74, 0.62, 3.76)), bodyMat);
-  lowerBody.position.set(0, 0.66, 0);
-  lowerBody.castShadow = true;
-  lowerBody.receiveShadow = true;
-  bodyTilt.add(lowerBody);
-
-  // Rounded retro nose
-  const noseRound = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.3, 1.72, 12)), bodyMat);
-  noseRound.rotation.z = Math.PI * 0.5;
-  noseRound.position.set(0, 0.68, 1.82);
-  noseRound.castShadow = true;
-  bodyTilt.add(noseRound);
-
-  // Cabin greenhouse
-  const cabinBase = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.52, 0.56, 2.28)), windowMat);
-  cabinBase.position.set(0, 1.24, -0.18);
-  cabinBase.castShadow = true;
-  bodyTilt.add(cabinBase);
-
-  const roofCap = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.58, 0.11, 2.34)), roofMat);
-  roofCap.position.set(0, 1.54, -0.18);
-  roofCap.castShadow = true;
-  roofCap.receiveShadow = true;
-  bodyTilt.add(roofCap);
-
-  const pillarGeo = tracker.trackGeo(new THREE.BoxGeometry(0.08, 0.56, 0.1));
-  for (const sx of [-0.74, 0.74]) {
-    for (const sz of [0.88, -0.18, -1.24]) {
-      const pillar = new THREE.Mesh(pillarGeo, roofMat);
-      pillar.position.set(sx, 1.24, sz);
-      bodyTilt.add(pillar);
-    }
-  }
-
-  // Chrome front & rear bumpers
-  const bumperGeo = tracker.trackGeo(new THREE.BoxGeometry(1.82, 0.15, 0.18));
-  const frontBumper = new THREE.Mesh(bumperGeo, chromeMat);
-  frontBumper.position.set(0, 0.42, 1.98);
-  frontBumper.castShadow = true;
-  bodyTilt.add(frontBumper);
-
-  const rearBumper = new THREE.Mesh(bumperGeo, chromeMat);
-  rearBumper.position.set(0, 0.42, -1.94);
-  rearBumper.castShadow = true;
-  bodyTilt.add(rearBumper);
-
-  // Chrome grille + license plates
-  const grille = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.92, 0.18, 0.08)), chromeMat);
-  grille.position.set(0, 0.62, 1.97);
-  bodyTilt.add(grille);
-
-  const plateMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.5 }));
-  const plateGeo = tracker.trackGeo(new THREE.BoxGeometry(0.46, 0.12, 0.04));
-  const frontPlate = new THREE.Mesh(plateGeo, plateMat);
-  frontPlate.position.set(0, 0.42, 2.08);
-  const rearPlate = new THREE.Mesh(plateGeo, plateMat);
-  rearPlate.position.set(0, 0.42, -2.04);
-  bodyTilt.add(frontPlate, rearPlate);
-
-  // Round headlights + soft warm glow sprites + forward beam cones
-  const lightRimGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.08, 14));
-  lightRimGeo.rotateX(Math.PI * 0.5);
-  const lightLensGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.09, 14));
-  lightLensGeo.rotateX(Math.PI * 0.5);
-
+  // Subtle warm headlight glow sprites + soft forward beam cones (aligned to farol_vintage_car.glb headlights!)
   const glowMat = tracker.trackMat(
     new THREE.SpriteMaterial({
       map: headlightGlowTex,
       color: 0xffe6a8,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.44,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
 
   for (const sx of [-0.62, 0.62]) {
-    const rim = new THREE.Mesh(lightRimGeo, chromeMat);
-    rim.position.set(sx, 0.72, 1.98);
-    const lens = new THREE.Mesh(lightLensGeo, headlightMat);
-    lens.position.set(sx, 0.72, 2.0);
-    bodyTilt.add(rim, lens);
-
     const glow = new THREE.Sprite(glowMat);
-    glow.position.set(sx, 0.72, 2.18);
-    glow.scale.set(1.05, 1.05, 1.0);
+    glow.position.set(sx, 0.69, 2.08);
+    glow.scale.set(0.92, 0.92, 1.0);
     bodyTilt.add(glow);
 
-    const beamGeo = tracker.trackGeo(new THREE.ConeGeometry(0.85, 3.6, 12, 1, true));
+    const beamGeo = tracker.trackGeo(new THREE.ConeGeometry(0.82, 3.4, 12, 1, true));
     beamGeo.rotateX(-Math.PI * 0.5);
     const beamMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xffe9b0,
         transparent: true,
-        opacity: 0.018,
+        opacity: 0.016,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
       }),
     );
     const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(sx, 0.66, 3.8);
+    beam.position.set(sx, 0.64, 3.72);
     bodyTilt.add(beam);
   }
 
-  // Glowing red taillights
-  const tailGeo = tracker.trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.08));
-  for (const sx of [-0.64, 0.64]) {
-    const tail = new THREE.Mesh(tailGeo, taillightMat);
-    tail.position.set(sx, 0.72, -1.89);
-    bodyTilt.add(tail);
-  }
-
-  // Retro roof rack + strapped colorful surfboard
-  const rackBarGeo = tracker.trackGeo(new THREE.BoxGeometry(1.38, 0.05, 0.07));
-  const rackBarF = new THREE.Mesh(rackBarGeo, trimMat);
-  rackBarF.position.set(0, 1.64, 0.42);
-  const rackBarR = new THREE.Mesh(rackBarGeo, trimMat);
-  rackBarR.position.set(0, 1.64, -0.78);
-  bodyTilt.add(rackBarF, rackBarR);
-
-  const roofBoard = createSurfboardMesh(2.85, 0.58, 0xffd046, 0xff5a3c, 0x1e2c38, tracker);
-  roofBoard.position.set(0, 1.72, -0.1);
-  roofBoard.rotation.set(Math.PI * 0.5, 0, 0);
-  bodyTilt.add(roofBoard);
-
-  // Side mirrors
-  const mirrorGeo = tracker.trackGeo(new THREE.BoxGeometry(0.16, 0.1, 0.1));
-  const mirrorL = new THREE.Mesh(mirrorGeo, chromeMat);
-  mirrorL.position.set(-0.92, 1.04, 0.68);
-  const mirrorR = new THREE.Mesh(mirrorGeo, chromeMat);
-  mirrorR.position.set(0.92, 1.04, 0.68);
-  bodyTilt.add(mirrorL, mirrorR);
-
-  // 4 spinning wheels with chrome hubcaps
+  // Spinning wheel nodes (`Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`) populated when farol_vintage_car.glb loads
   const wheels: THREE.Object3D[] = [];
-  const tireGeo = tracker.trackGeo(new THREE.CylinderGeometry(CAR_WHEEL_RADIUS, CAR_WHEEL_RADIUS, 0.24, 16));
-  tireGeo.rotateZ(Math.PI * 0.5);
-  const hubGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 12));
-  hubGeo.rotateZ(Math.PI * 0.5);
-  const hubSpokeGeo = tracker.trackGeo(new THREE.BoxGeometry(0.28, 0.04, 0.22));
-
-  for (const sx of [-CAR_TRACK_HALF, CAR_TRACK_HALF]) {
-    for (const sz of [CAR_WHEELBASE_HALF, -CAR_WHEELBASE_HALF]) {
-      const wheelPivot = new THREE.Group();
-      wheelPivot.position.set(sx, CAR_WHEEL_RADIUS, sz);
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.castShadow = true;
-      const hub = new THREE.Mesh(hubGeo, chromeMat);
-      const spoke = new THREE.Mesh(hubSpokeGeo, bodyMat);
-      wheelPivot.add(tire, hub, spoke);
-      bodyTilt.add(wheelPivot);
-      wheels.push(wheelPivot);
-    }
-  }
 
   const a = CAR_LOOP_RADIUS_X;
   const b = CAR_LOOP_RADIUS_Z;
@@ -1413,16 +1271,37 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
   car.root.position.set(car.worldX, car.currentY, car.worldZ);
   group.add(car.root);
 
-  // --- 4. Load Real MakeHuman Rigged GLBs asynchronously (zero extra asset bloat) ---
+  // --- 4. Load Sculpted Vintage Coastal Car GLB + Real MakeHuman Rigged GLBs asynchronously ---
   const loader = new GLTFLoader();
   const loadGlb = (url: string): Promise<THREE.Object3D | null> =>
     loader
       .loadAsync(resolveAssetUrl(url))
       .then((gltf) => gltf.scene)
       .catch((err) => {
-        console.warn(`[FarolPlazaLife] Could not load MakeHuman GLB ${url}:`, err);
+        console.warn(`[FarolPlazaLife] Could not load GLB ${url}:`, err);
         return null;
       });
+
+  void loadGlb('models/farol_vintage_car.glb?v=1').then((carScene) => {
+    if (disposed || !carScene) return;
+    carScene.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        tracker.trackGeo(mesh.geometry);
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => tracker.trackMat(m));
+        } else if (mesh.material) {
+          tracker.trackMat(mesh.material);
+        }
+      }
+      if (child.name.startsWith('Wheel_')) {
+        car.wheels.push(child);
+      }
+    });
+    car.bodyTilt.add(carScene);
+  });
 
   void Promise.all([loadGlb('models/skater.glb'), loadGlb('models/skater_female.glb')]).then(
     ([maleScene, femaleScene]) => {

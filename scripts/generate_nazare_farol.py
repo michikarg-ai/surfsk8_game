@@ -1206,6 +1206,8 @@ def make_pbr_mat(
     roughness=0.84,
     roughness_img=None,
     metallic=0.0,
+    coat=0.0,
+    coat_rough=0.07,
     emission_color=None,
     emission_strength=0.0,
     use_vertex_color=False,
@@ -1222,6 +1224,9 @@ def make_pbr_mat(
     bsdf.inputs["Base Color"].default_value = base_color
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
+    if "Coat Weight" in bsdf.inputs and coat > 0.0:
+        bsdf.inputs["Coat Weight"].default_value = coat
+        bsdf.inputs["Coat Roughness"].default_value = coat_rough
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     if albedo_img is not None:
@@ -1484,33 +1489,48 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
 # ---------------------------------------------------------------------------
 # 2. Crisp Straight Carpentry Details on Wooden Ramps + Detailed European Surf Campervans
 # ---------------------------------------------------------------------------
-def _add_extruded_van_section(bm, profile_yz, x_half_fn, mat_idx, smooth=False):
+def _add_extruded_van_section(bm, profile_yz, x_half_fn, mat_idx, smooth=True, bevel_offset=0.065):
     """
-    Extrude a closed 2D side-profile [(ly, lz), ...] symmetrically across X,
-    with per-vertex half-width x_half_fn(ly, lz) for authentic automotive tumblehome & bevels.
+    Extrude a closed 2D side-profile [(ly, lz), ...] symmetrically across X with automotive tumblehome,
+    then smoothly bevel all perimeter edges so every van & pickup gets curved rounded automotive bodywork!
     """
+    sec_bm = bmesh.new()
     n = len(profile_yz)
     left_v = []
     right_v = []
     for ly, lz in profile_yz:
         xh = x_half_fn(ly, lz)
-        left_v.append(bm.verts.new(_to_blender(-xh, ly, lz)))
-        right_v.append(bm.verts.new(_to_blender(xh, ly, lz)))
+        left_v.append(sec_bm.verts.new(_to_blender(-xh, ly, lz)))
+        right_v.append(sec_bm.verts.new(_to_blender(xh, ly, lz)))
 
-    # Left & right side faces
-    f_l = bm.faces.new(left_v)
-    f_l.material_index = mat_idx
-    f_l.smooth = smooth
-    f_r = bm.faces.new(list(reversed(right_v)))
-    f_r.material_index = mat_idx
-    f_r.smooth = smooth
-
-    # Perimeter wrap quads (roof, windshield, nose, belly, rear hatch)
+    sec_bm.faces.new(left_v)
+    sec_bm.faces.new(list(reversed(right_v)))
     for i in range(n):
         j = (i + 1) % n
-        f = bm.faces.new((left_v[i], right_v[i], right_v[j], left_v[j]))
-        f.material_index = mat_idx
-        f.smooth = smooth
+        sec_bm.faces.new((left_v[i], right_v[i], right_v[j], left_v[j]))
+
+    bmesh.ops.recalc_face_normals(sec_bm, faces=sec_bm.faces)
+    if bevel_offset > 0.0:
+        bmesh.ops.bevel(
+            sec_bm,
+            geom=list(sec_bm.edges),
+            offset=bevel_offset,
+            offset_type="OFFSET",
+            segments=2,
+            profile=0.5,
+            affect="EDGES",
+            clamp_overlap=True,
+        )
+
+    vmap = {v.index: bm.verts.new(v.co) for v in sec_bm.verts}
+    for f in sec_bm.faces:
+        try:
+            nf = bm.faces.new([vmap[v.index] for v in f.verts])
+            nf.material_index = mat_idx
+            nf.smooth = smooth
+        except ValueError:
+            pass
+    sec_bm.free()
 
 
 def _add_big_wave_surfboard(bm, cx, cy, cz, length, max_width, thickness, board_mat_idx, stringer_mat_idx, fin_mat_idx):
@@ -1599,37 +1619,45 @@ def _add_big_wave_surfboard(bm, cx, cy, cz, length, max_width, thickness, board_
 
 
 def _add_detailed_wheel(bm, wx, wy, wz, tire_mat_idx, rim_mat_idx, side_sign):
-    """Build a detailed multi-piece automotive wheel: beveled rubber tire, deep metallic dish rim & lug-nut hubcap."""
-    # Outer rubber tire with subtle chamfered sidewall rings (24 segments for crisp circular profile)
-    wmat = Matrix.Translation(Vector(_to_blender(wx, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=0.37, radius2=0.37, depth=0.26, matrix=wmat)
-    vset = set(res["verts"])
-    for f in bm.faces:
-        if all(v in vset for v in f.verts):
+    """Build a true lathe-revolved rounded automotive tire + deep metallic dish rim, 5 spokes & chrome hubcap."""
+    n_seg = 20
+    hw = 0.125
+    r_rim, r_mid, r_out = 0.215, 0.315, 0.370
+    tire_prof = [
+        (-hw * 0.85, r_rim),
+        (-hw * 1.03, r_mid),
+        (-hw * 0.86, r_out - 0.014),
+        (-hw * 0.56, r_out),
+        ( hw * 0.56, r_out),
+        ( hw * 0.86, r_out - 0.014),
+        ( hw * 1.03, r_mid),
+        ( hw * 0.85, r_rim),
+    ]
+    rings = []
+    for i in range(n_seg):
+        ang = (i / float(n_seg)) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        rings.append([bm.verts.new(_to_blender(wx + lx, wy + rr * ca, wz + rr * sa)) for lx, rr in tire_prof])
+    np_t = len(tire_prof)
+    for i in range(n_seg):
+        inext = (i + 1) % n_seg
+        for j in range(np_t):
+            jn = (j + 1) % np_t
+            f = bm.faces.new((rings[i][j], rings[inext][j], rings[inext][jn], rings[i][jn]))
             f.material_index = tire_mat_idx
             f.smooth = True
 
-    # Slightly narrower outer tread shoulder bevel for realistic rounded automotive tire profile
-    smat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.135, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res_s = bmesh.ops.create_cone(bm, cap_ends=True, segments=22, radius1=0.34, radius2=0.29, depth=0.03, matrix=smat)
-    vset_s = set(res_s["verts"])
-    for f in bm.faces:
-        if all(v in vset_s for v in f.verts):
-            f.material_index = tire_mat_idx
-            f.smooth = True
-
-    # Deep metallic dish rim face on outward side
-    rmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.125, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res_r = bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=0.24, radius2=0.21, depth=0.055, matrix=rmat)
+    # Deep metallic dish rim barrel + 5 spokes + raised chrome center hubcap
+    rmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.04, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    res_r = bmesh.ops.create_cone(bm, cap_ends=True, segments=18, radius1=r_rim + 0.008, radius2=r_rim + 0.008, depth=hw * 1.35, matrix=rmat)
     vset_r = set(res_r["verts"])
     for f in bm.faces:
         if all(v in vset_r for v in f.verts):
             f.material_index = rim_mat_idx
             f.smooth = True
 
-    # Raised chrome center lug-nut hubcap
-    hmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.155, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
-    res_h = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=0.095, radius2=0.072, depth=0.042, matrix=hmat)
+    hmat = Matrix.Translation(Vector(_to_blender(wx + side_sign * 0.132, wy, wz))) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    res_h = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=0.095, radius2=0.072, depth=0.045, matrix=hmat)
     vset_h = set(res_h["verts"])
     for f in bm.faces:
         if all(v in vset_h for v in f.verts):
@@ -1765,7 +1793,8 @@ def build_surf_vans_and_ramp_carpentry(mats):
             lower_prof,
             lambda ly, lz: 0.93 if ly < 0.44 else (0.98 if abs(lz) > 2.22 else (1.03 if ly < 0.96 else 1.01)),
             mat_idx=van_mat_idx,
-            smooth=False,
+            smooth=True,
+            bevel_offset=0.068,
         )
 
         # 2. Sculpted Upper Cabin with Sloped Front Windshield & Rounded Roof Crown (y = 1.19 .. 2.04)
@@ -1787,7 +1816,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
             end_taper = 0.04 if abs(lz) > 2.04 else 0.0
             return base_w - end_taper
 
-        _add_extruded_van_section(van_bm, upper_prof, _upper_half_w, mat_idx=upper_mat_idx, smooth=False)
+        _add_extruded_van_section(van_bm, upper_prof, _upper_half_w, mat_idx=upper_mat_idx, smooth=True, bevel_offset=0.072)
 
         # Subtle chrome/black two-tone beltline trim molding + rocker rub strip
         _add_box(van_bm, (0.0, 1.19, 0.0), (2.06, 0.045, 4.68), mat_idx=6)
@@ -2093,7 +2122,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
         (1.22, 2.56),
         (1.22, 0.62),
     ]
-    _add_extruded_van_section(tr_bm, cab_lower, lambda ly, lz: 0.96 if ly < 0.54 else (1.01 if lz > 2.55 else 1.05), mat_idx=18, smooth=False)
+    _add_extruded_van_section(tr_bm, cab_lower, lambda ly, lz: 0.96 if ly < 0.54 else (1.01 if lz > 2.55 else 1.05), mat_idx=18, smooth=True, bevel_offset=0.065)
     cab_upper = [
         (1.22, 0.64),
         (1.22, 2.50),
@@ -2107,7 +2136,8 @@ def build_surf_vans_and_ramp_carpentry(mats):
         cab_upper,
         lambda ly, lz: 1.02 - 0.14 * max(0.0, min(1.0, (ly - 1.22) / 0.80)) - (0.03 if ly > 1.96 else 0.0),
         mat_idx=3,
-        smooth=False,
+        smooth=True,
+        bevel_offset=0.068,
     )
     # Sloped front windshield + dual windshield wipers + cab side windows + twin-stalk wing mirrors
     ws_ang_tr = -math.atan2(2.32 - 1.88, 1.92 - 1.36)
@@ -3507,40 +3537,46 @@ def main():
     dark_timber_mat = make_pbr_mat("Nazare_DarkTimber_Mat", base_color=(0.30, 0.24, 0.18, 1.0), roughness=0.90)
     steel_mat = make_pbr_mat("Nazare_Steel_Mat", base_color=(0.62, 0.65, 0.68, 1.0), roughness=0.38, metallic=0.82)
 
-    # Realistic European surf campervan & pickup PBR materials (rusted sticker-bombed hero + weathered coastal liveries!)
+    # Realistic European surf campervan & pickup PBR materials (clearcoat paint contrast vs matte rust!)
     van_white = make_pbr_mat(
         "Nazare_VanCream_Mat",
         albedo_img=tex["van_cream_rust"][0],
         normal_img=tex["van_cream_rust"][1],
         normal_strength=0.65,
-        roughness=0.38,
+        roughness=0.34,
         roughness_img=tex["van_cream_rust"][2],
+        coat=0.70,
+        coat_rough=0.09,
     )
-    van_glass = make_pbr_mat("Nazare_VanGlass_Mat", base_color=(0.04, 0.08, 0.13, 1.0), roughness=0.08, metallic=0.35)
+    van_glass = make_pbr_mat("Nazare_VanGlass_Mat", base_color=(0.03, 0.06, 0.10, 1.0), roughness=0.06, metallic=0.45, coat=1.0, coat_rough=0.03)
     van_tire = make_pbr_mat("Nazare_Tire_Mat", base_color=(0.05, 0.05, 0.06, 1.0), roughness=0.88)
-    chrome_mat = make_pbr_mat("Nazare_Chrome_Mat", base_color=(0.86, 0.88, 0.90, 1.0), roughness=0.16, metallic=0.92)
-    board_yellow = make_pbr_mat("Nazare_SurfboardYellow_Mat", base_color=(0.93, 0.74, 0.16, 1.0), roughness=0.14)
-    board_red = make_pbr_mat("Nazare_SurfboardRed_Mat", base_color=(0.80, 0.15, 0.13, 1.0), roughness=0.14)
-    board_teal = make_pbr_mat("Nazare_SurfboardTeal_Mat", base_color=(0.12, 0.56, 0.62, 1.0), roughness=0.14)
+    chrome_mat = make_pbr_mat("Nazare_Chrome_Mat", base_color=(0.86, 0.88, 0.90, 1.0), roughness=0.14, metallic=0.95)
+    board_yellow = make_pbr_mat("Nazare_SurfboardYellow_Mat", base_color=(0.93, 0.74, 0.16, 1.0), roughness=0.14, coat=0.90)
+    board_red = make_pbr_mat("Nazare_SurfboardRed_Mat", base_color=(0.80, 0.15, 0.13, 1.0), roughness=0.14, coat=0.90)
+    board_teal = make_pbr_mat("Nazare_SurfboardTeal_Mat", base_color=(0.12, 0.56, 0.62, 1.0), roughness=0.14, coat=0.90)
     # Hero Van #1 (UpperWest): Rusted, Sticker-Bombed Vintage Coastal Blue VW Camper!
     van_body_0 = make_pbr_mat(
         "Nazare_VanHeroRustedSticker_Mat",
         albedo_img=tex["van_hero"][0],
         normal_img=tex["van_hero"][1],
-        normal_strength=0.85,
-        roughness=0.45,
+        normal_strength=0.88,
+        roughness=0.42,
         roughness_img=tex["van_hero"][2],
-        metallic=0.12,
+        metallic=0.16,
+        coat=0.55,
+        coat_rough=0.10,
     )
-    # Vans #2 & #3 + Pickup: Weathered Coastal Metal PBR with subtle rust & stickers (tinted via vertex color!)
+    # Vans #2 & #3 + Pickup: Clearcoat Weathered Coastal Metal PBR with subtle rust & stickers!
     van_body_1 = make_pbr_mat(
         "Nazare_VanMustardWeathered_Mat",
         albedo_img=tex["van_weathered"][0],
         normal_img=tex["van_weathered"][1],
         normal_strength=0.70,
-        roughness=0.42,
+        roughness=0.38,
         roughness_img=tex["van_weathered"][2],
-        metallic=0.12,
+        metallic=0.18,
+        coat=0.78,
+        coat_rough=0.07,
         use_vertex_color=True,
     )
     van_body_2 = make_pbr_mat(
@@ -3548,9 +3584,11 @@ def main():
         albedo_img=tex["van_weathered"][0],
         normal_img=tex["van_weathered"][1],
         normal_strength=0.70,
-        roughness=0.42,
+        roughness=0.38,
         roughness_img=tex["van_weathered"][2],
-        metallic=0.15,
+        metallic=0.20,
+        coat=0.78,
+        coat_rough=0.07,
         use_vertex_color=True,
     )
     pickup_body_mat = make_pbr_mat(
@@ -3558,9 +3596,11 @@ def main():
         albedo_img=tex["van_weathered"][0],
         normal_img=tex["van_weathered"][1],
         normal_strength=0.72,
-        roughness=0.44,
+        roughness=0.38,
         roughness_img=tex["van_weathered"][2],
-        metallic=0.14,
+        metallic=0.22,
+        coat=0.82,
+        coat_rough=0.07,
         use_vertex_color=True,
     )
     headlight_mat = make_pbr_mat(
@@ -3670,8 +3710,8 @@ def main():
         export_format="GLB",
         export_yup=True,
         export_image_format="JPEG",
-        export_image_quality=72,
-        export_jpeg_quality=72,
+        export_image_quality=68,
+        export_jpeg_quality=68,
         export_all_vertex_colors=True,
     )
     glb_mb = os.path.getsize(OUTPUT_GLB) / (1024 * 1024)
