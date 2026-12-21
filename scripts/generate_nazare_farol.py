@@ -47,6 +47,8 @@ REF_FRAME_05 = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2
 REF_PHOTO_FORT = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580752879_2fb98aff.jpg"
 REF_PHOTO_CLIFF = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580783697_98fd1e97.jpg"
 REF_PHOTO_SCRUB = "/Users/kargm/.gemini/antigravity/brain/b4de77f2-79ba-467a-b311-2346894a9f26/.user_uploaded/media_1797580726734_91197241.jpg"
+CUSTOM_FORT_WALL = os.path.join(ROOT_DIR, "design", "farol_wall.jpeg")
+CUSTOM_RED_IRON = os.path.join(ROOT_DIR, "design", "red_iron.jpeg")
 
 # ---------------------------------------------------------------------------
 # Park Dimensions & LiDAR Bounds (Three.js World Coordinates, meters)
@@ -1100,31 +1102,42 @@ def generate_textures():
         rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
 
     # ------------------------------------------------------------------
-    # 4. Real Photo-Extracted Fieldstone Fort Masonry (`Forte de São Miguel`, 1024x1024)
-    #    Extracted from lamp-post-free sections of the real Fort bastion wall!
+    # 4. Custom Nano Banana 3 Fieldstone Fort Wall PBR (`design/farol_wall.jpeg`, 768x768)
+    #    Seamless Portuguese fortress masonry with height-derived Normal & matte stone Roughness!
     # ------------------------------------------------------------------
-    stone_micro = _tileable_fbm_2d(xx, yy, 48, 48, octaves=4, seed=419)
-    if ph_cliff is not None:
-        # Concatenate left & right lamp-post-free sections of real Forte de São Miguel wall (~124x54 -> ~2.3:1 aspect)
-        fort_left = ph_cliff[282:336, 444:512]
-        fort_right = ph_cliff[282:336, 534:590]
-        fort_patch = np.concatenate([fort_left, fort_right], axis=1)
-        # Preserve authentic horizontal stone proportions: resize 512w x 256h seamless tile, then tile 2x4 into 1024x1024!
-        fort_512 = _make_seamless_photo_tile(fort_patch, 512, blend_frac=0.20, detrend=0.55, sharpen=0.55)
-        fort_rect = _resize_bilinear_np(fort_512, 256, 512)
-        fort_rgb = np.tile(fort_rect, (4, 2, 1))
-        fort_rgb = np.clip(fort_rgb * 0.94 + (stone_micro[:, :, None] - 0.5) * 0.06, 0.0, 1.0)
+    ph_fort_wall = _load_photo_np(CUSTOM_FORT_WALL)
+    if ph_fort_wall is not None:
+        fort_rgb = _resize_bilinear_np(ph_fort_wall, 640, 640)
         fort_luma = _rgb_luma(fort_rgb)
-        fort_h = 0.76 * fort_luma + 0.24 * stone_micro
-        fort_rough = np.clip(0.76 + 0.17 * fort_luma, 0.72, 0.95)
+        fort_h = fort_luma
+        # Matte stone & mortar roughness (0.78 on stone faces .. 0.96 in recessed dark mortar)
+        fort_rough = np.clip(0.78 + 0.18 * (1.0 - fort_luma), 0.78, 0.96)
+        print("  Custom Nano Banana 3 PBR loaded: design/farol_wall.jpeg (640x640)")
     else:
+        stone_micro = _tileable_fbm_2d(xx, yy, 48, 48, octaves=4, seed=419)
         fort_rgb = np.stack([0.52 + 0.14 * stone_micro, 0.46 + 0.12 * stone_micro, 0.39 + 0.10 * stone_micro], axis=-1)
         fort_h = stone_micro
         fort_rough = np.full_like(fort_h, 0.90)
 
     fort_alb = _make_blender_image("Nazare_FortStone_Alb", _rgb_to_rgba(fort_rgb))
-    fort_nrm = _make_blender_image("Nazare_FortStone_Nrm", _height_to_normal_rgba(fort_h, 6.2), is_data=True)
+    fort_nrm = _make_blender_image("Nazare_FortStone_Nrm", _height_to_normal_rgba(fort_h, 4.6), is_data=True)
     fort_rgh = _make_blender_image("Nazare_FortStone_Rgh", _gray_to_rgba(fort_rough), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 4b. Custom Nano Banana 3 Red Lighthouse Riveted Marine Iron PBR (`design/red_iron.jpeg`, 384x384)
+    # ------------------------------------------------------------------
+    ph_red_iron = _load_photo_np(CUSTOM_RED_IRON)
+    if ph_red_iron is not None:
+        iron_rgb = _resize_bilinear_np(ph_red_iron, 384, 384)
+        iron_luma = _rgb_luma(iron_rgb)
+        # Slightly chalky weathered marine paint (0.48 on clean red enamel .. 0.72 on salt/rust streaks)
+        iron_rough = np.clip(0.48 + 0.24 * (1.0 - iron_luma), 0.48, 0.72)
+        iron_alb = _make_blender_image("Nazare_FarolRedIron_Alb", _rgb_to_rgba(iron_rgb))
+        iron_nrm = _make_blender_image("Nazare_FarolRedIron_Nrm", _height_to_normal_rgba(iron_luma, 3.8), is_data=True)
+        iron_rgh = _make_blender_image("Nazare_FarolRedIron_Rgh", _gray_to_rgba(iron_rough), is_data=True)
+        print("  Custom Nano Banana 3 PBR loaded: design/red_iron.jpeg (384x384)")
+    else:
+        iron_alb = iron_nrm = iron_rgh = None
 
     # ------------------------------------------------------------------
     # 5. Real CC0 Poly Haven Coastal Grass, Moss & Red-Ochre Soil PBR (`sparse_grass`, 768x768)
@@ -1188,6 +1201,7 @@ def generate_textures():
         "plaza": (plaza_alb, plaza_nrm, plaza_rgh),
         "rock": (rock_alb, rock_nrm, rock_rgh),
         "fort": (fort_alb, fort_nrm, fort_rgh),
+        "red_iron": (iron_alb, iron_nrm, iron_rgh),
         "grass": (grass_alb, grass_nrm, grass_rgh),
         "parapet": (parapet_alb, parapet_nrm),
         "wood": (wood_alb, wood_nrm),
@@ -2308,32 +2322,88 @@ def build_forte_sao_miguel(mats):
     #    Right Front Wing (x = +2.4 .. +14.2, z = 51.8 .. 55.2)
     _add_box(bm, (8.3, wall_cy, 53.5), (11.8, wall_h, 3.4), mat_idx=0)
     _add_box(bm, (8.3, y_parapet + 0.08, 53.5), (12.0, 0.18, 3.6), mat_idx=1)
-    #    Overhead Stone Bridge Wall spanning cleanly ABOVE the 3.9m tall open gateway (y = 3.95 .. 6.35)
-    _add_box(bm, (0.0, 0.5 * (3.95 + y_parapet), 53.5), (5.2, y_parapet - 3.95, 3.4), mat_idx=0)
-    _add_box(bm, (0.0, y_parapet + 0.08, 53.5), (5.4, 0.18, 3.6), mat_idx=1)
+    #    TRUE SOLID WATERTIGHT SEMICIRCULAR BARREL-VAULT ARCHWAY (x in [-2.40..+2.40], z in [51.8..55.2]):
+    #    - Springline y = 1.75m, inner radius = 2.40m -> 4.15m tall arched crown clearance!
+    #    - Solid fieldstone spandrels filling every millimeter above the curved arch up to y_parapet (6.35m)
+    #    - Continuous curved barrel-vault tunnel ceiling all the way from z=51.8 to z=55.2 (ZERO sky leaks!)
+    #    - Continuous interlocking carved limestone arch trim ring flush on BOTH outer & inner faces (ZERO floating blocks!)
+    arch_cy = 1.75
+    arch_r = 2.40
+    z_out = 51.80
+    z_in = 55.20
+    n_arch = 16
 
-    #    Crisp Semicircular Stone Voussoir Arch Ring & Flanking Jamb Pilasters on BOTH outer & inner faces!
-    arch_cy = 1.95
-    arch_r = 2.48
-    for arch_face_z in (51.82, 55.18):
-        for k in range(13):
-            ang = math.pi * (k / 12.0)
-            vx = math.cos(ang) * arch_r
-            vy = arch_cy + math.sin(ang) * arch_r
-            _add_box(
-                bm,
-                (vx, vy, arch_face_z),
-                (0.56, 0.36, 0.42),
-                rot_euler=(0.0, 0.0, ang - math.pi * 0.5),
-                mat_idx=1,
-            )
-        for jx in (-2.52, 2.52):
-            _add_box(bm, (jx, 1.05, arch_face_z), (0.44, 2.15, 0.42), mat_idx=1)
+    # Build solid fieldstone spandrel + curved barrel-vault tunnel block (mat_idx=0)
+    sp_bm = bmesh.new()
+    in_f, in_b, top_f, top_b = [], [], [], []
+    for k in range(n_arch + 1):
+        ang = math.pi * (1.0 - k / float(n_arch))  # pi (left -2.40) -> 0 (right +2.40)
+        ax = math.cos(ang) * arch_r
+        ay = arch_cy + math.sin(ang) * arch_r
+        in_f.append(sp_bm.verts.new(_to_blender(ax, ay, z_out)))
+        in_b.append(sp_bm.verts.new(_to_blender(ax, ay, z_in)))
+        top_f.append(sp_bm.verts.new(_to_blender(ax, y_parapet, z_out)))
+        top_b.append(sp_bm.verts.new(_to_blender(ax, y_parapet, z_in)))
 
-    #    Carved Stone Niches & Royal Coat-of-Arms Plaque mounted cleanly ABOVE the open archway (y = 5.25)!
-    _add_box(bm, (0.0, 5.25, 51.74), (1.85, 1.15, 0.24), mat_idx=1)
+    for k in range(n_arch):
+        # Outer front fieldstone spandrel quad
+        sp_bm.faces.new((in_f[k], in_f[k + 1], top_f[k + 1], top_f[k]))
+        # Inner rear fieldstone spandrel quad
+        sp_bm.faces.new((in_b[k + 1], in_b[k], top_b[k], top_b[k + 1]))
+        # Curved barrel-vault tunnel ceiling intrados quad (continuous from z_out to z_in!)
+        sp_bm.faces.new((in_f[k], in_b[k], in_b[k + 1], in_f[k + 1]))
+        # Top parapet wall surface quad
+        sp_bm.faces.new((top_f[k], top_f[k + 1], top_b[k + 1], top_b[k]))
+    # Cap left & right vertical end walls of spandrel block so it's 100% watertight
+    sp_bm.faces.new((in_f[0], top_f[0], top_b[0], in_b[0]))
+    sp_bm.faces.new((in_b[-1], top_b[-1], top_f[-1], in_f[-1]))
+    bmesh.ops.recalc_face_normals(sp_bm, faces=sp_bm.faces)
+    vmap_sp = {v.index: bm.verts.new(v.co) for v in sp_bm.verts}
+    for f in sp_bm.faces:
+        nf = bm.faces.new([vmap_sp[v.index] for v in f.verts])
+        nf.material_index = 0
+        nf.smooth = False
+    sp_bm.free()
+
+    # Parapet coping cap seamlessly spanning over the archway crown
+    _add_box(bm, (0.0, y_parapet + 0.08, 53.5), (5.2, 0.18, 3.6), mat_idx=1)
+
+    # Continuous interlocking carved weathered-limestone arch trim ring + solid jamb pilasters on BOTH faces!
+    r_trim_in = arch_r - 0.03
+    r_trim_out = arch_r + 0.34
+    for z_face0, z_face1 in ((z_out - 0.11, z_out + 0.14), (z_in - 0.14, z_in + 0.11)):
+        tr_bm = bmesh.new()
+        ri0, ro0, ri1, ro1 = [], [], [], []
+        for k in range(n_arch + 1):
+            ang = math.pi * (1.0 - k / float(n_arch))
+            ca, sa = math.cos(ang), math.sin(ang)
+            ri0.append(tr_bm.verts.new(_to_blender(ca * r_trim_in, arch_cy + sa * r_trim_in, z_face0)))
+            ro0.append(tr_bm.verts.new(_to_blender(ca * r_trim_out, arch_cy + sa * r_trim_out, z_face0)))
+            ri1.append(tr_bm.verts.new(_to_blender(ca * r_trim_in, arch_cy + sa * r_trim_in, z_face1)))
+            ro1.append(tr_bm.verts.new(_to_blender(ca * r_trim_out, arch_cy + sa * r_trim_out, z_face1)))
+        for k in range(n_arch):
+            tr_bm.faces.new((ri0[k], ri0[k + 1], ro0[k + 1], ro0[k]))
+            tr_bm.faces.new((ro1[k], ro1[k + 1], ri1[k + 1], ri1[k]))
+            tr_bm.faces.new((ri0[k], ri1[k], ri1[k + 1], ri0[k + 1]))
+            tr_bm.faces.new((ro0[k + 1], ro1[k + 1], ro1[k], ro0[k]))
+        tr_bm.faces.new((ri0[0], ro0[0], ro1[0], ri1[0]))
+        tr_bm.faces.new((ro0[-1], ri0[-1], ri1[-1], ro1[-1]))
+        bmesh.ops.recalc_face_normals(tr_bm, faces=tr_bm.faces)
+        vmap_tr = {v.index: bm.verts.new(v.co) for v in tr_bm.verts}
+        for f in tr_bm.faces:
+            nf = bm.faces.new([vmap_tr[v.index] for v in f.verts])
+            nf.material_index = 1
+            nf.smooth = False
+        tr_bm.free()
+        # Solid vertical stone jamb pilasters meeting the arch ring springline cleanly at y = 1.75m!
+        z_j = 0.5 * (z_face0 + z_face1)
+        for sx in (-1, 1):
+            _add_box(bm, (sx * (0.5 * (r_trim_in + r_trim_out)), arch_cy * 0.5, z_j), (r_trim_out - r_trim_in, arch_cy + 0.04, abs(z_face1 - z_face0)), mat_idx=1)
+
+    #    Carved Stone Niches & Royal Coat-of-Arms Plaque mounted cleanly ABOVE the solid arch crown (y = 5.35)!
+    _add_box(bm, (0.0, 5.35, z_out - 0.06), (1.85, 1.10, 0.24), mat_idx=1)
     for nx in (-0.44, 0.44):
-        _add_box(bm, (nx, 5.25, 51.62), (0.34, 0.78, 0.14), mat_idx=2)
+        _add_box(bm, (nx, 5.35, z_out - 0.17), (0.34, 0.74, 0.14), mat_idx=2)
 
     # 3. Thick Solid Perimeter Bastion Walls enclosing the Open-Sky Inner Courtyard (x in [-11.8..+11.8], z in [55.2..75.8])
     #    Every wall is a closed solid manifold box -> 100% outward-facing normals from BOTH outside & inside!
@@ -2433,28 +2503,34 @@ def build_forte_sao_miguel(mats):
     assert front_walls_checked >= 2, f"Expected >= 2 front bastion walls verified, got {front_walls_checked}"
     print(f"  Fort bastion normals verified: {front_walls_checked} solid front wings + hollow open-gate courtyard!")
 
-    # Box-project UVs + Two-Tone Vertex Colors (darker left wing, paler sunlit right wing)
+    # Uniform Metric World-Space Box-Project UVs (~3.7m/tile for authentic Portuguese fieldstone scale!)
+    # + clean cylindrical/metric UVs for the riveted red iron Farol lighthouse!
     uv_layer = bm.loops.layers.uv.new("UVMap")
     col_layer = bm.loops.layers.color.new("Col")
     for f in bm.faces:
         nrm = f.normal
         cx = sum(v.co.x for v in f.verts) / len(f.verts)
+        uv_s = 0.27 if f.material_index == 0 else (0.38 if f.material_index == 3 else 0.18)
         for loop in f.loops:
             co = loop.vert.co
-            if abs(nrm.z) > 0.7:
-                loop[uv_layer].uv = (co.x * 0.14, co.y * 0.14)
+            if f.material_index == 3:
+                # Cylindrical wrap around Farol lighthouse center (fx, -fz) so riveted plates align cleanly!
+                ang_l = math.atan2(co.y - (-fz), co.x - fx)
+                loop[uv_layer].uv = (ang_l / math.tau * 3.0, co.z * uv_s)
+            elif abs(nrm.z) > 0.7:
+                loop[uv_layer].uv = (co.x * uv_s, co.y * uv_s)
             elif abs(nrm.x) > abs(nrm.y):
-                loop[uv_layer].uv = (co.y * 0.14, co.z * 0.14)
+                loop[uv_layer].uv = (co.y * uv_s, co.z * uv_s)
             else:
-                loop[uv_layer].uv = (co.x * 0.14, co.z * 0.14)
+                loop[uv_layer].uv = (co.x * uv_s, co.z * uv_s)
 
             if f.material_index == 0:
                 if cx < -1.5:
-                    loop[col_layer] = (0.78, 0.72, 0.66, 1.0)
+                    loop[col_layer] = (0.86, 0.83, 0.79, 1.0)
                 elif cx > 1.5:
-                    loop[col_layer] = (0.98, 0.94, 0.87, 1.0)
+                    loop[col_layer] = (1.00, 0.98, 0.94, 1.0)
                 else:
-                    loop[col_layer] = (0.86, 0.81, 0.74, 1.0)
+                    loop[col_layer] = (0.93, 0.90, 0.86, 1.0)
             else:
                 loop[col_layer] = (1.0, 1.0, 1.0, 1.0)
 
@@ -3615,19 +3691,30 @@ def main():
     plate_white_mat = make_pbr_mat("Nazare_LicensePlate_Mat", base_color=(0.94, 0.95, 0.96, 1.0), roughness=0.45)
     bumper_grey_mat = make_pbr_mat("Nazare_BumperGrey_Mat", base_color=(0.14, 0.15, 0.16, 1.0), roughness=0.72)
 
-    # Forte de São Miguel Arcanjo & Farol Lighthouse materials
+    # Forte de São Miguel Arcanjo & Farol Lighthouse materials (custom Nano Banana 3 seamless PBR!)
     fort_stone_mat = make_pbr_mat(
         "Nazare_FortStone_Mat",
         albedo_img=tex["fort"][0],
         normal_img=tex["fort"][1],
-        normal_strength=1.25,
+        normal_strength=1.15,
         roughness=0.88,
         roughness_img=tex["fort"][2],
         use_vertex_color=True,
     )
-    fort_parapet_mat = make_pbr_mat("Nazare_FortParapet_Mat", base_color=(0.76, 0.72, 0.64, 1.0), roughness=0.88)
+    fort_parapet_mat = make_pbr_mat("Nazare_FortParapet_Mat", base_color=(0.72, 0.66, 0.57, 1.0), roughness=0.90)
     dark_embrasure_mat = make_pbr_mat("Nazare_Embrasure_Mat", base_color=(0.04, 0.04, 0.05, 1.0), roughness=0.94)
-    farol_red_mat = make_pbr_mat("Nazare_FarolRed_Mat", base_color=(0.78, 0.08, 0.07, 1.0), roughness=0.36)
+    if tex["red_iron"][0] is not None:
+        farol_red_mat = make_pbr_mat(
+            "Nazare_FarolRed_Mat",
+            albedo_img=tex["red_iron"][0],
+            normal_img=tex["red_iron"][1],
+            normal_strength=1.05,
+            roughness=0.58,
+            roughness_img=tex["red_iron"][2],
+            metallic=0.38,
+        )
+    else:
+        farol_red_mat = make_pbr_mat("Nazare_FarolRed_Mat", base_color=(0.78, 0.08, 0.07, 1.0), roughness=0.36)
     farol_white_mat = make_pbr_mat("Nazare_FarolWhite_Mat", base_color=(0.90, 0.89, 0.85, 1.0), roughness=0.72)
     lantern_glow_mat = make_pbr_mat(
         "Nazare_LanternGlow_Mat",
