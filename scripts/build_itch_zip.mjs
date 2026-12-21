@@ -43,6 +43,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'models/airport_skatepark_lidar.json',
   'models/dogtown_pool_game.glb',
   'models/dogtown_pool_lidar.json',
+  'models/farol_vintage_car.glb',
   'models/im_gefilde_lidar.json',
   'models/nazare_farol_game.glb',
   'models/nazare_farol_lidar.json',
