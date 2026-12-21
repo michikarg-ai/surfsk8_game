@@ -229,7 +229,7 @@ const EN_TRANSLATIONS = {
   'hud.tapes': 'Tapes',
   'hud.tapeTitle': '1970s Retro Mixtape Cassettes (+50 pts each, +500 all)',
   'hud.fins': 'Fins',
-  'hud.finTitle': 'Nazaré Big-Wave Surf Fins (+50 pts each, +500 all)',
+  'hud.finTitle': 'Farol Gigante Big-Wave Surf Fins (+50 pts each, +500 all)',
   'hud.challenges': 'CHALLENGES',
   'hud.garage': 'Garage',
   'hud.garageTitle': 'Back to Garage / Landing Page [ESC]',
@@ -380,7 +380,7 @@ const EN_TRANSLATIONS = {
   'taco.single': '🌮 TACO! +50 ({count}/{total})',
   'tape.allBonus': '📼 ALL 5 TAPES! +500 BONUS!',
   'tape.single': '📼 MIXTAPE! +50 ({count}/{total})',
-  'fin.allBonus': '🌊 ALL 5 NAZARÉ FINS! +500 BONUS!',
+  'fin.allBonus': '🌊 ALL 5 FAROL GIGANTE FINS! +500 BONUS!',
   'fin.single': '🌊 SURF FIN! +50 ({count}/{total})',
 
   // Medals
@@ -778,7 +778,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'hud.tapes': 'Tapes',
   'hud.tapeTitle': '70er Retro-Mixtape-Kassetten (+50 Pkt je, +500 alle)',
   'hud.fins': 'Finnen',
-  'hud.finTitle': 'Nazaré Big-Wave Surf-Finnen (+50 Pkt je, +500 alle)',
+  'hud.finTitle': 'Farol Gigante Big-Wave Surf-Finnen (+50 Pkt je, +500 alle)',
   'hud.challenges': 'CHALLENGES',
   'hud.garage': 'Garage',
   'hud.garageTitle': 'Zurück zur Garage / Startseite [ESC]',
@@ -929,7 +929,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'taco.single': '🌮 TACO! +50 ({count}/{total})',
   'tape.allBonus': '📼 ALLE 5 TAPES! +500 BONUS!',
   'tape.single': '📼 MIXTAPE! +50 ({count}/{total})',
-  'fin.allBonus': '🌊 ALLE 5 NAZARÉ FINNEN! +500 BONUS!',
+  'fin.allBonus': '🌊 ALLE 5 FAROL GIGANTE FINNEN! +500 BONUS!',
   'fin.single': '🌊 SURF-FINNE! +50 ({count}/{total})',
 
   // Medals
