@@ -113,6 +113,47 @@ ROAD_TRUCK_SPEC = {
     "cab_deck_z1": -41.65, # front launch edge of Führerhaus roof deck!
 }
 
+# Wave 2 (#139): Rescue Jet-Ski on 2-Wheel Galvanized Trailer + Wooden Gap Kicker & Landing ("RESCUE GAP!")
+# Parked cleanly on the West/Right lane (x = -2.65, leaving East lane wide open!) with a 7.5m air gap!
+JETSKI_GAP_SPEC = {
+    "x": -2.65,
+    "half_w": 1.15,
+    "trailer_z": -12.0,
+    "takeoff_z0": -19.5,
+    "takeoff_z1": -15.5,
+    "takeoff_h": 1.15,
+    "landing_z0": -8.0,
+    "landing_z1": -4.0,
+    "landing_h": 0.95,
+}
+
+# Wave 2 (#139): Cliffside Sky-Deck High-Line ("SKYLINE TRANSFER!")
+# Elevated weathered timber boardwalk on the open West cliffside between QP_02 (-67.9) and QP_04 (-40.2)!
+SKYDECK_SPEC = {
+    "x0": -9.6,
+    "x1": -6.6,
+    "entry_z0": -66.5,
+    "deck_z0": -60.5,
+    "deck_z1": -48.0,
+    "exit_z1": -42.5,
+    "h": 1.68,
+}
+
+# Wave 2 (#139): Roadside Speed-Trap Radar Gantry Post on the fastest steep downhill straightaway!
+SPEED_TRAP_SPEC = {
+    "x": 6.15,
+    "z": -27.5,
+    "screen_h_above_road": 2.55,
+    "screen_z_face": -27.70,
+}
+
+# Wave 2 (#139): 3 Weathered Blue-and-White Portuguese Azulejo Tile Stone Markers beside Estrada do Farol
+AZULEJO_MARKERS = [
+    (-6.0, -102.5,  0.18),
+    ( 6.2,  -64.0, -0.22),
+    ( 6.4,   24.5, -0.25),
+]
+
 # 3 Surf Van Pullouts + Crisp Straight Planar Wooden Ramps tucked cleanly opposite the Quarterpipes
 PULLOUT_SPECS = [
     # 1. Upper-West Pullout: Classic Ocean-Blue & Cream VW Surf Camper + Launch Kicker
@@ -321,6 +362,35 @@ def evaluate_surface_details(x, z):
     truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 2.15, 0.0, 1.0))
     truck_ramp_y = tr_h_z * truck_lat
 
+    # 2d. Wave 2 (#139): Rescue Jet-Ski Gap Wooden Launch Kicker & Downhill Landing Ramp ("RESCUE GAP!")
+    jx_c = JETSKI_GAP_SPEC["x"]
+    jh_w = JETSKI_GAP_SPEC["half_w"]
+    jt0, jt1, jth = JETSKI_GAP_SPEC["takeoff_z0"], JETSKI_GAP_SPEC["takeoff_z1"], JETSKI_GAP_SPEC["takeoff_h"]
+    jl0, jl1, jlh = JETSKI_GAP_SPEC["landing_z0"], JETSKI_GAP_SPEC["landing_z1"], JETSKI_GAP_SPEC["landing_h"]
+    # Takeoff kicker [jt0..jt1]: 0 -> jth, smooth 1.15m drop skirt after jt1 so max slope <= 1.0
+    js_tk = np.where((z >= jt0) & (z <= jt1), jth * ((z - jt0) / (jt1 - jt0)), 0.0)
+    js_tk = np.where((z > jt1) & (z <= jt1 + 1.15), jth * ((jt1 + 1.15 - z) / 1.15), js_tk)
+    # Landing down-ramp [jl0..jl1]: jlh -> 0, smooth 1.05m rise skirt before jl0 so max slope <= 0.91
+    js_ld = np.where((z >= jl0) & (z <= jl1), jlh * ((jl1 - z) / (jl1 - jl0)), 0.0)
+    js_ld = np.where((z >= jl0 - 1.05) & (z < jl0), jlh * ((z - (jl0 - 1.05)) / 1.05), js_ld)
+    dx_js = np.abs(x - jx_c)
+    js_lat = np.where(dx_js <= jh_w, 1.0, np.clip(1.0 - (dx_js - jh_w) / 1.15, 0.0, 1.0))
+    jetski_gap_y = np.maximum(js_tk, js_ld) * js_lat
+
+    # 2e. Wave 2 (#139): Cliffside Sky-Deck High-Line ("SKYLINE TRANSFER!")
+    #     Entry ramp [-66.5..-60.5] -> Elevated timber deck [-60.5..-48.0] (+1.68m) -> Drop-in exit [-48.0..-42.5]
+    sx0, sx1 = SKYDECK_SPEC["x0"], SKYDECK_SPEC["x1"]
+    se0, sd0, sd1, se1 = SKYDECK_SPEC["entry_z0"], SKYDECK_SPEC["deck_z0"], SKYDECK_SPEC["deck_z1"], SKYDECK_SPEC["exit_z1"]
+    sh = SKYDECK_SPEC["h"]
+    sd_z = np.zeros_like(z, dtype=np.float64)
+    sd_z = np.where((z >= se0) & (z < sd0), sh * ((z - se0) / (sd0 - se0)), sd_z)
+    sd_z = np.where((z >= sd0) & (z <= sd1), sh, sd_z)
+    sd_z = np.where((z > sd1) & (z <= se1), sh * ((se1 - z) / (se1 - sd1)), sd_z)
+    sd_lat_l = np.clip((x - (sx0 - 1.65)) / 1.65, 0.0, 1.0)
+    sd_lat_r = np.clip(((sx1 + 1.55) - x) / 1.55, 0.0, 1.0)
+    sd_lat = np.where((x >= sx0) & (x <= sx1), 1.0, np.minimum(sd_lat_l, sd_lat_r))
+    skydeck_y = sd_z * sd_lat
+
     # 3. Fortress Turnaround Plaza & 180° Cliffside Banked Bowl (centered at (0, 35.5))
     #    With a clean straight flat gateway cutout on the South (+Z) side leading straight into the open Fort Archway!
     dx_p = x
@@ -376,7 +446,10 @@ def evaluate_surface_details(x, z):
         + crown
         + np.maximum(
             np.maximum(rock_y, bowl_y),
-            np.maximum(np.maximum(ramp_y, qp_y), np.maximum(truck_ramp_y, top_berm_y)),
+            np.maximum(
+                np.maximum(ramp_y, qp_y),
+                np.maximum(np.maximum(truck_ramp_y, top_berm_y), np.maximum(jetski_gap_y, skydeck_y)),
+            ),
         )
         + island_y
         + pool_y
@@ -1000,13 +1073,25 @@ def generate_textures():
     tire_mask = np.clip(tire_l + tire_r, 0.0, 1.0)
     asphalt_rgb = asphalt_rgb * (1.0 - 0.08 * tire_mask[:, :, None])
 
-    # Damp wet-sheen roughness map (0.36..0.58 on road, smoother/wetter in tire tracks & puddles!)
-    puddle_mask = np.clip((damp_macro * 0.65 + damp_med * 0.35 - 0.48) * 3.0, 0.0, 1.0)
+    # Wave 1 (#138): Irregular Atlantic sea-spray wet puddles (roughness 0.08..0.16, 22% darker wet albedo, mirror flat normal!)
+    # contrasting sharply against dry grainy matte asphalt (0.84..0.92) + blown coastal sand/gravel along curbs!
+    puddle_field = damp_macro * 0.62 + damp_med * 0.38 + 0.14 * tire_mask
+    puddle_raw = np.clip((puddle_field - 0.57) / 0.13, 0.0, 1.0)
+    puddle_mask = puddle_raw * puddle_raw * (3.0 - 2.0 * puddle_raw)
+    # Blown coastal sand/gravel dust & damp gutter darkening along outer curbs (u in [0.10..0.18] and [0.82..0.90])
+    gutter_mask = np.clip(np.exp(-((xx - 0.135) ** 2) / 0.0012) + np.exp(-((xx - 0.865) ** 2) / 0.0012), 0.0, 1.0)
+    sand_dust = np.array([0.52, 0.48, 0.42], dtype=np.float64)[None, None, :]
+    asphalt_rgb = asphalt_rgb * (1.0 - 0.18 * gutter_mask[:, :, None]) + sand_dust * (0.14 * gutter_mask[:, :, None])
+    # Wet puddles darken the tarmac noticeably
+    asphalt_rgb = asphalt_rgb * (1.0 - 0.24 * puddle_mask[:, :, None])
+
     if a_rgh_tile is not None:
-        road_rough = np.clip(a_rgh_tile * 0.62 + 0.08 - 0.10 * puddle_mask - 0.06 * tire_mask, 0.34, 0.78)
+        dry_rough = np.clip(a_rgh_tile * 0.45 + 0.56 + 0.05 * gutter_mask, 0.78, 0.94)
     else:
-        road_rough = 0.50 - 0.12 * puddle_mask - 0.07 * tire_mask + 0.05 * (agg - 0.5)
-    road_height = 0.45 * _rgb_luma(asphalt_rgb) + 0.35 * agg + 0.20 * pebble
+        dry_rough = np.clip(0.86 + 0.06 * (agg - 0.5) + 0.04 * gutter_mask, 0.78, 0.94)
+    wet_rough = 0.09 + 0.06 * damp_med
+    road_rough = dry_rough * (1.0 - puddle_mask) + wet_rough * puddle_mask
+    road_height = (0.45 * _rgb_luma(asphalt_rgb) + 0.35 * agg + 0.20 * pebble) * (1.0 - 0.82 * puddle_mask)
 
     # Portuguese calçada cobblestone walkway on seaward/right shoulder (u in [0.00..0.088])
     calcada_mask = (xx < 0.088).astype(np.float64)
@@ -1046,44 +1131,57 @@ def generate_textures():
     road_rough = road_rough * (1.0 - paint_mask) + 0.64 * paint_mask
 
     asphalt_alb = _make_blender_image("Nazare_Asphalt_Alb", _rgb_to_rgba(asphalt_rgb))
-    asphalt_nrm = _make_blender_image("Nazare_Asphalt_Nrm", _height_to_normal_rgba(road_height, 1.9), is_data=True)
-    asphalt_rgh = _make_blender_image("Nazare_Asphalt_Rgh", _gray_to_rgba(np.clip(road_rough, 0.36, 0.85)), is_data=True)
+    asphalt_nrm = _make_blender_image("Nazare_Asphalt_Nrm", _height_to_normal_rgba(road_height, 2.0), is_data=True)
+    asphalt_rgh = _make_blender_image("Nazare_Asphalt_Rgh", _gray_to_rgba(np.clip(road_rough, 0.08, 0.94)), is_data=True)
 
     # ------------------------------------------------------------------
-    # 2. Fortress Turnaround Plaza & Roadside Shoulder Aprons (512x512 tiled at 2m/tile = 256 px/m!)
-    #    Crisp Poly Haven CC0 `asphalt_02` PBR (zero stretched smears, zero road stripes!)
+    # 2. Fortress Turnaround Plaza, Courtyard & Roadside Shoulder Aprons (512x512 tiled at 2m/tile = 256 px/m!)
+    #    Crisp Poly Haven CC0 `asphalt_02` PBR with gentle organic coastal dampness (roughness 0.42..0.86,
+    #    NO sharp high-contrast specular puddle dots so large flat courtyards have ZERO visible 2m repeat!)
     # ------------------------------------------------------------------
+    p_damp = np.clip((damp_macro[::2, ::2] * 0.55 + damp_med[::2, ::2] * 0.45 - 0.35) / 0.45, 0.0, 1.0)
     if ph_asphalt is not None:
         a_diff_p, a_nrm_p, a_rgh_p = ph_asphalt
         a_luma_p = _rgb_luma(a_diff_p)[:, :, None]
         slate_p = np.concatenate([a_luma_p * 0.94, a_luma_p * 0.98, a_luma_p * 1.05], axis=-1)
-        plaza_rgb = np.clip((a_diff_p * 0.35 + slate_p * 0.65) * 0.86, 0.0, 1.0)
+        plaza_rgb = np.clip((a_diff_p * 0.35 + slate_p * 0.65) * (0.86 - 0.06 * p_damp[:, :, None]), 0.0, 1.0)
         plaza_nrm_rgba = _rgb_to_rgba(a_nrm_p)
-        plaza_rough = np.clip(a_rgh_p * 0.66 + 0.10, 0.38, 0.80)
+        plaza_rough = np.clip(a_rgh_p * 0.48 + 0.46 - 0.14 * p_damp, 0.42, 0.88)
     else:
-        p_base = 0.34 + 0.06 * damp_macro[::2, ::2] + 0.05 * damp_med[::2, ::2] + 0.05 * (agg[::2, ::2] - 0.5)
+        p_base = (0.34 + 0.05 * damp_macro[::2, ::2] + 0.04 * damp_med[::2, ::2] + 0.04 * (agg[::2, ::2] - 0.5)) * (1.0 - 0.06 * p_damp)
         plaza_rgb = np.stack([p_base * 0.96, p_base * 0.99, p_base * 1.04], axis=-1)
         plaza_nrm_rgba = _height_to_normal_rgba(0.50 * _rgb_luma(plaza_rgb) + 0.50 * agg[::2, ::2], 1.8)
-        plaza_rough = np.clip(0.52 + 0.06 * (agg[::2, ::2] - 0.5), 0.40, 0.68)
+        plaza_rough = np.clip(0.78 - 0.22 * p_damp, 0.42, 0.88)
     plaza_alb = _make_blender_image("Nazare_PlazaAsphalt_Alb", _rgb_to_rgba(plaza_rgb))
     plaza_nrm = _make_blender_image("Nazare_PlazaAsphalt_Nrm", plaza_nrm_rgba, is_data=True)
     plaza_rgh = _make_blender_image("Nazare_PlazaAsphalt_Rgh", _gray_to_rgba(plaza_rough), is_data=True)
 
     # ------------------------------------------------------------------
     # 3. Real CC0 Poly Haven Stratified Craggy Limestone Cliff PBR (`cliff_side`, 1024x1024)
-    #    Fetched via Poly Haven API & cached in /tmp/nazare_pbr_cache/cliff_side/
+    #    Enhanced with authentic Nazaré horizontal ochre/warm-sandstone/terracotta/slate sedimentary strata!
     # ------------------------------------------------------------------
     ph_cliff_pbr = _fetch_polyhaven_pbr("cliff_side", target_size=n, resolution="2k")
     if ph_cliff_pbr is not None:
         rock_diff, rock_nrm_rgb, rock_rgh_g = ph_cliff_pbr
-        # Gentle Nazaré Atlantic coastal limestone-ochre grade (14% cool limestone desat so it harmonizes
-        # with the damp road, Forte de São Miguel fieldstone & Atlantic storm skybox)
-        rock_luma_3 = _rgb_luma(rock_diff)[:, :, None]
-        limestone_cool = np.concatenate([rock_luma_3 * 0.96, rock_luma_3 * 0.93, rock_luma_3 * 0.87], axis=-1)
-        rock_rgb = np.clip(rock_diff * 0.84 + limestone_cool * 0.16, 0.0, 1.0)
-        rock_rough = np.clip(rock_rgh_g * 0.92 + 0.08, 0.68, 0.97)
+        # Horizontal sedimentary strata bands (warped organically by macro FBM)
+        s_warp = damp_macro * 0.06 + damp_med * 0.025
+        yy_s = (yy + s_warp) % 1.0
+        band_a = 0.5 + 0.5 * np.sin(yy_s * math.tau * 6.0 + 0.4)
+        band_b = 0.5 + 0.5 * np.sin(yy_s * math.tau * 17.0 + 1.9)
+        crevice = np.clip((np.sin(yy_s * math.tau * 11.0 + 0.7) - 0.78) * 4.5, 0.0, 1.0)
+        # Palette modulation: warm sandstone ochre <-> terracotta strata <-> cool Atlantic slate crevices
+        ochre = np.array([1.14, 1.04, 0.86], dtype=np.float64)[None, None, :]
+        terra = np.array([1.10, 0.88, 0.72], dtype=np.float64)[None, None, :]
+        slate = np.array([0.74, 0.77, 0.80], dtype=np.float64)[None, None, :]
+        strata_tint = ochre * (0.45 + 0.35 * band_a[:, :, None]) + terra * (0.28 * band_b[:, :, None])
+        strata_tint = strata_tint * (1.0 - 0.38 * crevice[:, :, None]) + slate * (0.38 * crevice[:, :, None])
+        rock_rgb = np.clip(rock_diff * strata_tint * 0.94, 0.0, 1.0)
+        # Blend subtle horizontal shelf normal relief into Poly Haven cliff normal map
+        shelf_nrm = _height_to_normal_rgba(0.55 * band_a + 0.25 * band_b - 0.45 * crevice, 2.2)[:, :, :3]
+        rock_nrm_blend = np.clip(rock_nrm_rgb * 0.76 + shelf_nrm * 0.24, 0.0, 1.0)
+        rock_rough = np.clip(rock_rgh_g * 0.92 + 0.08 + 0.05 * crevice, 0.68, 0.98)
         rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
-        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _rgb_to_rgba(rock_nrm_rgb), is_data=True)
+        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _rgb_to_rgba(rock_nrm_blend), is_data=True)
         rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
     else:
         rock_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
@@ -1146,7 +1244,7 @@ def generate_textures():
     # 5. Real CC0 Poly Haven Coastal Grass, Moss & Red-Ochre Soil PBR (`sparse_grass`, 768x768)
     #    Used for slope-blended (Normal.Z > 0.74) cliff ledges & upper headland hills!
     # ------------------------------------------------------------------
-    ph_grass_pbr = _fetch_polyhaven_pbr("sparse_grass", target_size=768, resolution="2k")
+    ph_grass_pbr = _fetch_polyhaven_pbr("sparse_grass", target_size=640, resolution="2k")
     if ph_grass_pbr is not None:
         grass_diff, grass_nrm_rgb, grass_rgh_g = ph_grass_pbr
         # Lift dark-olive Portuguese coastal grass & warm red-ochre soil slightly for overcast readability
@@ -1180,14 +1278,48 @@ def generate_textures():
     parapet_nrm = _make_blender_image("Nazare_ParapetStone_Nrm", _height_to_normal_rgba(parapet_h, 5.8), is_data=True)
 
     # ------------------------------------------------------------------
-    # 7. Weathered Skatepark Birch/Plywood Ramp Deck (512x512)
+    # 7. Weathered Skatepark Birch/Plywood Ramp Deck with Urethane Wheel Scuffs & Patina (512x512)
     # ------------------------------------------------------------------
     w_grain = _tileable_fbm_2d(xs, ys, 4, 32, octaves=4, seed=601)
+    w_patina = _tileable_fbm_2d(xs, ys, 6, 6, octaves=3, seed=617)
     planks = ((xs * 6.0) % 1.0 < 0.028).astype(np.float64)
-    w_val = (0.48 + 0.15 * w_grain) * (1.0 - 0.32 * planks)
+    # Subtle diagonal/curved urethane skate wheel scuff marks across the riding deck!
+    scuff_n = _tileable_fbm_2d(xs * 2.0 + ys * 0.5, ys * 8.0, 8, 24, octaves=3, seed=631)
+    scuff_m = np.clip((scuff_n - 0.68) * 3.8, 0.0, 1.0)
+    w_val = (0.47 + 0.15 * w_grain - 0.09 * w_patina) * (1.0 - 0.34 * planks) * (1.0 - 0.16 * scuff_m)
     wood_rgba = np.stack([w_val * 1.10, w_val * 0.89, w_val * 0.64, np.ones_like(w_val)], axis=-1)
     wood_alb = _make_blender_image("Nazare_RampWood_Alb", np.clip(wood_rgba, 0.0, 1.0))
-    wood_nrm = _make_blender_image("Nazare_RampWood_Nrm", _height_to_normal_rgba((1.0 - planks) * 0.45 + w_grain * 0.55, 2.8), is_data=True)
+    wood_nrm = _make_blender_image("Nazare_RampWood_Nrm", _height_to_normal_rgba((1.0 - planks) * 0.45 + w_grain * 0.55, 3.0), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 7b. Wave 1 (#138): Weathered Portuguese Whitewashed Limewash Stucco (256x256)
+    #     For the Fort Service Building under the red Farol lighthouse (rain streaks + salt base + plaster normal!)
+    # ------------------------------------------------------------------
+    nq = 256
+    xq, yq = np.meshgrid(np.linspace(0.0, 1.0, nq, endpoint=False), np.linspace(0.0, 1.0, nq, endpoint=False))
+    lw_plaster = _tileable_fbm_2d(xq, yq, 14, 14, octaves=4, seed=641)
+    lw_streaks = _tileable_fbm_2d(xq, yq, 18, 3, octaves=3, seed=647)
+    rain_stain = np.clip((lw_streaks - 0.52) * 2.2, 0.0, 1.0) * (0.35 + 0.65 * yq)
+    salt_base = np.clip((yq - 0.68) / 0.32, 0.0, 1.0) * (0.45 + 0.55 * lw_plaster)
+    lw_val = 0.87 + 0.06 * (lw_plaster - 0.5) - 0.14 * rain_stain - 0.12 * salt_base
+    lw_rgb = np.stack([lw_val * 1.00, lw_val * 0.98, lw_val * 0.93], axis=-1)
+    lw_rgh = np.clip(0.80 + 0.12 * lw_plaster + 0.06 * salt_base, 0.78, 0.94)
+    limewash_alb = _make_blender_image("Nazare_Limewash_Alb", _rgb_to_rgba(lw_rgb))
+    limewash_nrm = _make_blender_image("Nazare_Limewash_Nrm", _height_to_normal_rgba(lw_plaster * 0.7 + lw_streaks * 0.3, 2.4), is_data=True)
+    limewash_rgh = _make_blender_image("Nazare_Limewash_Rgh", _gray_to_rgba(lw_rgh), is_data=True)
+
+    # ------------------------------------------------------------------
+    # 7c. Wave 1 (#138): Weathered Stained Coastal Limestone Trim PBR (256x256)
+    #     Replaces flat #CCC grey on bullnose pool coping, roll-in threshold, fort parapet & arch trim!
+    # ------------------------------------------------------------------
+    ls_grain = _tileable_fbm_2d(xq, yq, 16, 16, octaves=4, seed=653)
+    ls_mottle = _tileable_fbm_2d(xq, yq, 5, 5, octaves=3, seed=659)
+    ls_val = 0.75 + 0.12 * (ls_grain - 0.5) - 0.14 * np.clip(ls_mottle - 0.45, 0.0, 1.0)
+    ls_rgb = np.stack([ls_val * 1.04, ls_val * 0.98, ls_val * 0.87], axis=-1)
+    ls_rgh = np.clip(0.78 + 0.14 * ls_grain, 0.76, 0.94)
+    limestone_trim_alb = _make_blender_image("Nazare_LimestoneTrim_Alb", _rgb_to_rgba(ls_rgb))
+    limestone_trim_nrm = _make_blender_image("Nazare_LimestoneTrim_Nrm", _height_to_normal_rgba(ls_grain * 0.75 + ls_mottle * 0.25, 3.2), is_data=True)
+    limestone_trim_rgh = _make_blender_image("Nazare_LimestoneTrim_Rgh", _gray_to_rgba(ls_rgh), is_data=True)
 
     # ------------------------------------------------------------------
     # 8. Custom Coastal Vintage Surf Van & Pickup PBR Livery Textures
@@ -1208,6 +1340,8 @@ def generate_textures():
         "grass": (grass_alb, grass_nrm, grass_rgh),
         "parapet": (parapet_alb, parapet_nrm),
         "wood": (wood_alb, wood_nrm),
+        "limewash": (limewash_alb, limewash_nrm, limewash_rgh),
+        "limestone_trim": (limestone_trim_alb, limestone_trim_nrm, limestone_trim_rgh),
         "van_hero": van_hero,
         "van_cream_rust": van_cream_rust,
         "van_weathered": van_weathered,
@@ -1317,8 +1451,10 @@ def _add_box(bm, center_xyz, size_xyz, rot_euler=(0.0, 0.0, 0.0), mat_idx=0):
     return verts
 
 
-def _add_cylinder(bm, center_xyz, radius_bot, radius_top, height, segments=20, mat_idx=0):
-    """Add a vertical cylinder in Three.js coordinates."""
+def _add_cylinder(bm, center_xyz, radius_bot, radius_top, height, segments=20, rot_euler=(0.0, 0.0, 0.0), mat_idx=0):
+    """Add a cylinder in Three.js coordinates (vertical by default, optional Three.js rot_euler)."""
+    rx, ry, rz = rot_euler
+    mat_rot = Euler((rx, -rz, ry), "XYZ").to_matrix().to_4x4()
     mat_trans = Matrix.Translation(Vector(_to_blender(*center_xyz)))
     res = bmesh.ops.create_cone(
         bm,
@@ -1328,7 +1464,7 @@ def _add_cylinder(bm, center_xyz, radius_bot, radius_top, height, segments=20, m
         radius1=radius_bot,
         radius2=radius_top,
         depth=height,
-        matrix=mat_trans,
+        matrix=mat_trans @ mat_rot,
     )
     vset = set(res["verts"])
     for f in bm.faces:
@@ -1400,6 +1536,8 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
         for spec in PULLOUT_SPECS:
             if (qx * spec["side"] > 5.8) and (abs(qz - spec["z_center"]) <= 5.8):
                 return True
+        if (qx < -5.8) and (SKYDECK_SPEC["entry_z0"] - 1.2 <= qz <= SKYDECK_SPEC["exit_z1"] + 1.2):
+            return True
         return False
 
     # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder/pool concrete, 3 = ramp wood
@@ -1469,17 +1607,21 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                             tile_alt = ((int(math.floor(vx * 3.0)) + int(math.floor(vz * 3.0))) & 1) == 0
                             loop[col_layer] = (0.14, 0.48, 0.86, 1.0) if tile_alt else (0.92, 0.96, 1.00, 1.0)
                         elif m_pool > 0.5 or vy < -0.05:
-                            # Smooth pale-turquoise/concrete skate pool marcite plaster!
+                            # Smooth weathered concrete skate pool marcite plaster + subtle urethane wheel scuff rings + damp darkened floor!
                             depth_t = max(0.0, min(1.0, -vy / FORT_POOL_DEPTH))
+                            scuff = 0.05 * math.sin(vx * 2.7 + vz * 1.9) * math.cos(vx * 1.3 - vz * 2.3)
+                            damp_bot = 0.86 if depth_t > 0.85 else (1.0 - 0.14 * depth_t)
                             loop[col_layer] = (
-                                0.88 - 0.18 * depth_t,
-                                0.96 - 0.08 * depth_t,
-                                1.00 - 0.02 * depth_t,
+                                max(0.45, min(0.95, (0.86 - 0.18 * depth_t + scuff) * damp_bot)),
+                                max(0.50, min(0.98, (0.94 - 0.10 * depth_t + scuff) * damp_bot)),
+                                max(0.54, min(1.00, (0.98 - 0.05 * depth_t + scuff) * damp_bot)),
                                 1.0,
                             )
                         else:
-                            # Warm sunlit Portuguese limestone courtyard flagstone deck around pool!
-                            loop[col_layer] = (0.96, 0.92, 0.84, 1.0)
+                            # Warm sunlit Portuguese limestone courtyard flagstone deck + baked perimeter wall AO!
+                            wall_dist = min(13.2 - abs(vx), abs(vz - 55.2), abs(75.5 - vz))
+                            wall_ao = 0.72 + 0.28 * max(0.0, min(1.0, wall_dist / 1.4))
+                            loop[col_layer] = (0.94 * wall_ao, 0.90 * wall_ao, 0.82 * wall_ao, 1.0)
                     elif vz > 24.0:
                         bowl_t = max(0.0, min(1.0, vy / 1.95))
                         r_isl = math.hypot(vx, vz - PLAZA_CENTER_Z)
@@ -2276,6 +2418,211 @@ def build_surf_vans_and_ramp_carpentry(mats):
     _, y_c1, _, _ = _add_plank_run(cz1, tr_cab_h, cd1, tr_cab_h, tr_hw * 0.94)
     _add_box(bm, (tr_x, y_c1 + 0.015, cd1), (tr_hw * 1.88, 0.04, 0.10), mat_idx=2)
 
+    # ------------------------------------------------------------------
+    # Wave 1 (#138): Baked Ground Contact Shadow Pads + Surfboard Quivers leaning against all 3 Surf Vans!
+    # ------------------------------------------------------------------
+    def _add_contact_shadow(cx, cz, rx, rz, yaw=0.0):
+        yc = float(evaluate_road_base_y(cz)) + 0.014
+        # Thin dark matte octagonal pad flush with road grade under each parked vehicle (zero z-fighting!)
+        ya_s = float(evaluate_road_base_y(cz - rz))
+        yb_s = float(evaluate_road_base_y(cz + rz))
+        pitch_s = math.atan2(ya_s - yb_s, 2.0 * rz)
+        _add_box(bm, (cx, yc, cz), (rx * 2.0, 0.014, rz * 2.0), rot_euler=(pitch_s, yaw, 0.0), mat_idx=19)
+
+    for v_idx, spec in enumerate(PULLOUT_SPECS):
+        vx, vz, vyaw = spec["van_x"], spec["van_z"], spec["van_yaw"]
+        _add_contact_shadow(vx, vz, 0.96, 2.22, yaw=vyaw)
+        # Surfboard Quiver: 2-3 colorful big-wave gun surfboards leaning casually against the roadside flank of each van!
+        side_in = -spec["side"]  # face toward road
+        vy_ground = float(evaluate_road_base_y(vz))
+        quiver_mats = [7, 8, 9]
+        for q_i in range(3 if v_idx == 0 else 2):
+            qz = vz - 0.55 + q_i * 0.52
+            qy_g = float(evaluate_road_base_y(qz))
+            qx = vx + side_in * (1.02 + 0.06 * q_i)
+            bh = 2.55 + 0.18 * (q_i % 2)
+            # Leaning ~16 deg inward against the van body!
+            lean_z = -side_in * 0.27
+            _add_box(bm, (qx, qy_g + bh * 0.47, qz), (0.065, bh, 0.44), rot_euler=(0.04 * (q_i - 1), vyaw + 0.10 * q_i, lean_z), mat_idx=quiver_mats[(v_idx + q_i) % 3])
+            # Center stringer fin detail
+            _add_box(bm, (qx + side_in * 0.04, qy_g + 0.35, qz), (0.14, 0.20, 0.02), rot_euler=(0.0, vyaw, lean_z), mat_idx=17)
+
+    # Contact shadow under Road-Parked Surf Pickup Truck
+    _add_contact_shadow(tr_x, tr_z, 0.98, 2.55, yaw=0.0)
+
+    # ------------------------------------------------------------------
+    # Wave 2 (#139): Rescue Jet-Ski on 2-Wheel Galvanized Trailer + Wooden Gap Kicker & Landing ("RESCUE GAP!")
+    #   Parked cleanly in West/Right lane (x = -2.65, z = -12.0), 7.5m air gap between z=-15.5 and z=-8.0!
+    # ------------------------------------------------------------------
+    jx_c = JETSKI_GAP_SPEC["x"]
+    jh_w = JETSKI_GAP_SPEC["half_w"]
+    jt0, jt1, jth = JETSKI_GAP_SPEC["takeoff_z0"], JETSKI_GAP_SPEC["takeoff_z1"], JETSKI_GAP_SPEC["takeoff_h"]
+    jl0, jl1, jlh = JETSKI_GAP_SPEC["landing_z0"], JETSKI_GAP_SPEC["landing_z1"], JETSKI_GAP_SPEC["landing_h"]
+    jtz = JETSKI_GAP_SPEC["trailer_z"]
+
+    def _build_planar_wedge(cx, hw, za, ha, zb, hb):
+        """Crisp straight planar birch ramp wedge with vertical plywood side walls & flush steel threshold plates."""
+        ya_g = float(evaluate_road_base_y(za))
+        yb_g = float(evaluate_road_base_y(zb))
+        x_l, x_r = cx - hw, cx + hw
+        p_bl = bm.verts.new(_to_blender(x_l, ya_g - 0.12, za))
+        p_br = bm.verts.new(_to_blender(x_r, ya_g - 0.12, za))
+        p_tl = bm.verts.new(_to_blender(x_l, ya_g + ha, za))
+        p_tr = bm.verts.new(_to_blender(x_r, ya_g + ha, za))
+        q_bl = bm.verts.new(_to_blender(x_l, yb_g - 0.12, zb))
+        q_br = bm.verts.new(_to_blender(x_r, yb_g - 0.12, zb))
+        q_tl = bm.verts.new(_to_blender(x_l, yb_g + hb, zb))
+        q_tr = bm.verts.new(_to_blender(x_r, yb_g + hb, zb))
+        # Riding deck (mat_idx=0 birch)
+        f_top = bm.faces.new((p_tl, q_tl, q_tr, p_tr))
+        f_top.material_index = 0
+        f_top.smooth = False
+        for loop in f_top.loops:
+            co = loop.vert.co
+            loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.30)
+        # Vertical plywood side walls & end walls (mat_idx=1 weathered timber)
+        for quad in [
+            (p_bl, q_bl, q_tl, p_tl),
+            (p_tr, q_tr, q_br, p_br),
+            (p_bl, p_tl, p_tr, p_br),
+            (q_br, q_tr, q_tl, q_bl),
+        ]:
+            fs = bm.faces.new(quad)
+            fs.material_index = 1
+            fs.smooth = False
+        # Steel entry/exit threshold plate & coping lip
+        pitch_w = math.atan2((ya_g + ha) - (yb_g + hb), zb - za)
+        if ha < hb:
+            _add_box(bm, (cx, ya_g + 0.012, za + 0.14), (hw * 2.0, 0.022, 0.28), rot_euler=(pitch_w, 0.0, 0.0), mat_idx=2)
+            _add_box(bm, (cx, yb_g + hb + 0.012, zb - 0.04), (hw * 2.0, 0.04, 0.09), mat_idx=2)
+        else:
+            _add_box(bm, (cx, ya_g + ha + 0.012, za + 0.04), (hw * 2.0, 0.04, 0.09), mat_idx=2)
+            _add_box(bm, (cx, yb_g + 0.012, zb - 0.14), (hw * 2.0, 0.022, 0.28), rot_euler=(pitch_w, 0.0, 0.0), mat_idx=2)
+
+    _build_planar_wedge(jx_c, jh_w, jt0, 0.0, jt1, jth)
+    _build_planar_wedge(jx_c, jh_w, jl0, jlh, jl1, 0.0)
+
+    # Detailed 2-Wheel Galvanized Boat Trailer + Rescue Orange/Yellow Big-Wave Jet-Ski + Rescue Sled!
+    jy_g = float(evaluate_road_base_y(jtz))
+    j_pitch = math.atan2(float(evaluate_road_base_y(jtz - 2.0)) - float(evaluate_road_base_y(jtz + 2.0)), 4.0)
+    _add_contact_shadow(jx_c, jtz, 0.95, 2.25, yaw=0.0)
+    # Trailer galvanized steel frame rails, axle, A-frame tongue & winch post
+    _add_box(bm, (jx_c, jy_g + 0.34, jtz), (1.42, 0.07, 0.08), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
+    for side_t in (-1, 1):
+        _add_box(bm, (jx_c + side_t * 0.56, jy_g + 0.38, jtz - 0.10), (0.07, 0.08, 3.60), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
+        # Trailer wheels (rubber tire + galvanized dish rim + mudguard fender)
+        wx_t = jx_c + side_t * 0.80
+        _add_cylinder(bm, (wx_t, jy_g + 0.29, jtz - 0.15), 0.29, 0.29, 0.18, segments=16, rot_euler=(0.0, 0.0, math.pi * 0.5), mat_idx=5)
+        _add_cylinder(bm, (wx_t + side_t * 0.03, jy_g + 0.29, jtz - 0.15), 0.16, 0.16, 0.15, segments=12, rot_euler=(0.0, 0.0, math.pi * 0.5), mat_idx=6)
+        _add_box(bm, (wx_t, jy_g + 0.62, jtz - 0.15), (0.22, 0.04, 0.66), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
+    # Trailer tongue + hitch coupler + bow winch post
+    _add_box(bm, (jx_c, jy_g + 0.36, jtz + 2.10), (0.10, 0.08, 1.35), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
+    _add_box(bm, (jx_c, jy_g + 0.66, jtz + 1.55), (0.08, 0.65, 0.08), rot_euler=(j_pitch - 0.25, 0.0, 0.0), mat_idx=2)
+    # Rescue Jet-Ski lower hull (dark matte charcoal) & upper rescue-orange/yellow deck
+    _add_box(bm, (jx_c, jy_g + 0.58, jtz + 0.25), (1.06, 0.30, 2.75), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=17)
+    _add_box(bm, (jx_c, jy_g + 0.78, jtz + 0.35), (1.00, 0.24, 2.55), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=20)
+    # Tapered bow nose cone (rescue orange + bright rescue yellow hood stripe!)
+    _add_box(bm, (jx_c, jy_g + 0.74, jtz + 1.65), (0.72, 0.22, 0.58), rot_euler=(j_pitch + 0.12, 0.0, 0.0), mat_idx=20)
+    _add_box(bm, (jx_c, jy_g + 0.92, jtz + 0.85), (0.48, 0.14, 1.05), rot_euler=(j_pitch + 0.16, 0.0, 0.0), mat_idx=7)
+    # Padded dark saddle seat + steering column + handlebars
+    _add_box(bm, (jx_c, jy_g + 0.96, jtz - 0.15), (0.40, 0.20, 1.12), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=5)
+    _add_box(bm, (jx_c, jy_g + 1.08, jtz + 0.65), (0.14, 0.30, 0.14), rot_euler=(j_pitch - 0.30, 0.0, 0.0), mat_idx=17)
+    _add_box(bm, (jx_c, jy_g + 1.18, jtz + 0.60), (0.76, 0.05, 0.05), rot_euler=(0.0, 0.0, 0.0), mat_idx=5)
+    # Rear Big-Wave Rescue Sled strapped cleanly to the stern (black base + bright rescue-yellow foam pad!)
+    _add_box(bm, (jx_c, jy_g + 0.56, jtz - 1.65), (0.94, 0.10, 1.45), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=5)
+    _add_box(bm, (jx_c, jy_g + 0.63, jtz - 1.65), (0.82, 0.06, 1.32), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=7)
+
+    # ------------------------------------------------------------------
+    # Wave 2 (#139): Cliffside Sky-Deck High-Line ("SKYLINE TRANSFER!")
+    #   Elevated weathered timber coastal boardwalk on the open West cliffside (x in [-9.6..-6.6], z in [-66.5..-42.5])!
+    # ------------------------------------------------------------------
+    sx0, sx1 = SKYDECK_SPEC["x0"], SKYDECK_SPEC["x1"]
+    se0, sd0, sd1, se1 = SKYDECK_SPEC["entry_z0"], SKYDECK_SPEC["deck_z0"], SKYDECK_SPEC["deck_z1"], SKYDECK_SPEC["exit_z1"]
+    sh = SKYDECK_SPEC["h"]
+    sd_cx = 0.5 * (sx0 + sx1)
+    sd_hw = 0.5 * (sx1 - sx0)
+
+    def _add_skydeck_span(za, ha, zb, hb):
+        ya = float(evaluate_road_base_y(za)) + ha
+        yb = float(evaluate_road_base_y(zb)) + hb
+        ym = 0.5 * (ya + yb)
+        zm = 0.5 * (za + zb)
+        span_l = math.hypot(zb - za, yb - ya)
+        pitch_sp = math.atan2(ya - yb, zb - za)
+        # Weathered timber boardwalk planks across width (mat_idx=0 birch deck)
+        n_pl = 6
+        pw = (sx1 - sx0) / float(n_pl)
+        for pi in range(n_pl):
+            px = sx0 + pw * (pi + 0.5)
+            pv = _add_box(bm, (px, ym - 0.045, zm), (pw - 0.03, 0.09, span_l + 0.04), rot_euler=(pitch_sp, 0.0, 0.0), mat_idx=0)
+            pvset = set(pv)
+            for f in bm.faces:
+                if all(v in pvset for v in f.verts):
+                    for loop in f.loops:
+                        co = loop.vert.co
+                        loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.30)
+        # Heavy timber side stringer beams (mat_idx=1 dark weathered timber)
+        for sx_b in (sx0 + 0.08, sx1 - 0.08):
+            _add_box(bm, (sx_b, ym - 0.16, zm), (0.14, 0.24, span_l + 0.06), rot_euler=(pitch_sp, 0.0, 0.0), mat_idx=1)
+
+    _add_skydeck_span(se0, 0.0, sd0, sh)
+    _add_skydeck_span(sd0, sh, sd1, sh)
+    _add_skydeck_span(sd1, sh, se1, 0.0)
+    # Flush steel entry & exit threshold plates
+    _add_box(bm, (sd_cx, float(evaluate_road_base_y(se0)) + 0.012, se0 + 0.14), (sd_hw * 2.0, 0.022, 0.30), mat_idx=2)
+    _add_box(bm, (sd_cx, float(evaluate_road_base_y(se1)) + 0.012, se1 - 0.14), (sd_hw * 2.0, 0.022, 0.30), mat_idx=2)
+    # Sturdy timber scaffolding support legs + diagonal cross-braces grounded to the cliff/shoulder!
+    for pz in np.linspace(sd0 - 2.0, sd1 + 2.0, 7):
+        pz_f = float(pz)
+        h_rel = sh if (sd0 <= pz_f <= sd1) else (sh * ((pz_f - se0) / (sd0 - se0)) if pz_f < sd0 else sh * ((se1 - pz_f) / (se1 - sd1)))
+        y_top = float(evaluate_road_base_y(pz_f)) + h_rel - 0.12
+        for lx in (sx0 + 0.16, sx1 - 0.16):
+            y_bot = float(evaluate_road_base_y(pz_f)) - 0.35
+            lh = max(0.30, y_top - y_bot)
+            _add_box(bm, (lx, y_bot + lh * 0.5, pz_f), (0.16, lh, 0.16), mat_idx=1)
+        # Horizontal tie beam between legs
+        _add_box(bm, (sd_cx, y_top - 0.35, pz_f), (sd_hw * 1.9, 0.12, 0.12), mat_idx=1)
+    # Rusted/weathered tubular steel safety railing along the outer West cliff edge (x = sx0 + 0.06)
+    rail_x = sx0 + 0.06
+    for za_r, ha_r, zb_r, hb_r in [(se0 + 1.5, 0.42, sd0, sh), (sd0, sh, sd1, sh), (sd1, sh, se1 - 1.5, 0.42)]:
+        ya_r = float(evaluate_road_base_y(za_r)) + ha_r
+        yb_r = float(evaluate_road_base_y(zb_r)) + hb_r
+        seg_lr = math.hypot(zb_r - za_r, yb_r - ya_r)
+        pitch_r = math.atan2(ya_r - yb_r, zb_r - za_r)
+        _add_box(bm, (rail_x, 0.5 * (ya_r + yb_r) + 0.92, 0.5 * (za_r + zb_r)), (0.055, 0.055, seg_lr + 0.04), rot_euler=(pitch_r, 0.0, 0.0), mat_idx=2)
+        _add_box(bm, (rail_x, 0.5 * (ya_r + yb_r) + 0.50, 0.5 * (za_r + zb_r)), (0.042, 0.042, seg_lr + 0.04), rot_euler=(pitch_r, 0.0, 0.0), mat_idx=2)
+    for pz_r in np.linspace(se0 + 1.5, se1 - 1.5, 11):
+        pz_f = float(pz_r)
+        h_rel = sh if (sd0 <= pz_f <= sd1) else (sh * ((pz_f - se0) / (sd0 - se0)) if pz_f < sd0 else sh * ((se1 - pz_f) / (se1 - sd1)))
+        yr = float(evaluate_road_base_y(pz_f)) + h_rel
+        _add_box(bm, (rail_x, yr + 0.46, pz_f), (0.055, 0.94, 0.055), mat_idx=2)
+
+    # Wave 1 (#138): Bake grounded bottom 0.35m Vertex AO + weathered timber UVs onto ALL Quarterpipes, Funboxes & Ramps!
+    col_layer_r = bm.loops.layers.color.get("Col") or bm.loops.layers.color.new("Col")
+    for f in bm.faces:
+        if f.material_index in (0, 1):
+            nrm_f = f.normal
+            for loop in f.loops:
+                co = loop.vert.co
+                vy = co.z
+                vz = -co.y
+                # Ensure weathered plywood/timber side walls (mat_idx=1) get crisp box-projected plank UVs!
+                if f.material_index == 1:
+                    if abs(nrm_f.x) > abs(nrm_f.y) and abs(nrm_f.x) > abs(nrm_f.z):
+                        loop[uv_layer].uv = (-co.y * 0.45, co.z * 0.45)
+                    elif abs(nrm_f.y) > abs(nrm_f.z):
+                        loop[uv_layer].uv = (co.x * 0.45, co.z * 0.45)
+                    else:
+                        loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.45)
+                # Bottom 0.35m Ambient Occlusion where ramp meets road asphalt!
+                h_above_road = max(0.0, vy - float(evaluate_road_base_y(vz)))
+                ao = 0.56 + 0.44 * min(1.0, h_above_road / 0.35)
+                if f.material_index == 1:
+                    # Weathered dark marine-plywood tint on structural side walls
+                    loop[col_layer_r] = (0.48 * ao, 0.40 * ao, 0.32 * ao, 1.0)
+                else:
+                    loop[col_layer_r] = (ao, ao, ao, 1.0)
+
     # Recalculate outward normals across all vans, Quarterpipes & road truck ramp so zero faces are ever backface-culled!
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
@@ -2452,15 +2799,38 @@ def build_forte_sao_miguel(mats):
             h_cop, y_cop = 0.075, 0.025
         else:
             h_cop, y_cop = 0.105, 0.035
-        _add_box(bm, (mx, y_cop, mz), (0.34, h_cop, seg_l + 0.04), rot_euler=(0.0, ang_c, 0.0), mat_idx=4)
+        _add_box(bm, (mx, y_cop, mz), (0.34, h_cop, seg_l + 0.04), rot_euler=(0.0, ang_c, 0.0), mat_idx=1)
 
-    # Flush galvanized steel/concrete pro roll-in entry threshold plate along the razor-straight entry lip (z = 58.80m)
+    # Flush weathered coastal limestone pro roll-in entry threshold plate along the razor-straight entry lip (z = 58.80m)
     _add_box(bm, (0.0, 0.008, 58.80), (4.60, 0.018, 0.24), mat_idx=1)
 
-    # 5. White-Plastered Upper Lighthouse Service Block & Crimson-Red Farol Lighthouse
-    #    Positioned on the South Seaward Upper Bastion Terrace (z = 79.5) overlooking the courtyard pool & ocean!
-    _add_box(bm, (-2.0, y_parapet + 1.45, 80.5), (12.0, 2.9, 6.4), rot_euler=(0.0, -0.06, 0.0), mat_idx=4)
-    _add_box(bm, (-2.0, y_parapet + 2.98, 80.5), (12.4, 0.22, 6.8), rot_euler=(0.0, -0.06, 0.0), mat_idx=1)
+    # Wave 1 (#138): Realistic Rusted Cast-Iron Floor Drain Grate at the center of the sunken pool bottom (0.0, -1.642, 65.5)!
+    _add_cylinder(bm, (0.0, -FORT_POOL_DEPTH + 0.010, FORT_POOL_CENTER_Z), 0.34, 0.34, 0.022, segments=16, mat_idx=6)
+    for gi in range(-2, 3):
+        _add_box(bm, (gi * 0.10, -FORT_POOL_DEPTH + 0.023, FORT_POOL_CENTER_Z), (0.028, 0.012, 0.56), mat_idx=2)
+
+    # 5. Wave 1 (#138): Weathered Whitewashed Limewash Lighthouse Service Building + Shuttered Windows & Red Farol Lighthouse!
+    #    Positioned on the South Seaward Upper Bastion Terrace (z = 80.5) overlooking the courtyard pool & ocean!
+    sb_cx, sb_cy, sb_cz = -2.0, y_parapet + 1.45, 80.5
+    sb_yaw = -0.06
+    _add_box(bm, (sb_cx, sb_cy, sb_cz), (12.0, 2.9, 6.4), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=4)
+    # Terracotta / weathered limestone roof cornice coping rim & base plinth trim
+    _add_box(bm, (sb_cx, y_parapet + 2.98, sb_cz), (12.5, 0.24, 6.9), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=1)
+    _add_box(bm, (sb_cx, y_parapet + 0.14, sb_cz), (12.18, 0.28, 6.56), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=1)
+    # 3 Recessed Dark Atlantic-Green Shuttered Windows + 1 Recessed Doorway on the front courtyard-facing facade!
+    cs_y, sn_y = math.cos(sb_yaw), math.sin(sb_yaw)
+    def _sb_pt(lx, ly, lz):
+        return (sb_cx + lx * cs_y + lz * sn_y, y_parapet + ly, sb_cz - lx * sn_y + lz * cs_y)
+    # Recessed weathered wooden doorway (center-right)
+    _add_box(bm, _sb_pt(0.6, 1.05, -3.22), (1.10, 2.05, 0.14), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=8)
+    _add_box(bm, _sb_pt(0.6, 2.12, -3.24), (1.28, 0.14, 0.18), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=1)
+    # 3 Shuttered Portuguese windows (dark glass recess + left/right Atlantic-green shutters + stone sills!)
+    for wx_l in (-3.8, -1.6, 3.4):
+        _add_box(bm, _sb_pt(wx_l, 1.58, -3.21), (0.96, 1.18, 0.12), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=2)
+        _add_box(bm, _sb_pt(wx_l - 0.62, 1.58, -3.25), (0.34, 1.16, 0.08), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=8)
+        _add_box(bm, _sb_pt(wx_l + 0.62, 1.58, -3.25), (0.34, 1.16, 0.08), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=8)
+        _add_box(bm, _sb_pt(wx_l, 0.94, -3.26), (1.16, 0.12, 0.18), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=1)
+        _add_box(bm, _sb_pt(wx_l, 2.22, -3.24), (1.14, 0.12, 0.16), rot_euler=(0.0, sb_yaw, 0.0), mat_idx=1)
 
     fx, fz = -3.4, 79.5
     fy0 = y_parapet + 1.2
@@ -2538,12 +2908,14 @@ def build_forte_sao_miguel(mats):
                 loop[uv_layer].uv = (co.x * uv_s, co.z * uv_s)
 
             if f.material_index == 0:
+                # Wave 1 (#138): Bake grounded bottom 0.85m Ambient Occlusion along ALL interior & exterior Fort stone walls!
+                wall_ao = 0.56 + 0.44 * max(0.0, min(1.0, co.z / 0.85))
                 if cx < -1.5:
-                    loop[col_layer] = (0.86, 0.83, 0.79, 1.0)
+                    loop[col_layer] = (0.86 * wall_ao, 0.83 * wall_ao, 0.79 * wall_ao, 1.0)
                 elif cx > 1.5:
-                    loop[col_layer] = (1.00, 0.98, 0.94, 1.0)
+                    loop[col_layer] = (1.00 * wall_ao, 0.98 * wall_ao, 0.94 * wall_ao, 1.0)
                 else:
-                    loop[col_layer] = (0.93, 0.90, 0.86, 1.0)
+                    loop[col_layer] = (0.93 * wall_ao, 0.90 * wall_ao, 0.86 * wall_ao, 1.0)
             else:
                 loop[col_layer] = (1.0, 1.0, 1.0, 1.0)
 
@@ -3471,18 +3843,89 @@ def build_coastal_greenery_and_props(mats):
         _add_box(bm, (jx, jy + 0.34, jz), (2.05, 0.68, 0.46), rot_euler=(0.0, jyaw, 0.0), mat_idx=2)
         _add_box(bm, (jx, jy + 0.72, jz), (2.00, 0.18, 0.28), rot_euler=(0.0, jyaw, 0.0), mat_idx=2)
 
-    # Box-project UVs for dark-stone parapet masonry + fill default white vertex color for non-scrub props
+    # ------------------------------------------------------------------
+    # E. Wave 2 (#139): Roadside Speed-Trap Radar Gantry Post on Steepest Straightaway!
+    #    Positioned at (6.15, y_road(-27.5), -27.5), facing straight uphill (-Z) toward oncoming skaters!
+    # ------------------------------------------------------------------
+    st_x = SPEED_TRAP_SPEC["x"]
+    st_z = SPEED_TRAP_SPEC["z"]
+    st_y = float(evaluate_road_base_y(st_z))
+    st_sh = SPEED_TRAP_SPEC["screen_h_above_road"]
+    # Galvanized steel gantry pole + concrete footing pedestal
+    _add_cylinder(bm, (st_x, st_y + 0.18, st_z), 0.26, 0.22, 0.38, segments=10, mat_idx=2)
+    _add_cylinder(bm, (st_x, st_y + 1.72, st_z), 0.075, 0.068, 3.45, segments=12, mat_idx=5)
+    # Dark matte aluminum radar housing (1.24m W x 0.82m H x 0.34m D) + recessed front screen bezel facing -Z!
+    _add_box(bm, (st_x, st_y + st_sh, st_z), (1.24, 0.82, 0.34), mat_idx=4)
+    # Galvanized outer rain-hood visor above the LED display
+    _add_box(bm, (st_x, st_y + st_sh + 0.44, st_z - 0.14), (1.30, 0.05, 0.48), mat_idx=5)
+    # Radar horn emitter dome mounted atop housing
+    _add_cylinder(bm, (st_x, st_y + st_sh + 0.54, st_z - 0.06), 0.12, 0.10, 0.16, segments=12, mat_idx=5)
+
+    # ------------------------------------------------------------------
+    # F. Wave 2 (#139): 3 Weathered Blue-and-White Portuguese Azulejo Tile Stone Markers
+    # ------------------------------------------------------------------
+    for ax, az, ayaw in AZULEJO_MARKERS:
+        ay = float(evaluate_road_base_y(az))
+        cs_a, sn_a = math.cos(ayaw), math.sin(ayaw)
+        # Mortared Portuguese limestone bollard body + chamfered cap
+        _add_box(bm, (ax, ay + 0.56, az), (0.76, 1.16, 0.36), rot_euler=(0.0, ayaw, 0.0), mat_idx=9)
+        _add_box(bm, (ax, ay + 1.18, az), (0.84, 0.10, 0.42), rot_euler=(0.0, ayaw, 0.0), mat_idx=9)
+        # Inset glossy cobalt-blue & white Portuguese Azulejo ceramic tile plaque on uphill-facing front!
+        px_f = ax - sn_a * 0.185
+        pz_f = az - cs_a * 0.185
+        _add_box(bm, (px_f, ay + 0.68, pz_f), (0.56, 0.56, 0.03), rot_euler=(0.0, ayaw, 0.0), mat_idx=8)
+        # Subtle white ceramic border frame tiles around the cobalt plaque
+        for bx_o, by_o, bsx, bsy in [(0.0, 0.23, 0.52, 0.06), (0.0, -0.23, 0.52, 0.06), (-0.23, 0.0, 0.06, 0.44), (0.23, 0.0, 0.06, 0.44)]:
+            _add_box(bm, (px_f + bx_o * cs_a - sn_a * 0.012, ay + 0.68 + by_o, pz_f - bx_o * sn_a - cs_a * 0.012), (bsx, bsy, 0.02), rot_euler=(0.0, ayaw, 0.0), mat_idx=9)
+
+    # ------------------------------------------------------------------
+    # G. Wave 1 (#138): Coastal Grass/Weed Tufts in Fort Courtyard Corners + Overlapping Cliff-Seam Rock Slabs & Scrub!
+    # ------------------------------------------------------------------
+    def _add_weed_tuft(wx, wy, wz, scale=1.0, seed_i=0):
+        for b_i in range(4):
+            ang_b = (b_i / 4.0) * math.pi + seed_i * 0.41
+            bh = (0.24 + 0.12 * ((b_i + seed_i) % 3)) * scale
+            bw = 0.28 * scale
+            v_b = _add_box(bm, (wx, wy + bh * 0.42, wz), (bw, bh, 0.03), rot_euler=(0.18, ang_b, 0.15 * ((b_i % 2) * 2 - 1)), mat_idx=0)
+            vset = set(v_b)
+            for f_w in bm.faces:
+                if all(v in vset for v in f_w.verts):
+                    for lp in f_w.loops:
+                        lp[col_layer] = (0.24 + 0.06 * (b_i % 2), 0.34 + 0.06 * ((b_i + 1) % 2), 0.14, 1.0)
+
+    courtyard_weed_spots = [
+        (-11.4, 56.0), (-11.5, 59.5), (-11.3, 68.5), (-10.8, 73.6), (-7.2, 74.8),
+        (11.4, 56.2), (11.5, 61.0), (11.3, 69.2), (10.6, 73.5), (6.8, 74.8),
+    ]
+    for wi, (wx, wz) in enumerate(courtyard_weed_spots):
+        _add_weed_tuft(wx, 0.0, wz, scale=0.85 + 0.35 * (wi % 3) * 0.5, seed_i=wi)
+
+    # Irregular stratified rock slabs & low scrub clusters along cliff-to-road seam (outside all playable footprints!)
+    seam_spots = [
+        (6.7, -104.0), (6.8, -79.5), (6.7, -65.5), (6.8, -46.5), (6.7, -25.0), (6.8, -7.5), (6.9, 6.5),
+        (-6.7, -97.5), (-6.8, -79.0), (-6.7, -26.5), (-6.8, -11.5), (-6.9, 7.2),
+    ]
+    for si, (rx, rz) in enumerate(seam_spots):
+        ry = float(evaluate_surface_height(rx, rz))
+        sx_r = 1.15 + 0.55 * (si % 3) * 0.5
+        sy_r = 0.42 + 0.24 * ((si + 1) % 3) * 0.5
+        sz_r = 1.35 + 0.65 * ((si + 2) % 3) * 0.5
+        _add_box(bm, (rx + (0.65 if rx > 0 else -0.65), ry + sy_r * 0.32, rz), (sx_r, sy_r, sz_r), rot_euler=(0.08 * ((si % 2) * 2 - 1), 0.37 * si, 0.12 * (1 if rx > 0 else -1)), mat_idx=7)
+        _add_weed_tuft(rx + (0.25 if rx > 0 else -0.25), ry + 0.04, rz + 0.65, scale=1.15, seed_i=si + 17)
+
+    # Box-project UVs for dark-stone parapet masonry, stratified seam rocks & limestone markers
     for f in bm.faces:
-        if f.material_index == 6:
+        if f.material_index in (6, 7, 9):
             nrm = f.normal
+            uv_sc = 0.26 if f.material_index == 7 else 0.45
             for loop in f.loops:
                 co = loop.vert.co
                 if abs(nrm.z) > 0.7:
-                    loop[uv_layer].uv = (co.x * 0.45, co.y * 0.45)
+                    loop[uv_layer].uv = (co.x * uv_sc, co.y * uv_sc)
                 elif abs(nrm.x) > abs(nrm.y):
-                    loop[uv_layer].uv = (co.y * 0.45, co.z * 0.55)
+                    loop[uv_layer].uv = (co.y * uv_sc, co.z * uv_sc)
                 else:
-                    loop[uv_layer].uv = (co.x * 0.45, co.z * 0.55)
+                    loop[uv_layer].uv = (co.x * uv_sc, co.z * uv_sc)
                 loop[col_layer] = (1.0, 1.0, 1.0, 1.0)
         elif f.material_index != 0:
             for loop in f.loops:
@@ -3620,11 +4063,21 @@ def main():
         "Nazare_RampWood_Mat",
         albedo_img=tex["wood"][0],
         normal_img=tex["wood"][1],
-        normal_strength=0.85,
+        normal_strength=0.90,
         roughness=0.76,
+        use_vertex_color=True,
     )
-    dark_timber_mat = make_pbr_mat("Nazare_DarkTimber_Mat", base_color=(0.30, 0.24, 0.18, 1.0), roughness=0.90)
+    dark_timber_mat = make_pbr_mat(
+        "Nazare_DarkTimber_Mat",
+        albedo_img=tex["wood"][0],
+        normal_img=tex["wood"][1],
+        normal_strength=0.95,
+        roughness=0.88,
+        use_vertex_color=True,
+    )
     steel_mat = make_pbr_mat("Nazare_Steel_Mat", base_color=(0.62, 0.65, 0.68, 1.0), roughness=0.38, metallic=0.82)
+    contact_shadow_mat = make_pbr_mat("Nazare_ContactShadow_Mat", base_color=(0.03, 0.035, 0.04, 1.0), roughness=0.96)
+    rescue_orange_mat = make_pbr_mat("Nazare_RescueOrange_Mat", base_color=(0.94, 0.28, 0.04, 1.0), roughness=0.16, coat=0.85)
 
     # Realistic European surf campervan & pickup PBR materials (clearcoat paint contrast vs matte rust!)
     van_white = make_pbr_mat(
@@ -3714,7 +4167,14 @@ def main():
         roughness_img=tex["fort"][2],
         use_vertex_color=True,
     )
-    fort_parapet_mat = make_pbr_mat("Nazare_FortParapet_Mat", base_color=(0.72, 0.66, 0.57, 1.0), roughness=0.90)
+    fort_parapet_mat = make_pbr_mat(
+        "Nazare_FortParapet_Mat",
+        albedo_img=tex["limestone_trim"][0],
+        normal_img=tex["limestone_trim"][1],
+        normal_strength=0.85,
+        roughness=0.86,
+        roughness_img=tex["limestone_trim"][2],
+    )
     dark_embrasure_mat = make_pbr_mat("Nazare_Embrasure_Mat", base_color=(0.04, 0.04, 0.05, 1.0), roughness=0.94)
     if tex["red_iron"][0] is not None:
         farol_red_mat = make_pbr_mat(
@@ -3728,7 +4188,16 @@ def main():
         )
     else:
         farol_red_mat = make_pbr_mat("Nazare_FarolRed_Mat", base_color=(0.78, 0.08, 0.07, 1.0), roughness=0.36)
-    farol_white_mat = make_pbr_mat("Nazare_FarolWhite_Mat", base_color=(0.90, 0.89, 0.85, 1.0), roughness=0.72)
+    farol_white_mat = make_pbr_mat(
+        "Nazare_FarolWhite_Mat",
+        albedo_img=tex["limewash"][0],
+        normal_img=tex["limewash"][1],
+        normal_strength=0.72,
+        roughness=0.86,
+        roughness_img=tex["limewash"][2],
+    )
+    shutter_green_mat = make_pbr_mat("Nazare_AtlanticShutterGreen_Mat", base_color=(0.09, 0.24, 0.18, 1.0), roughness=0.78)
+    azulejo_blue_mat = make_pbr_mat("Nazare_AzulejoBlue_Mat", base_color=(0.07, 0.28, 0.72, 1.0), roughness=0.16, coat=0.85)
     lantern_glow_mat = make_pbr_mat(
         "Nazare_LanternGlow_Mat",
         base_color=(0.86, 0.92, 0.96, 1.0),
@@ -3787,10 +4256,11 @@ def main():
         wood_mat, dark_timber_mat, steel_mat, van_white, van_glass, van_tire, chrome_mat,
         board_yellow, board_red, board_teal, van_body_0, van_body_1, van_body_2,
         headlight_mat, amber_light_mat, taillight_red_mat, plate_white_mat, bumper_grey_mat, pickup_body_mat,
+        contact_shadow_mat, rescue_orange_mat,
     ])
     build_forte_sao_miguel([
         fort_stone_mat, fort_parapet_mat, dark_embrasure_mat, farol_red_mat,
-        farol_white_mat, lantern_glow_mat, iron_dark_mat, spectator_dark_mat,
+        farol_white_mat, lantern_glow_mat, iron_dark_mat, spectator_dark_mat, shutter_green_mat,
     ])
     cliff_obj = build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat)
     outcrop_obj = build_craggy_rock_outcrops(cliff_mat, grass_mat)
@@ -3798,6 +4268,7 @@ def main():
     build_ocean_mesh(ocean_placeholder)
     build_coastal_greenery_and_props([
         foliage_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
+        cliff_mat, azulejo_blue_mat, fort_parapet_mat,
     ])
 
     print("3/4 Exporting & verifying nazare_farol_lidar.json...")
@@ -3810,8 +4281,8 @@ def main():
         export_format="GLB",
         export_yup=True,
         export_image_format="JPEG",
-        export_image_quality=67,
-        export_jpeg_quality=68,
+        export_image_quality=62,
+        export_jpeg_quality=62,
         export_all_vertex_colors=True,
     )
     glb_mb = os.path.getsize(OUTPUT_GLB) / (1024 * 1024)

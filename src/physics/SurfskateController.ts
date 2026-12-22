@@ -2601,6 +2601,10 @@ export class SurfskateController {
           }
           minX = -halfCorridor;
           maxX = halfCorridor;
+          // Ensure full Cliffside Sky-Deck High-Line (x in [-9.8, -6.5], z in [-67.5, -41.5]) is 100% skateable with zero invisible wall
+          if (z >= -67.5 && z <= -41.5) {
+            minX = Math.min(minX, -9.85);
+          }
         } else if (isPacifica) {
           // Smoothly open the East Plaza bay in front of Pacifica_TacoTruck (37.8, -24.5)
           const z = this.position.z;

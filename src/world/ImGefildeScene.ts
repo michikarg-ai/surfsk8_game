@@ -114,7 +114,7 @@ export class ImGefildeScene {
   private activeParkMaterials: THREE.MeshStandardMaterial[] = [];
   private pacificaParkMaterials: Array<{
     mat: THREE.MeshStandardMaterial;
-    kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default';
+    kind: 'glossy' | 'wet_asphalt' | 'palm_fronds' | 'palm_thatch' | 'default';
   }> = [];
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
   private currentParkId: string = 'im_gefilde';
@@ -1417,7 +1417,8 @@ export class ImGefildeScene {
     ) {
       this.disposePacificaSkyResources();
     }
-    if (nextParkId !== undefined && nextParkId !== 'nazare_farol' && this.isIOSOrMobile()) {
+    if (nextParkId !== undefined && nextParkId !== 'nazare_farol') {
+      // Always dispose Nazaré PMREM IBL & sky resources cleanly on park switch
       this.disposeNazareSkyResources();
     }
 
@@ -1437,7 +1438,7 @@ export class ImGefildeScene {
     const parkMaterials: THREE.MeshStandardMaterial[] = [];
     const pendingPacificaMaterials = new Map<
       THREE.MeshStandardMaterial,
-      { mat: THREE.MeshStandardMaterial; kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' }
+      { mat: THREE.MeshStandardMaterial; kind: 'glossy' | 'wet_asphalt' | 'palm_fronds' | 'palm_thatch' | 'default' }
     >();
     let loadedParkScene: THREE.Object3D;
     let pendingPacificaOceanMat: THREE.ShaderMaterial | null = null;
@@ -1626,7 +1627,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=14')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=15')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1674,12 +1675,24 @@ export class ImGefildeScene {
             if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
               const std = mat as THREE.MeshStandardMaterial;
               if (!pendingPacificaMaterials.has(std)) {
-                let kind: 'glossy' | 'palm_fronds' | 'palm_thatch' | 'default' = 'default';
+                let kind: 'glossy' | 'wet_asphalt' | 'palm_fronds' | 'palm_thatch' | 'default' = 'default';
                 if (
+                  std.name === 'Nazare_Asphalt_Mat' ||
+                  std.name === 'Nazare_PlazaAsphalt_Mat'
+                ) {
+                  // Wet Atlantic spray asphalt puddles (low roughness 0.08-0.16) mirror the PMREM stormy skybox!
+                  kind = 'wet_asphalt';
+                } else if (
                   std.name === 'Nazare_Chrome_Mat' ||
                   std.name === 'Nazare_VanGlass_Mat' ||
-                  std.name === 'Nazare_Asphalt_Mat' ||
-                  std.name === 'Nazare_PlazaAsphalt_Mat' ||
+                  std.name === 'Nazare_Steel_Mat' ||
+                  std.name === 'Nazare_GalvMetal_Mat' ||
+                  std.name === 'Nazare_Iron_Mat' ||
+                  std.name === 'Nazare_FarolRed_Mat' ||
+                  std.name === 'Nazare_RescueOrange_Mat' ||
+                  std.name === 'Nazare_AzulejoBlue_Mat' ||
+                  std.name.startsWith('Nazare_Van') ||
+                  std.name.startsWith('Nazare_Pickup') ||
                   std.name.includes('Surfboard')
                 ) {
                   kind = 'glossy';
@@ -1851,6 +1864,20 @@ export class ImGefildeScene {
     this.pacificaBigSwellUniform.value = clamped;
   }
 
+  /**
+   * Modulates exponential Atlantic coastal salt-haze fog slightly during Nazaré Monster Swell Rush.
+   * Safe no-op when not in `nazare_farol`.
+   */
+  public setNazareSwellFog(swellIntensity: number): void {
+    if (this.currentParkId !== 'nazare_farol') return;
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.FogExp2) {
+      const clamped = Number.isFinite(swellIntensity) ? THREE.MathUtils.clamp(swellIntensity, 0, 1) : 0;
+      const baseDensity = this.mode === 'golden_hour' ? 0.00265 : 0.0029;
+      fog.density = baseDensity + clamped * 0.00085;
+    }
+  }
+
   public update(timeSec: number): void {
     if (this.pacificaLastUpdateTimeSec === null || timeSec < this.pacificaLastUpdateTimeSec - 1.0) {
       this.pacificaLastUpdateTimeSec = timeSec;
@@ -1904,11 +1931,14 @@ export class ImGefildeScene {
         mat.envMapIntensity = isGolden ? 0.24 : 0.45;
       } else if (kind === 'palm_thatch') {
         mat.envMapIntensity = isGolden ? 0.28 : 0.55;
+      } else if (kind === 'wet_asphalt') {
+        // High IBL response so low-roughness (0.08-0.16) wet Atlantic spray puddles crisply reflect the PMREM storm skybox
+        mat.envMapIntensity = isGolden ? 1.38 : 1.15;
       } else if (kind === 'glossy') {
-        mat.envMapIntensity = isGolden ? (isNazarePark ? 0.56 : 0.80) : 0.88;
+        mat.envMapIntensity = isGolden ? (isNazarePark ? 1.15 : 0.80) : 0.92;
       } else {
-        // Reduce ambient skybox reflection fill on concrete, cliffs & Fort masonry so shadows stay moody & contrasty
-        mat.envMapIntensity = isGolden ? (isNazarePark ? 0.30 : 0.42) : 0.82;
+        // Controlled skybox reflection fill on limestone cliffs, wet rocks & Fort masonry for crisp shadows + subtle wet gleam
+        mat.envMapIntensity = isGolden ? (isNazarePark ? 0.46 : 0.42) : 0.82;
       }
     }
     if (this.activeOuterGroundMat) {
@@ -1984,10 +2014,10 @@ export class ImGefildeScene {
     }
 
     if (isGolden && isNazare) {
-      // Brooding dramatic Portuguese Atlantic storm-day lighting (~25-30% darker & richer contrast)
-      this.sunLight.intensity *= 0.62;
-      this.hemiLight.intensity *= 0.78;
-      this.fillLight.intensity *= 0.60;
+      // Dramatic backlit silver-gold cloudbreak piercing through dark Atlantic storm clouds
+      this.sunLight.intensity *= 0.84;
+      this.hemiLight.intensity *= 0.74;
+      this.fillLight.intensity *= 0.62;
     } else if (isGolden && usesCalSky) {
       // Cinematic 1975 SoCal Golden Hour contrast: deeper pool shadows + punchy warm sunset key
       this.sunLight.intensity *= isDogtown ? 1.12 : 1.08;
@@ -2014,32 +2044,32 @@ export class ImGefildeScene {
 
     if (mode === 'golden_hour') {
       if (isNazare) {
-        // Brooding, high-contrast Portuguese Atlantic storm-day lighting matching the stormy Nazaré video
-        this.renderer.toneMappingExposure = 0.78;
+        // Wave 1 Photorealism: Dramatic silver-gold backlit sun through Atlantic storm clouds + real PMREM skybox IBL + salt-haze FogExp2
+        this.renderer.toneMappingExposure = 0.85;
         this.nazareSkyUniforms.uNightFactor.value = 0.0;
         this.pacificaNightFactorUniform.value = 0.0;
         this.pacificaSunDirUniform.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
         this.scene.environment = this.nazareDayEnvRT
           ? this.nazareDayEnvRT.texture
           : (this.nazareDayEnvMap ?? this.goldenEnvMap);
-        this.scene.environmentIntensity = 0.68;
-        // Deep stormy Atlantic marine aerial perspective mist matching skybox horizon seamlessly
-        this.scene.fog = new THREE.FogExp2(0x637684, 0.00165);
-        // Deep cool slate-blue storm sky bounce + dark damp tarmac/cliff ground bounce
-        this.hemiLight.color.setHex(0x7c96aa);
-        this.hemiLight.groundColor.setHex(0x282d32);
-        // Dramatic oblique Atlantic sunlight grazing across the displaced craggy cliffs, Fort & boulders
-        this.sunLight.color.setHex(0xdbe5ef);
-        this.sunLight.position.set(-44.0, 27.0, 38.0);
-        // Cool Atlantic marine sky bounce fill
-        this.fillLight.color.setHex(0x5c7489);
+        this.scene.environmentIntensity = 1.05;
+        // Exponential Atlantic coastal salt-haze fog for crisp aerial depth from foreground road to Fort & Ocean
+        this.scene.fog = new THREE.FogExp2(0x708493, 0.00265);
+        // Cool Atlantic storm sky bounce + dark wet coastal basalt/asphalt ground bounce
+        this.hemiLight.color.setHex(0x88a4ba);
+        this.hemiLight.groundColor.setHex(0x232930);
+        // Silver-gold backlit sun grazing obliquely across wet puddles, limewash stucco Fort & craggy stratified cliffs
+        this.sunLight.color.setHex(0xffe6c4);
+        this.sunLight.position.set(-50.0, 26.5, 46.0);
+        // Subtle cool Atlantic marine bounce fill from inland cliff side
+        this.fillLight.color.setHex(0x617d96);
         this.fillLight.position.set(24, 18, -28);
         if (this.pacificaOceanMat) {
           const u = this.pacificaOceanMat.uniforms;
           u.uNightFactor.value = 0.0;
           u.uSunDir.value.copy(ImGefildeScene.NAZARE_DAY_SUN_DIR);
-          u.uSunColor.value.setHex(0xc8d4df);
-          u.uSkyHorizonColor.value.setHex(0x637684);
+          u.uSunColor.value.setHex(0xffe2be);
+          u.uSkyHorizonColor.value.setHex(0x708493);
           u.uShallowColor.value.setHex(0x1d424b);
           u.uDeepColor.value.setHex(0x0d202a);
         }

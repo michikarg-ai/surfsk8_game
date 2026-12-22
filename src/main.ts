@@ -21,6 +21,8 @@ import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
 import { NazareBigWaves } from './world/NazareBigWaves';
 import { createFarolPlazaLife, FarolPlazaLifeHandle } from './world/FarolPlazaLife';
+import { createFarolAtmosphere, FarolAtmosphereHandle } from './world/FarolAtmosphere';
+import { createFarolEventsAndQuest, FarolEventsHandle } from './world/FarolEventsAndQuest';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -63,6 +65,13 @@ class SurfskateMunichGame {
   public dogtownNeighbor: DogtownNeighborEvent;
   public nazareBigWaves: NazareBigWaves;
   private farolPlazaLife: FarolPlazaLifeHandle | null = null;
+  public farolAtmosphere: FarolAtmosphereHandle | null = null;
+  public farolEvents: FarolEventsHandle | null = null;
+  private farolSkyDeckCooldown = 0;
+  private farolRescueGapCooldown = 0;
+  private farolRescueTakeoffArmed = false;
+  private farolRescueGapPassedOver = false;
+  private farolCabRoofCooldown = 0;
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -423,7 +432,7 @@ class SurfskateMunichGame {
     this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
     this.nazareBigWaves.setEnabled(parkId === 'nazare_farol');
-    this.syncFarolPlazaLife(parkId);
+    this.syncFarolPlazaLife(parkId, true);
     this.hud.updateTacoQuestStatus(
       parkId === 'dogtown_pool'
         ? this.dogtownNeighbor.getHUDState()
@@ -746,11 +755,19 @@ class SurfskateMunichGame {
           return;
         }
 
-        if (this.tacoChefQuest.isBriefingActive() || this.dogtownNeighbor.isBriefingActive()) {
+        if (
+          this.tacoChefQuest.isBriefingActive() ||
+          this.dogtownNeighbor.isBriefingActive() ||
+          Boolean(this.farolEvents?.isBriefingActive())
+        ) {
           if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape') {
             e.preventDefault();
             this.keys.delete(code);
-            this.acceptLiveQuestBriefing();
+            if (code === 'Escape' && this.farolEvents?.isBriefingActive()) {
+              this.farolEvents.dismissBriefing();
+            } else {
+              this.acceptLiveQuestBriefing();
+            }
             return;
           }
         }
@@ -864,21 +881,160 @@ class SurfskateMunichGame {
     this.syncHUDButtons();
   }
 
-  private syncFarolPlazaLife(parkId: string): void {
+  private syncFarolPlazaLife(parkId: string, forceRebuild = false): void {
     if (parkId === 'nazare_farol') {
+      const sampleGroundY = (x: number, z: number): number => this.parkSurface.sample(x, z).height;
+
+      if (forceRebuild) {
+        if (this.farolAtmosphere) {
+          this.farolAtmosphere.dispose();
+          this.farolAtmosphere = null;
+        }
+        if (this.farolEvents) {
+          this.farolEvents.dispose();
+          this.farolEvents = null;
+        }
+      }
+
       if (!this.farolPlazaLife) {
         this.farolPlazaLife = createFarolPlazaLife({
           scene: this.scene,
-          sampleGroundY: (x, z) => this.parkSurface.sample(x, z).height,
+          sampleGroundY,
           plazaCenter: { x: 0.0, z: 35.5 },
           shuttlePadPos: { x: -7.2, z: 31.0 },
           gateCorridorXHalf: 3.2,
         });
       }
-    } else if (this.farolPlazaLife) {
-      this.farolPlazaLife.dispose();
-      this.farolPlazaLife = null;
+
+      if (!this.farolAtmosphere) {
+        this.farolAtmosphere = createFarolAtmosphere({
+          scene: this.scene,
+          renderer: this.renderer,
+          sampleGroundY,
+          lighthousePos: new THREE.Vector3(-3.40, 12.15, 79.50),
+          speedTrapPos: {
+            x: 6.15,
+            y: 8.644,
+            z: -27.70,
+            triggerZ: -27.5,
+            width: 1.06,
+            height: 0.62,
+          },
+          flagPositions: [
+            { x: -6.30, z: -98.0, style: 'contest' },
+            { x: 6.30, z: -80.0, style: 'warning' },
+            { x: -6.30, z: -66.8, style: 'contest' },
+            { x: 6.30, z: -46.0, style: 'warning' },
+            { x: -6.30, z: -26.5, style: 'contest' },
+            { x: 6.30, z: -6.5, style: 'warning' },
+            { x: -6.30, z: 9.5, style: 'contest' },
+            { x: 6.30, z: 23.0, style: 'warning' },
+          ],
+          onSpeedTrapTriggered: (kmh, isRecord) => {
+            if (!this.isGameplayActive()) return;
+            const rounded = Math.round(kmh);
+            this.audio.playManeuverChime();
+            if (rounded >= 35) {
+              const swellMult = this.farolEvents?.getScoreMultiplier() ?? 1;
+              const basePts = isRecord ? 750 : 500;
+              const pts = basePts * swellMult;
+              const callout = isRecord
+                ? `⚡ ${rounded} KM/H RECORD! +${formatNum(pts)}`
+                : `⚡ ${rounded} KM/H SPEED TRAP! +${formatNum(pts)}`;
+              this.hud.awardBonusPoints(pts, callout);
+              this.progression.recordSessionScore(this.hud.totalScore);
+              this.syncProgressionUI();
+            } else {
+              this.hud.showTrickBanner(`⚡ RADAR: ${rounded} KM/H`, false, 'hype');
+            }
+          },
+        });
+      }
+
+      if (!this.farolEvents) {
+        this.farolEvents = createFarolEventsAndQuest({
+          scene: this.scene,
+          sampleGroundY,
+          questAnchor: { x: 8.6, z: 45.2 },
+          photographerPos: { x: 9.2, z: 46.8 },
+          zones: {
+            cabRoof: {
+              x: 2.35,
+              zMin: -44.2,
+              zMax: -40.0,
+              halfWidth: 1.45,
+              minHeightAboveRoad: 1.65,
+              minSpeedKmh: 28,
+            },
+            fortPool: {
+              centerX: 0.0,
+              centerZ: 65.5,
+              radiusX: 7.8,
+              radiusZ: 6.8,
+            },
+            rescueGap: {
+              x: -2.65,
+              z: -11.75,
+              radiusX: 2.2,
+              radiusZ: 7.8,
+              minAirHeight: 0.40,
+              minAirTimeSec: 0.18,
+            },
+          },
+          onSwellStateChange: (state) => {
+            if (!this.isGameplayActive()) return;
+            if (state.phase === 'incoming') {
+              this.hud.showMissionToast('🌊 MONSTER SWELL INCOMING — GET READY FOR 2× SCORE!');
+            } else if (state.phase === 'rush') {
+              this.audio.playManeuverChime();
+              this.hud.showTrickBanner('🌊 SWELL RUSH! 2× SCORE!', true, 'hype');
+            }
+          },
+          onQuestBriefingOpen: () => {
+            this.keys.clear();
+            this.audio.playManeuverChime();
+          },
+          onQuestStarted: (_challengeId, title) => {
+            this.audio.playManeuverChime();
+            this.hud.showTrickBanner(`📸 COVER SHOT: ${title}`, false, 'hype');
+          },
+          onQuestCompleted: (_challengeId, rewardPts, flowBoost) => {
+            this.hud.awardBonusPoints(
+              rewardPts,
+              `📸 COVER SHOT! +${formatNum(rewardPts)}`
+            );
+            this.controller.flowMeter = Math.min(100, this.controller.flowMeter + flowBoost);
+            this.progression.recordSessionScore(this.hud.totalScore);
+            this.syncProgressionUI();
+            this.audio.playTacoQuestComplete();
+          },
+          onQuestFailed: () => {
+            this.hud.showMissionToast('📸 LIGHT LOST — ROLL BY THE PHOTOGRAPHER TO TRY AGAIN!');
+          },
+          onShutterFlash: () => {
+            this.audio.playTileClack(0.95);
+          },
+        });
+      }
+    } else {
+      if (this.farolPlazaLife) {
+        this.farolPlazaLife.dispose();
+        this.farolPlazaLife = null;
+      }
+      if (this.farolAtmosphere) {
+        this.farolAtmosphere.dispose();
+        this.farolAtmosphere = null;
+      }
+      if (this.farolEvents) {
+        this.farolEvents.dispose();
+        this.farolEvents = null;
+      }
     }
+    this.farolSkyDeckCooldown = 0;
+    this.farolRescueGapCooldown = 0;
+    this.farolRescueTakeoffArmed = false;
+    this.farolRescueGapPassedOver = false;
+    this.farolCabRoofCooldown = 0;
   }
 
   private normalizeSpecialParkId(parkId: string): CrewParkId & WantedParkId {
@@ -1181,6 +1337,9 @@ class SurfskateMunichGame {
       this.dogtownNeighbor.resetSession();
       this.hud.updateTacoQuestStatus(this.dogtownNeighbor.getHUDState());
     }
+    if (this.farolEvents?.isBriefingActive()) {
+      this.farolEvents.dismissBriefing();
+    }
     this.audio.stopSurfskateAudio();
     this.audio.pause();
     this.audio.playGarageMusic();
@@ -1196,6 +1355,11 @@ class SurfskateMunichGame {
   }
 
   private acceptLiveQuestBriefing(): void {
+    if (this.farolEvents?.isBriefingActive()) {
+      if (!this.farolEvents.acceptBriefing()) return;
+      this.focusGameSurface(false);
+      return;
+    }
     if (this.dogtownNeighbor.isBriefingActive()) {
       if (!this.dogtownNeighbor.acceptBriefing(this.hud.totalScore)) return;
       this.audio.playManeuverChime();
@@ -1269,6 +1433,13 @@ class SurfskateMunichGame {
     this.afterHoursWanted.resetSession();
     this.tacoChefQuest.resetSession();
     this.dogtownNeighbor.resetSession();
+    this.farolEvents?.resetSession();
+    this.farolAtmosphere?.resetSpeedTrap();
+    this.farolSkyDeckCooldown = 0;
+    this.farolRescueGapCooldown = 0;
+    this.farolRescueTakeoffArmed = false;
+    this.farolRescueGapPassedOver = false;
+    this.farolCabRoofCooldown = 0;
     const curParkId = this.parkSurface.getParkId();
     this.hud.updateTacoQuestStatus(
       curParkId === 'dogtown_pool'
@@ -1769,20 +1940,36 @@ class SurfskateMunichGame {
     const prevSkaterZ = this.controller.position.z;
 
     const isChefBriefingPaused =
-      this.tacoChefQuest.isBriefingActive() || this.dogtownNeighbor.isBriefingActive();
+      this.tacoChefQuest.isBriefingActive() ||
+      this.dogtownNeighbor.isBriefingActive() ||
+      Boolean(this.farolEvents?.isBriefingActive());
     const input = this.buildInputState(timeSec);
     if (!isChefBriefingPaused) {
     this.controller.update(dt, input, (ev) => {
       this.tutorial.notifyManeuver(ev);
       this.firstRunDrill.notifyManeuver(ev);
+      const farolSwellMult =
+        activeParkId === 'nazare_farol' && this.farolEvents
+          ? this.farolEvents.getScoreMultiplier()
+          : 1;
+      const pointScale = (this.inOutlawSpotlight ? 2.5 : 1.0) * farolSwellMult;
       const effectiveEv =
-        this.inOutlawSpotlight && ev.points > 0
-          ? { ...ev, points: Math.round(ev.points * 2.5) }
+        pointScale > 1.0 && ev.points > 0
+          ? { ...ev, points: Math.round(ev.points * pointScale) }
           : ev;
       this.hud.onManeuver(effectiveEv);
       this.progression.onManeuver(effectiveEv, inHotSpot);
       this.tacoChefQuest.notifyManeuver(effectiveEv);
       this.dogtownNeighbor.notifyManeuver(effectiveEv);
+      if (activeParkId === 'nazare_farol' && this.farolEvents) {
+        this.farolEvents.notifyManeuver(effectiveEv, this.controller.position);
+        const curZone =
+          effectiveEv.zone ||
+          this.parkSurface.sample(this.controller.position.x, this.controller.position.z).zoneName;
+        if (curZone === 'Fort Courtyard Skate Pool' && (effectiveEv.trick || effectiveEv.points > 0)) {
+          this.farolEvents.notifyFortPoolTrick();
+        }
+      }
       this.syncProgressionUI();
       if (this.inOutlawSpotlight && effectiveEv.points > 0) {
         const esc = this.afterHoursWanted.notifyTrickLanded(effectiveEv.points);
@@ -2109,10 +2296,138 @@ class SurfskateMunichGame {
       this.audio.playManeuverChime();
       this.hud.showTrickBanner('⬆️ TOP OF ESTRADA DO FAROL — DROP IN!', true, 'hype');
     }
-    if (activeParkId === 'nazare_farol' && this.farolPlazaLife) {
-      this.farolPlazaLife.update(timeSec, dt, this.controller.position);
-      if (isGameplayActive && !this.controller.isBailing) {
-        this.farolPlazaLife.resolveCarCollision?.(this.controller.position);
+    if (activeParkId === 'nazare_farol') {
+      const skaterPos = this.controller.position;
+      const speedKmh = this.controller.speed * 3.6;
+
+      if (this.farolSkyDeckCooldown > 0) {
+        this.farolSkyDeckCooldown = Math.max(0, this.farolSkyDeckCooldown - realDt);
+      }
+      if (this.farolRescueGapCooldown > 0) {
+        this.farolRescueGapCooldown = Math.max(0, this.farolRescueGapCooldown - realDt);
+      }
+      if (this.farolCabRoofCooldown > 0) {
+        this.farolCabRoofCooldown = Math.max(0, this.farolCabRoofCooldown - realDt);
+      }
+
+      if (this.farolPlazaLife) {
+        this.farolPlazaLife.update(timeSec, dt, skaterPos);
+        if (isGameplayActive && !this.controller.isBailing) {
+          this.farolPlazaLife.resolveCarCollision?.(skaterPos);
+        }
+      }
+
+      if (this.farolEvents) {
+        this.farolEvents.update(timeSec, dt, skaterPos, speedKmh, {
+          isGameplayActive,
+          isBailing: this.controller.isBailing,
+          isAirborne: !this.controller.isGrounded,
+          airTimeSec: this.controller.airTime,
+        });
+      }
+
+      const farolSwellIntensity = this.farolEvents?.getSwellIntensity() ?? 0;
+      const farolSwellMult = this.farolEvents?.getScoreMultiplier() ?? 1;
+      this.worldScene.setNazareSwellFog(farolSwellIntensity);
+
+      if (this.farolAtmosphere) {
+        this.farolAtmosphere.update(timeSec, dt, skaterPos, speedKmh, farolSwellIntensity);
+      }
+
+      // Nazaré Farol Wave 2 & 3 Bonus Obstacle & Cover Shot Detectors
+      if (isGameplayActive) {
+        if (this.controller.isBailing) {
+          this.farolRescueTakeoffArmed = false;
+          this.farolRescueGapPassedOver = false;
+        } else {
+          // 1. Rescue Jet-Ski Gap (Takeoff [-19.5..-15.5] -> Trailer Gap [-15.5..-8.0] -> Landing [-8.0..-4.0])
+          if (
+            skaterPos.x >= -4.1 &&
+            skaterPos.x <= -1.2 &&
+            skaterPos.z >= -19.8 &&
+            skaterPos.z <= -14.5
+          ) {
+            this.farolRescueTakeoffArmed = true;
+          } else if (skaterPos.z < -23.0 || skaterPos.z > 0.0 || Math.abs(skaterPos.x + 2.65) > 5.0) {
+            this.farolRescueTakeoffArmed = false;
+            this.farolRescueGapPassedOver = false;
+          }
+
+          if (
+            this.farolRescueTakeoffArmed &&
+            !this.controller.isGrounded &&
+            skaterPos.x >= -4.4 &&
+            skaterPos.x <= -0.9 &&
+            skaterPos.z >= -15.5 &&
+            skaterPos.z <= -7.5
+          ) {
+            this.farolRescueGapPassedOver = true;
+          }
+
+          if (
+            this.controller.isGrounded &&
+            this.farolRescueGapPassedOver &&
+            skaterPos.x >= -4.6 &&
+            skaterPos.x <= -0.7 &&
+            skaterPos.z >= -8.5 &&
+            skaterPos.z <= -1.5 &&
+            this.farolRescueGapCooldown <= 0
+          ) {
+            const pts = 750 * farolSwellMult;
+            this.farolRescueGapCooldown = 4.0;
+            this.farolRescueTakeoffArmed = false;
+            this.farolRescueGapPassedOver = false;
+            this.hud.awardBonusPoints(pts, `🚤 RESCUE GAP! +${formatNum(pts)}`);
+            this.progression.recordSessionScore(this.hud.totalScore);
+            this.syncProgressionUI();
+            this.audio.playManeuverChime();
+            this.farolEvents?.notifyRescueGap();
+          }
+
+          // 2. Cliffside Sky-Deck High-Line (x in [-9.8, -6.5], z in [-60.5, -48.0], elevated +1.68m above road)
+          if (
+            this.farolSkyDeckCooldown <= 0 &&
+            skaterPos.x >= -9.85 &&
+            skaterPos.x <= -6.4 &&
+            skaterPos.z >= -60.5 &&
+            skaterPos.z <= -48.0
+          ) {
+            const roadCenterY = this.parkSurface.sample(0.0, skaterPos.z).height;
+            if (skaterPos.y - roadCenterY >= 1.20) {
+              const pts = 1000 * farolSwellMult;
+              this.farolSkyDeckCooldown = 6.0;
+              this.hud.awardBonusPoints(pts, `🌉 SKYLINE TRANSFER! +${formatNum(pts)}`);
+              this.progression.recordSessionScore(this.hud.totalScore);
+              this.syncProgressionUI();
+              this.audio.playManeuverChime();
+            }
+          }
+
+          // 3. Pickup Cab Roof Jump Detection (x in [1.1, 3.6], z in [-43.5, -40.5], y_rel >= 1.7m, >= 28 km/h)
+          if (
+            this.farolCabRoofCooldown <= 0 &&
+            speedKmh >= 28 &&
+            skaterPos.x >= 1.1 &&
+            skaterPos.x <= 3.6 &&
+            skaterPos.z >= -43.5 &&
+            skaterPos.z <= -40.5
+          ) {
+            const roadLaneY = this.parkSurface.sample(-2.0, skaterPos.z).height;
+            if (skaterPos.y - roadLaneY >= 1.65) {
+              this.farolCabRoofCooldown = 3.0;
+              this.farolEvents?.notifyCabRoofJump(speedKmh);
+            }
+          }
+
+          // 4. Air landing forward for Farol Cover Shot quest
+          if (
+            !wasGroundedBeforeUpdate &&
+            this.controller.isGrounded &&
+            prevAirTime >= 0.24
+          ) {
+            this.farolEvents?.notifyAirLanding(prevAirTime, skaterPos, speedKmh);
+          }
+        }
       }
     }
     this.scooterRider.update(dt, timeSec, activeParkId);

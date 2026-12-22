@@ -110,6 +110,9 @@ interface PhotographerInstance {
   root: THREE.Group;
   rig: MakeHumanRig | null;
   headRig: THREE.Group;
+  tripodShadow: THREE.Mesh;
+  tripodWorldX: number;
+  tripodWorldZ: number;
   spec: PhotographerSpec;
   baseYaw: number;
   panAmp: number;
@@ -737,6 +740,10 @@ function createPhotographerRigProp(
   spec: PhotographerSpec,
   center: Vec2,
   flashTexture: THREE.Texture,
+  humanShadowGeo: THREE.BufferGeometry,
+  humanShadowMat: THREE.Material,
+  tripodShadowGeo: THREE.BufferGeometry,
+  tripodShadowMat: THREE.Material,
   tracker: ReturnType<typeof buildResourceTracker>,
 ): PhotographerInstance {
   const root = new THREE.Group();
@@ -744,6 +751,12 @@ function createPhotographerRigProp(
   const z = center.z + spec.offsetZ;
   root.position.set(x, 0, z);
   root.rotation.y = spec.baseYaw;
+
+  // Soft radial ground contact shadow directly under MakeHuman photographer (y = groundY + 0.015)
+  const photographerShadow = new THREE.Mesh(humanShadowGeo, humanShadowMat);
+  photographerShadow.name = 'Farol_PhotographerContactShadow';
+  photographerShadow.position.set(0, 0.015, 0);
+  root.add(photographerShadow);
 
   const aluMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: 0xbac3cd, roughness: 0.34, metalness: 0.78 }),
@@ -761,6 +774,14 @@ function createPhotographerRigProp(
   // 3-legged aluminum tripod slightly in front of MakeHuman photographer
   const tripodZ = 0.62;
   const tripodTopY = 1.44;
+  const tripodWorldX = x + Math.sin(spec.baseYaw) * tripodZ;
+  const tripodWorldZ = z + Math.cos(spec.baseYaw) * tripodZ;
+
+  // Soft radial ground contact shadow directly under the 3-legged camera tripod (y = groundY + 0.015)
+  const tripodShadow = new THREE.Mesh(tripodShadowGeo, tripodShadowMat);
+  tripodShadow.name = 'Farol_TripodContactShadow';
+  tripodShadow.position.set(0, 0.015, tripodZ);
+  root.add(tripodShadow);
   const legTripodGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.018, 0.014, 1.54, 6));
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI * 0.15;
@@ -836,6 +857,9 @@ function createPhotographerRigProp(
     root,
     rig: null,
     headRig,
+    tripodShadow,
+    tripodWorldX,
+    tripodWorldZ,
     spec,
     baseYaw: spec.baseYaw,
     panAmp: spec.panAmp,
@@ -851,6 +875,25 @@ function createPhotographerRigProp(
     flashDuration: 0.16,
     flashIntervalBase: spec.flashIntervalBase,
   };
+}
+
+function createSoftRadialContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, 'rgba(6, 10, 16, 0.56)');
+  grad.addColorStop(0.36, 'rgba(6, 10, 16, 0.40)');
+  grad.addColorStop(0.68, 'rgba(6, 10, 16, 0.15)');
+  grad.addColorStop(1.0, 'rgba(6, 10, 16, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -1042,6 +1085,33 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     createGlowTexture('rgba(255, 245, 200, 0.95)', 'rgba(255, 220, 140, 0.35)'),
   );
 
+  // Shared soft radial ground contact shadow assets for all MakeHuman surfers, photographers & tripods
+  const softShadowTex = tracker.trackTex(createSoftRadialContactShadowTexture());
+  const humanShadowGeo = tracker.trackGeo(new THREE.CircleGeometry(0.56, 24));
+  humanShadowGeo.rotateX(-Math.PI * 0.5);
+  const tripodShadowGeo = tracker.trackGeo(new THREE.CircleGeometry(0.62, 24));
+  tripodShadowGeo.rotateX(-Math.PI * 0.5);
+  const humanShadowMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: softShadowTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  const tripodShadowMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: softShadowTex,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+
   let disposed = false;
 
   // --- 1. Four Animated Walking Surfers (real MakeHuman rigs, strictly clear of Fort archway) ---
@@ -1155,6 +1225,14 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       totalLength += len;
     }
     const root = new THREE.Group();
+
+    // Soft radial ground contact shadow disc anchoring walking surfer cleanly to the asphalt (y = groundY + 0.015)
+    const surferShadow = new THREE.Mesh(humanShadowGeo, humanShadowMat);
+    surferShadow.name = 'Farol_SurferContactShadow';
+    surferShadow.position.set(0, 0.015, 0);
+    surferShadow.scale.set(1.06, 1.0, 1.18);
+    root.add(surferShadow);
+
     const boardGroup = createSurfboardMesh(
       2.22,
       0.51,
@@ -1255,10 +1333,17 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       { ...spec, offsetX: safePos.x - plazaCenter.x, offsetZ: safePos.z - plazaCenter.z },
       plazaCenter,
       flashTexture,
+      humanShadowGeo,
+      humanShadowMat,
+      tripodShadowGeo,
+      tripodShadowMat,
       tracker,
     );
     const gy = sampleGroundY(inst.x, inst.z);
-    inst.root.position.y = Number.isFinite(gy) ? gy : 0;
+    const baseY = Number.isFinite(gy) ? gy : 0;
+    inst.root.position.y = baseY;
+    const tripodGy = sampleGroundY(inst.tripodWorldX, inst.tripodWorldZ);
+    inst.tripodShadow.position.y = (Number.isFinite(tripodGy) ? tripodGy - baseY : 0) + 0.015;
     group.add(inst.root);
     return inst;
   });
@@ -1417,6 +1502,8 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       const gy = sampleGroundY(p.x, p.z);
       if (Number.isFinite(gy)) {
         p.root.position.y = gy;
+        const tripodGy = sampleGroundY(p.tripodWorldX, p.tripodWorldZ);
+        p.tripodShadow.position.y = (Number.isFinite(tripodGy) ? tripodGy - gy : 0) + 0.015;
       }
       const panOffset =
         Math.sin(elapsed * p.panSpeed + p.panPhase) * p.panAmp +

@@ -288,6 +288,13 @@ export class ParkSurface {
       if (z > 55.2) return h < -0.15 ? 'Fort Courtyard Skate Pool' : 'Fort Courtyard Deck';
       if (z > 51.0) return 'Fort Stone Archway';
       if (z > 24.5) return 'Fort Plaza Bowl';
+      // Wave 2 (#139): Cliffside Sky-Deck High-Line & Rescue Jet-Ski Gap
+      if (x >= -10.2 && x <= -6.2 && z >= -67.0 && z <= -42.0) {
+        return 'Cliffside Sky-Deck';
+      }
+      if (x >= -4.1 && x <= -1.2 && z >= -20.0 && z <= -3.5) {
+        return 'Rescue Jet-Ski Kicker';
+      }
       // 7 Alternating Roadside Quarterpipes along Estrada do Farol
       const inEastQP =
         x > 5.0 &&
