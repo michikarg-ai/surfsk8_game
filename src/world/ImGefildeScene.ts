@@ -3,9 +3,17 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { ParkSurfaceDetail } from './ParkSurfaceDetail';
+import { PacificaConcrete } from './PacificaConcrete';
 import { SunLensFlare } from './SunLensFlare';
 
 export type AtmosphereMode = 'night' | 'golden_hour';
+
+/**
+ * Moonlight has little red and the sunset-toned Pacifica sand little blue, so only green survived
+ * and the beach turned olive. This lifts the blue of the albedo to a grey-blue beige at night.
+ */
+const PACIFICA_NIGHT_SAND_TINT = new THREE.Color(0.97, 1.07, 1.5);
+const NEUTRAL_TINT = new THREE.Color(1, 1, 1);
 
 const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
   vec2 pacificaEquirectUv(vec3 dir) {
@@ -117,10 +125,14 @@ export class ImGefildeScene {
     mat: THREE.MeshStandardMaterial;
     kind: 'glossy' | 'wet_asphalt' | 'palm_fronds' | 'palm_thatch' | 'default';
   }> = [];
+  /** Vertices of the Pacifica concrete whose baked colour is blown sand, with their original colours. */
+  private pacificaRimSand: Array<{ attr: THREE.BufferAttribute; index: Uint32Array; day: Float32Array }> = [];
+  private pacificaRimSandAtNight = false;
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
   private currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
   private readonly parkSurfaceDetail = new ParkSurfaceDetail();
+  private readonly pacificaConcrete = new PacificaConcrete();
 
   private sunLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
@@ -1390,8 +1402,11 @@ export class ImGefildeScene {
 
   private clearActivePark(nextParkId?: string): void {
     this.parkSurfaceDetail.clear();
+    this.pacificaConcrete.clear();
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
+    this.pacificaRimSand = [];
+    this.pacificaRimSandAtNight = false;
     this.activeOuterGroundMat = null;
     this.pacificaOceanMat = null;
     this.pacificaBigSwellUniform.value = 0.0;
@@ -1829,6 +1844,10 @@ export class ImGefildeScene {
     this.activeParkGroup.add(loadedParkScene);
     // Only the photo-scanned parks (airport_skatepark, im_gefilde) fill `parkMaterials`
     this.parkSurfaceDetail.attach(parkMaterials, this.currentQuality, maxAniso);
+    if (parkId === 'pacifica_bowl') {
+      this.pacificaConcrete.attach(loadedParkScene, this.currentQuality, maxAniso, this.isIOSOrMobile());
+      this.collectPacificaRimSand(loadedParkScene);
+    }
 
     const isGolden =
       parkId === 'airport_skatepark' ||
@@ -1918,7 +1937,46 @@ export class ImGefildeScene {
     return this.mode;
   }
 
+  private collectPacificaRimSand(root: THREE.Object3D): void {
+    root.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.Material | undefined;
+      const attr = mesh.geometry?.attributes.color as THREE.BufferAttribute | undefined;
+      if (!attr || !mat || !/^Pacifica_Concrete(_Slab)?$/.test(mat.name)) return;
+      const index: number[] = [];
+      const day: number[] = [];
+      for (let i = 0; i < attr.count; i++) {
+        if (attr.getZ(i) >= attr.getX(i) * 0.9) continue;
+        index.push(i);
+        day.push(attr.getX(i), attr.getY(i), attr.getZ(i));
+      }
+      this.pacificaRimSand.push({ attr, index: Uint32Array.from(index), day: Float32Array.from(day) });
+    });
+  }
+
+  /** The sand baked into the concrete rim has to follow the tint of the beach it runs into. */
+  private applyPacificaRimSandMood(isNight: boolean): void {
+    if (isNight === this.pacificaRimSandAtNight) return;
+    this.pacificaRimSandAtNight = isNight;
+    const tint = PACIFICA_NIGHT_SAND_TINT;
+    for (const { attr, index, day } of this.pacificaRimSand) {
+      index.forEach((vertex, i) => {
+        const [r, g, b] = [day[i * 3], day[i * 3 + 1], day[i * 3 + 2]];
+        // Blue to red is 0.96 on bare concrete and 0.3 on pure sand
+        const amount = isNight ? THREE.MathUtils.clamp((0.9 - b / r) / 0.55, 0, 1) : 0;
+        attr.setXYZ(
+          vertex,
+          r * (1 + (tint.r - 1) * amount),
+          g * (1 + (tint.g - 1) * amount),
+          b * (1 + (tint.b - 1) * amount)
+        );
+      });
+      attr.needsUpdate = true;
+    }
+  }
+
   private applyParkMaterialMood(isGolden: boolean): void {
+    this.applyPacificaRimSandMood(!isGolden && this.currentParkId === 'pacifica_bowl');
     for (const mat of this.activeParkMaterials) {
       if (isGolden) {
         mat.color.setHex(0xf4ebe2);
@@ -1944,6 +2002,13 @@ export class ImGefildeScene {
       } else {
         // Controlled skybox reflection fill on limestone cliffs, wet rocks & Fort masonry for crisp shadows + subtle wet gleam
         mat.envMapIntensity = isGolden ? (isNazarePark ? 0.46 : 0.42) : 0.82;
+      }
+      if (mat.name === 'Pacifica_Beach_Sand') {
+        const tint = isGolden ? NEUTRAL_TINT : PACIFICA_NIGHT_SAND_TINT;
+        const dayColor = (mat.userData.dayColor ??= mat.color.clone()) as THREE.Color;
+        mat.color.copy(dayColor).multiply(tint);
+        // PacificaDressing reads this for the drifts and tracks that lie on the sand
+        mat.userData.moodTint = tint;
       }
     }
     if (this.activeOuterGroundMat) {
@@ -2199,6 +2264,7 @@ export class ImGefildeScene {
   public setQuality(quality: 'high' | 'medium' | 'low'): void {
     this.currentQuality = quality;
     this.parkSurfaceDetail.setQuality(quality);
+    this.pacificaConcrete.setQuality(quality);
     this.applyLightingForCurrentState();
   }
 }
