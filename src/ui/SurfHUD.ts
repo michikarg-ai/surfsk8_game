@@ -5,6 +5,7 @@ import { SessionSummaryData, SkaterRankInfo, SurfMission } from '../progression/
 import {
   fetchLeaderboard,
   getPlayerName,
+  isLeaderboardParkId,
   LeaderboardEntry,
   LeaderboardPark,
   setPlayerName,
@@ -554,7 +555,8 @@ export class SurfHUD {
   }
 
   public onManeuver(ev: ManeuverEvent): void {
-    if (this.sessionEnded) return;
+    // Practice (timer paused) never builds or extends a combo; a running one banks or expires as is
+    if (this.sessionEnded || this.sessionTimerPaused) return;
 
     this.activeComboBase += ev.points;
     this.comboMultiplier += 1;
@@ -1585,6 +1587,7 @@ export class SurfHUD {
   }
 
   public addBonusScore(points: number): void {
+    if (this.sessionTimerPaused) return; // no scoring during the tutorial / quick drill
     this.totalScore += points;
     if (this.totalScore > this.bestCombo) {
       this.bestCombo = this.totalScore;
@@ -2129,12 +2132,9 @@ export class SurfHUD {
     this.summaryGarageCallback = onGarage;
     this.summaryOpenLeaderboardCallback = onOpenLeaderboard ?? null;
 
-    const parkId: ValidLeaderboardPark =
-      summary.parkId === 'airport_skatepark'
-        ? 'airport_skatepark'
-        : summary.parkId === 'pacifica_bowl'
-          ? 'pacifica_bowl'
-          : 'im_gefilde';
+    const parkId: ValidLeaderboardPark = isLeaderboardParkId(summary.parkId)
+      ? summary.parkId
+      : 'im_gefilde';
     this.summaryCurrentScore = Math.max(0, Math.round(summary.score));
     this.summaryCurrentParkId = parkId;
 
@@ -2203,6 +2203,15 @@ export class SurfHUD {
     const token = ++this.summaryLbToken;
     this.summaryModalEl.classList.remove('hidden');
 
+    // Ask for a rider name here, after a run. Highlight only: autofocus would swallow the
+    // Space / Enter retry shortcut and catch keys still held when the clock runs out.
+    const needsName = savedName.length < 2 && this.summaryCurrentScore > 0;
+    const nameForm = this.summaryPlayerInputEl?.parentElement;
+    nameForm?.classList.toggle('needs-name', needsName);
+    const scrollEl = this.summaryModalEl.querySelector('.summary-body-scroll');
+    if (scrollEl) scrollEl.scrollTop = 0;
+    if (needsName) nameForm?.scrollIntoView({ block: 'nearest' });
+
     if (savedName.length >= 2 && this.summaryCurrentScore > 0) {
       void this.submitAndRefreshSummaryLeaderboard(
         savedName,
@@ -2247,6 +2256,7 @@ export class SurfHUD {
       return;
     }
 
+    this.summaryPlayerInputEl.parentElement?.classList.remove('needs-name');
     const token = ++this.summaryLbToken;
     await this.submitAndRefreshSummaryLeaderboard(
       cleanName,
@@ -2418,7 +2428,7 @@ export class SurfHUD {
           <div class="ctrl-row"><span class="key">S</span><span class="key">SHIFT</span> ${t('dock.kbCompress')}</div>
           <div class="ctrl-row"><span class="key">ALT</span> ${t('dock.kbBrake')}</div>
           <div class="ctrl-row"><span class="key">␣</span> ${t('dock.kbOllie')}</div>
-          <div class="ctrl-row"><span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4/O</span> ${t('dock.kbCam')}</div>
+          <div class="ctrl-row"><span class="key">1</span><span class="key">2</span><span class="key">3</span><span class="key">4</span> ${t('dock.kbCam')}</div>
           <div class="ctrl-row"><span class="key">Tab</span> ${t('dock.kbSwitchArrows')}</div>
           <div class="ctrl-row"><span class="key">M</span> ${t('dock.kbMusic')}</div>
         `.trim();

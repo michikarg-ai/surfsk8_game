@@ -2,8 +2,19 @@ declare const process: {
   env: Record<string, string | undefined>;
 };
 
-export type LeaderboardPark = 'all' | 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
-export type ValidParkId = 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
+const PARK_IDS = [
+  'im_gefilde',
+  'airport_skatepark',
+  'pacifica_bowl',
+  'dogtown_pool',
+  'nazare_farol',
+] as const;
+export type ValidParkId = (typeof PARK_IDS)[number];
+export type LeaderboardPark = 'all' | ValidParkId;
+
+function isParkId(value: unknown): value is ValidParkId {
+  return (PARK_IDS as readonly unknown[]).includes(value);
+}
 
 export interface LeaderboardEntry {
   rank: number;
@@ -16,6 +27,8 @@ const PARK_KEYS: Record<ValidParkId, string> = {
   im_gefilde: 'srfsk8:lb:park:im_gefilde',
   airport_skatepark: 'srfsk8:lb:park:airport_skatepark',
   pacifica_bowl: 'srfsk8:lb:park:pacifica_bowl',
+  dogtown_pool: 'srfsk8:lb:park:dogtown_pool',
+  nazare_farol: 'srfsk8:lb:park:nazare_farol',
 };
 
 function setCorsHeaders(res: any): void {
@@ -88,10 +101,7 @@ export default async function handler(req: any, res: any) {
     }
 
     const rawPark = getQueryParam(req, 'park') || 'all';
-    const park: LeaderboardPark =
-      rawPark === 'im_gefilde' || rawPark === 'airport_skatepark' || rawPark === 'pacifica_bowl'
-        ? rawPark
-        : 'all';
+    const park: LeaderboardPark = isParkId(rawPark) ? rawPark : 'all';
 
     const rawLimit = Number(getQueryParam(req, 'limit'));
     const limit = Number.isFinite(rawLimit)
@@ -161,11 +171,7 @@ export default async function handler(req: any, res: any) {
 
     let validPark: ValidParkId | null = null;
     if (body.park !== undefined && body.park !== null && body.park !== '') {
-      if (
-        body.park === 'im_gefilde' ||
-        body.park === 'airport_skatepark' ||
-        body.park === 'pacifica_bowl'
-      ) {
+      if (isParkId(body.park)) {
         validPark = body.park;
       } else {
         return res.status(400).json({ error: 'Invalid park id' });

@@ -81,6 +81,8 @@ const EN_TRANSLATIONS = {
   'lb.tabWiesengrund': '🌲 IM WIESENGRUND',
   'lb.tabAirport': '✈️ AIRPORT PARK',
   'lb.tabPacifica': '🌴 PACIFICA BOWL',
+  'lb.tabDogtown': '📼 DOGTOWN BACKYARD',
+  'lb.tabFarol': '⚓ FAROL GIGANTE',
   'lb.loading': '⏳ Loading leaderboard...',
   'lb.empty': '🏄 No scores yet — start a 2-min session and claim #1!',
   'lb.youTag': 'YOU',
@@ -88,17 +90,6 @@ const EN_TRANSLATIONS = {
 
   // Mobile Portrait Rotate Hint (Issue #40)
   'mobile.rotateHint': 'Rotate phone horizontally for the best game experience',
-
-  // First-Launch Rider Name Prompt Modal (Issue #41)
-  'namePrompt.badge': 'WELCOME TO SRFSK8',
-  'namePrompt.title': '🏆 CHOOSE YOUR RIDER NAME',
-  'namePrompt.desc':
-    'Your rider name is needed to save your scores on the global highscore leaderboard. You can also play without a name and add one later.',
-  'namePrompt.inputLabel': 'RIDER NICKNAME',
-  'namePrompt.placeholder': 'e.g. MunichSurfer (min. 2 chars)',
-  'namePrompt.errorMin': 'Please enter at least 2 characters (letters or numbers).',
-  'namePrompt.saveBtn': 'Save & Continue',
-  'namePrompt.skipBtn': 'Play without Name',
 
   // Help & Controls Modal
   'help.badge': 'HOW TO PLAY',
@@ -346,14 +337,14 @@ const EN_TRANSLATIONS = {
   'dock.exitFullscreen': 'Exit Fullscreen',
   'dock.respawn': '↺ Respawn [X]',
   'dock.garage': '🏠 Garage Selector [ESC]',
-  'dock.recFlowLine': '🔴 Rec Flow Line [L]',
+  'dock.recFlowLine': '🔴 Rec Flow Line',
 
   // Dev Flow Recorder HUD
   'rec.pillActive': '🔴 REC: {pts} PTS — [L] FINISH',
-  'rec.pillSaved': '📋 LINE: {pts} PTS — [L] REC NEW',
-  'rec.pillIdle': '🔴 REC FLOW LINE [L]',
+  'rec.pillSaved': '📋 LINE: {pts} PTS — [{key}] REC NEW',
+  'rec.pillIdle': '🔴 REC FLOW LINE [{key}]',
   'rec.btnStop': '⏹ STOP [L]',
-  'rec.btnStart': '🔴 REC LINE [L]',
+  'rec.btnStart': '🔴 REC LINE [{key}]',
   'rec.hintRecording': '🔴 REC FLOW LINE: {pts} pts — Press [L] to finish & export',
   'rec.bannerStart': '🔴 REC FLOW LINE — SKATE & PRESS [L] TO FINISH',
   'rec.hintStart': '🔴 RECORDING FLOW LINE (1 pt) — Press [L] to stop',
@@ -630,6 +621,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'lb.tabWiesengrund': '🌲 IM WIESENGRUND',
   'lb.tabAirport': '✈️ AIRPORT PARK',
   'lb.tabPacifica': '🌴 PACIFICA BOWL',
+  'lb.tabDogtown': '📼 DOGTOWN BACKYARD',
+  'lb.tabFarol': '⚓ FAROL GIGANTE',
   'lb.loading': '⏳ Lade Rangliste...',
   'lb.empty': '🏄 Noch keine Scores eingetragen — starte eine 2-Min Session und hol dir Platz #1!',
   'lb.youTag': 'DU',
@@ -637,17 +630,6 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 
   // Mobile Portrait Rotate Hint (Issue #40)
   'mobile.rotateHint': 'Für die beste Game-Experience Handy horizontal halten',
-
-  // First-Launch Rider Name Prompt Modal (Issue #41)
-  'namePrompt.badge': 'WILLKOMMEN BEI SRFSK8',
-  'namePrompt.title': '🏆 WÄHLE DEINEN RIDER-NAMEN',
-  'namePrompt.desc':
-    'Dein Rider-Name wird für die globale Highscore-Rangliste benötigt. Du kannst auch ohne Namen spielen und ihn später jederzeit angeben.',
-  'namePrompt.inputLabel': 'RIDER-NICKNAME',
-  'namePrompt.placeholder': 'z. B. IsarSurfer (min. 2 Zeichen)',
-  'namePrompt.errorMin': 'Bitte mindestens 2 Zeichen eingeben (Buchstaben oder Zahlen).',
-  'namePrompt.saveBtn': 'Speichern & Los',
-  'namePrompt.skipBtn': 'Ohne Namen spielen',
 
   // Help & Controls Modal
   'help.badge': 'SPIELANLEITUNG',
@@ -895,14 +877,14 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'dock.exitFullscreen': 'Vollbild beenden',
   'dock.respawn': '↺ Neustart [X]',
   'dock.garage': '🏠 Zurück zur Garage [ESC]',
-  'dock.recFlowLine': '🔴 Flow Line aufnehmen [L]',
+  'dock.recFlowLine': '🔴 Flow Line aufnehmen',
 
   // Dev Flow Recorder HUD
   'rec.pillActive': '🔴 AUFN: {pts} PKT — [L] FERTIG',
-  'rec.pillSaved': '📋 LINE: {pts} PKT — [L] NEU AUFN.',
-  'rec.pillIdle': '🔴 FLOW LINE AUFN. [L]',
+  'rec.pillSaved': '📋 LINE: {pts} PKT — [{key}] NEU AUFN.',
+  'rec.pillIdle': '🔴 FLOW LINE AUFN. [{key}]',
   'rec.btnStop': '⏹ STOPP [L]',
-  'rec.btnStart': '🔴 LINE AUFN. [L]',
+  'rec.btnStart': '🔴 LINE AUFN. [{key}]',
   'rec.hintRecording': '🔴 FLOW LINE AUFNAHME: {pts} Pkt — [L] drücken zum Beenden',
   'rec.bannerStart': '🔴 FLOW LINE AUFNAHME — SKATE & DRÜCKE [L] ZUM BEENDEN',
   'rec.hintStart': '🔴 AUFNAHME LÄUFT (1 Pkt) — [L] drücken zum Stoppen',

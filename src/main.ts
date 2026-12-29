@@ -31,6 +31,7 @@ import { GameModeId, SurfProgression } from './progression/SurfProgression';
 import { getBoardById } from './config/SurfBoards';
 import { inject, track } from '@vercel/analytics';
 import { applyDomTranslations, formatNum, onLangChange, t, TranslationKey } from './i18n/i18n';
+import { AutoQualityGovernor } from './utils/autoQuality';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -94,12 +95,8 @@ class SurfskateMunichGame {
   private graphicsPreset: GraphicsPreset =
     (localStorage.getItem('surfsk8.graphicsPreset') as GraphicsPreset) || 'auto';
   private effectiveQuality: EffectiveQuality = 'high';
-  private frameTimes: number[] = [];
-  private readonly fpsHistorySize = 60;
-  private currentFps = 60;
+  private readonly autoQuality = new AutoQualityGovernor();
   private fpsDisplayTimer = 0;
-  private autoQualityCooldown = 3.5;
-  private timeSinceLastQualityChange = 0;
 
   // SNAP slow-motion state (real seconds remaining)
   private slowMoTimer = 0;
@@ -273,12 +270,17 @@ class SurfskateMunichGame {
         this.touchControls.setVisible(true);
         this.syncHUDButtons();
         this.focusGameSurface(true);
-        if (this.forceStartTutorialOnDropIn) {
+        const isNewPlayer =
+          this.tutorial.shouldAutoOpenOnStart() &&
+          !this.firstRunDrill.isDone() &&
+          !this.progression.hasSavedProgress();
+        if (this.forceStartTutorialOnDropIn || isNewPlayer) {
           this.forceStartTutorialOnDropIn = false;
           this.firstRunDrill.hideForLanding();
           this.tutorial.open();
         } else if (this.firstRunDrill.shouldAutoStart()) {
           this.firstRunDrill.start(false);
+          this.syncSessionTimerPause();
         }
         try {
           track('game_start', {
@@ -312,9 +314,7 @@ class SurfskateMunichGame {
       getControlMode: () => this.controlMode,
       isTouchDevice: () => this.touchControls.isEnabled,
       onStart: () => {
-        this.controller.sessionTimerPaused = true;
-        this.hud.sessionTimerPaused = true;
-        this.hud.tutorialActive = true;
+        this.syncSessionTimerPause();
         document.body.classList.add('tutorial-active', 'tutorial-focus-mode');
         if (!this.landingPage.isVisible) {
           this.touchControls.setVisible(true);
@@ -327,9 +327,11 @@ class SurfskateMunichGame {
         this.audio.playPretzelPickup(true);
       },
       onComplete: () => {
-        this.controller.sessionTimerPaused = false;
-        this.hud.sessionTimerPaused = false;
-        this.hud.tutorialActive = false;
+        // Finished or skipped (not merely aborted): the quick drill must not follow on the next run
+        if (this.tutorial.hasSeen()) {
+          this.firstRunDrill.markDone();
+        }
+        this.syncSessionTimerPause();
         document.body.classList.remove('tutorial-active', 'tutorial-focus-mode');
       },
     });
@@ -344,6 +346,7 @@ class SurfskateMunichGame {
       },
       onComplete: () => {
         this.audio.playPretzelPickup(true);
+        this.syncSessionTimerPause(); // the drill is over: unpause so the reward counts
         this.hud.addBonusScore(500);
       },
     });
@@ -505,8 +508,6 @@ class SurfskateMunichGame {
 
     if (new URLSearchParams(window.location.search).get('play') === '1') {
       this.landingPage.startGame();
-    } else {
-      this.landingPage.maybeShowFirstLaunchNamePrompt();
     }
   }
 
@@ -544,6 +545,9 @@ class SurfskateMunichGame {
     this.viewportContainer.addEventListener('mousedown', focusViewportOnPointer, { passive: true });
     document.addEventListener('visibilitychange', () => {
       this.audio.handleVisibilityChange(!document.hidden);
+      if (!document.hidden) {
+        this.autoQuality.reset();
+      }
     });
 
     const hudGarageBtn = document.getElementById('btn-hud-garage');
@@ -595,6 +599,7 @@ class SurfskateMunichGame {
           this.tutorial.abort();
         }
         this.firstRunDrill.start(true);
+        this.syncSessionTimerPause();
         this.focusGameSurface(true);
       });
     }
@@ -697,7 +702,7 @@ class SurfskateMunichGame {
             this.landingPage.handleKeyDown(code);
             return;
           }
-          if (isScrollableModalOpen || this.landingPage.isNamePromptModalOpen()) {
+          if (isScrollableModalOpen) {
             return;
           }
           if (code === 'Enter' || code === 'NumpadEnter') {
@@ -793,12 +798,8 @@ class SurfskateMunichGame {
         if (code === 'KeyL') {
           const activeTag = document.activeElement?.tagName.toLowerCase();
           if (activeTag !== 'input' && activeTag !== 'textarea') {
-            if (
-              this.controlMode === 'arrows' ||
-              e.shiftKey ||
-              this.flowLine.isRecording ||
-              this.controller.speed < 2.0
-            ) {
+            // In WASD mode plain L is the reverse trick: starting needs Shift+L, stopping does not
+            if (this.controlMode === 'arrows' || e.shiftKey || this.flowLine.isRecording) {
               e.preventDefault();
               this.toggleFlowLineRecording();
               return;
@@ -824,7 +825,11 @@ class SurfskateMunichGame {
           this.setCameraStyle('filmer');
         } else if (code === 'Digit3' || code === 'Numpad3') {
           this.setCameraStyle('mural');
-        } else if (code === 'Digit4' || code === 'Numpad4' || code === 'KeyO') {
+        } else if (
+          code === 'Digit4' ||
+          code === 'Numpad4' ||
+          (code === 'KeyO' && this.controlMode === 'arrows') // O is the snap trick in WASD mode
+        ) {
           this.setCameraStyle(this.surfCamera.cameraStyle === 'orbit' ? 'follow' : 'orbit');
         } else if (code === 'KeyR') {
           this.toggleAspectMode();
@@ -838,8 +843,6 @@ class SurfskateMunichGame {
           this.nextTrack();
         } else if (code === 'KeyU') {
           this.cycleGraphicsQuality();
-        } else if (code === 'KeyF' && this.controlMode === 'arrows') {
-          this.toggleFullscreen();
         } else if (code === 'KeyE') {
           const helpModal = document.getElementById('help-modal');
           const helpOpen = Boolean(helpModal && !helpModal.classList.contains('hidden'));
@@ -1383,6 +1386,7 @@ class SurfskateMunichGame {
   public setGraphicsPreset(preset: GraphicsPreset): void {
     this.graphicsPreset = preset;
     localStorage.setItem('surfsk8.graphicsPreset', preset);
+    this.autoQuality.clearProbation();
     if (preset !== 'auto') {
       this.effectiveQuality = preset;
     }
@@ -1391,6 +1395,7 @@ class SurfskateMunichGame {
   }
 
   private applyEffectiveQuality(): void {
+    this.autoQuality.reset();
     const q = this.effectiveQuality;
     const dpr = window.devicePixelRatio || 1;
     const targetPixelRatio =
@@ -1424,9 +1429,7 @@ class SurfskateMunichGame {
     this.lastPumpEventSeq = this.controller.pumpEventSeq;
     this.surfCamera.reset(this.controller);
     this.hud.resetSession();
-    this.controller.sessionTimerPaused = this.tutorial.isOpen();
-    this.hud.sessionTimerPaused = this.tutorial.isOpen();
-    this.hud.tutorialActive = this.tutorial.isOpen();
+    this.syncSessionTimerPause();
     this.pretzels.reset();
     this.flowLine.reset();
     this.parkCrew.resetSession();
@@ -1453,6 +1456,15 @@ class SurfskateMunichGame {
     this.resetPacificaStuntState();
     this.syncProgressionUI();
     this.syncFlowRecorderUI();
+  }
+
+  /** Single source of truth for the session timer: paused while the tutorial or quick drill runs. */
+  private syncSessionTimerPause(): void {
+    const tutorialOpen = this.tutorial.isOpen();
+    const paused = tutorialOpen || this.firstRunDrill.isHoldingTimer();
+    this.controller.sessionTimerPaused = paused;
+    this.hud.sessionTimerPaused = paused;
+    this.hud.tutorialActive = tutorialOpen;
   }
 
   public syncProgressionUI(): void {
@@ -1486,7 +1498,8 @@ class SurfskateMunichGame {
     if (this.summaryShownForSession || this.hud.endlessMode) return;
     this.summaryShownForSession = true;
     this.keys.clear();
-    const activeParkId = this.normalizeSpecialParkId(this.landingPage.getSelectedPark().id);
+    // Raw park id: normalizing would file Dogtown and Farol results under Im Gefilde
+    const activeParkId = this.landingPage.getSelectedPark().id;
     const summary = this.progression.getSessionSummary(
       activeParkId,
       this.hud.totalScore,
@@ -1525,6 +1538,7 @@ class SurfskateMunichGame {
     const btnRec = document.getElementById('btn-flow-recorder');
     const btnLabel = document.getElementById('btn-flow-recorder-label');
     const dockRec = document.getElementById('btn-dock-flow-rec');
+    const startKey = this.controlMode === 'wasd' ? 'Shift+L' : 'L';
 
     if (pill && pillText) {
       if (isRec) {
@@ -1534,11 +1548,11 @@ class SurfskateMunichGame {
       } else if (hasRecorded) {
         pill.classList.remove('hidden');
         pill.classList.remove('is-recording');
-        pillText.textContent = t('rec.pillSaved', { pts });
+        pillText.textContent = t('rec.pillSaved', { pts, key: startKey });
       } else if (isDev) {
         pill.classList.remove('hidden');
         pill.classList.remove('is-recording');
-        pillText.textContent = t('rec.pillIdle');
+        pillText.textContent = t('rec.pillIdle', { key: startKey });
       } else {
         pill.classList.add('hidden');
         pill.classList.remove('is-recording');
@@ -1553,7 +1567,7 @@ class SurfskateMunichGame {
       } else if (showDevButtons) {
         btnRec.classList.remove('hidden');
         btnRec.classList.remove('is-recording');
-        btnLabel.textContent = t('rec.btnStart');
+        btnLabel.textContent = t('rec.btnStart', { key: startKey });
       } else {
         btnRec.classList.add('hidden');
         btnRec.classList.remove('is-recording');
@@ -1944,6 +1958,9 @@ class SurfskateMunichGame {
       this.dogtownNeighbor.isBriefingActive() ||
       Boolean(this.farolEvents?.isBriefingActive());
     const input = this.buildInputState(timeSec);
+    this.syncSessionTimerPause();
+    // Latched for the whole frame, so the trick that completes the drill is still practice
+    const isPractice = this.hud.sessionTimerPaused;
     if (!isChefBriefingPaused) {
     this.controller.update(dt, input, (ev) => {
       this.tutorial.notifyManeuver(ev);
@@ -1957,24 +1974,26 @@ class SurfskateMunichGame {
         pointScale > 1.0 && ev.points > 0
           ? { ...ev, points: Math.round(ev.points * pointScale) }
           : ev;
-      this.hud.onManeuver(effectiveEv);
-      this.progression.onManeuver(effectiveEv, inHotSpot);
-      this.tacoChefQuest.notifyManeuver(effectiveEv);
-      this.dogtownNeighbor.notifyManeuver(effectiveEv);
-      if (activeParkId === 'nazare_farol' && this.farolEvents) {
-        this.farolEvents.notifyManeuver(effectiveEv, this.controller.position);
-        const curZone =
-          effectiveEv.zone ||
-          this.parkSurface.sample(this.controller.position.x, this.controller.position.z).zoneName;
-        if (curZone === 'Fort Courtyard Skate Pool' && (effectiveEv.trick || effectiveEv.points > 0)) {
-          this.farolEvents.notifyFortPoolTrick();
+      if (!isPractice) {
+        this.hud.onManeuver(effectiveEv);
+        this.progression.onManeuver(effectiveEv, inHotSpot);
+        this.tacoChefQuest.notifyManeuver(effectiveEv);
+        this.dogtownNeighbor.notifyManeuver(effectiveEv);
+        if (activeParkId === 'nazare_farol' && this.farolEvents) {
+          this.farolEvents.notifyManeuver(effectiveEv, this.controller.position);
+          const curZone =
+            effectiveEv.zone ||
+            this.parkSurface.sample(this.controller.position.x, this.controller.position.z).zoneName;
+          if (curZone === 'Fort Courtyard Skate Pool' && (effectiveEv.trick || effectiveEv.points > 0)) {
+            this.farolEvents.notifyFortPoolTrick();
+          }
         }
-      }
-      this.syncProgressionUI();
-      if (this.inOutlawSpotlight && effectiveEv.points > 0) {
-        const esc = this.afterHoursWanted.notifyTrickLanded(effectiveEv.points);
-        if (esc.escalatedToStar !== null) {
-          this.announceWantedStar(esc.escalatedToStar);
+        this.syncProgressionUI();
+        if (this.inOutlawSpotlight && effectiveEv.points > 0) {
+          const esc = this.afterHoursWanted.notifyTrickLanded(effectiveEv.points);
+          if (esc.escalatedToStar !== null) {
+            this.announceWantedStar(esc.escalatedToStar);
+          }
         }
       }
       if (ev.trick) {
@@ -1991,6 +2010,9 @@ class SurfskateMunichGame {
           track('trick', { trick: ev.trick, quality: ev.quality, points: effectiveEv.points });
         } catch {}
       }
+
+      // Presentation above still plays in practice; bonuses, stunts and quest hooks do not
+      if (isPractice) return;
 
       if (this.isGameplayActive() && !this.controller.isBailing && ev.points >= 350) {
         const hype = this.parkCrew?.checkCrowdHype(this.controller.position, ev.points);
@@ -2038,8 +2060,10 @@ class SurfskateMunichGame {
         this.controller.lastPumpType === 'wall'
       );
       this.hud.triggerPumpPulse(this.controller.lastPumpType);
-      this.tacoChefQuest.notifyPump();
-      this.dogtownNeighbor.notifyPump();
+      if (!isPractice) {
+        this.tacoChefQuest.notifyPump();
+        this.dogtownNeighbor.notifyPump();
+      }
       this.firstRunDrill.notifyPump(this.controller.lastPumpType);
     }
     if (this.controller.kickPushSoundSeq !== this.lastKickPushSoundSeq) {
@@ -2068,6 +2092,7 @@ class SurfskateMunichGame {
 
     if (isGameplayActive) {
       if (
+        !isPractice &&
         !this.controller.isGrounded &&
         this.controller.airTime > 0.08 &&
         this.canTriggerJetwashStunt(activeParkId)
@@ -2077,6 +2102,7 @@ class SurfskateMunichGame {
 
       if (isPacifica) {
         if (
+          !isPractice &&
           !this.controller.isGrounded &&
           this.controller.airTime > 0.08 &&
           this.canTriggerPacificaBarrel(activeParkId, swellState)
@@ -2085,6 +2111,7 @@ class SurfskateMunichGame {
         }
 
         if (
+          !isPractice &&
           this.controller.isGrounded &&
           (this.controller.snapActive ||
             this.controller.laybackActive ||
@@ -2139,6 +2166,7 @@ class SurfskateMunichGame {
             if (!wasGroundedBeforeUpdate) {
               let didPoolTransfer = false;
               if (
+                !isPractice &&
                 curPoolId &&
                 this.airTakeoffPoolId &&
                 curPoolId !== this.airTakeoffPoolId &&
@@ -2158,11 +2186,11 @@ class SurfskateMunichGame {
               }
               this.airTakeoffPoolId = null;
 
-              if (prevAirTime >= 0.25) {
+              if (!isPractice && prevAirTime >= 0.25) {
                 this.tacoChefQuest.notifyAirLanding(prevAirTime);
               }
 
-              if (prevAirTime >= 0.48 && this.pacificaCrowdHypeCooldown <= 0) {
+              if (!isPractice && prevAirTime >= 0.48 && this.pacificaCrowdHypeCooldown <= 0) {
                 this.triggerPacificaCrowdHype(!didPoolTransfer);
               }
             }
@@ -2170,6 +2198,7 @@ class SurfskateMunichGame {
         }
       }
       if (
+        !isPractice &&
         activeParkId === 'dogtown_pool' &&
         !wasGroundedBeforeUpdate &&
         this.controller.isGrounded &&
@@ -2319,7 +2348,7 @@ class SurfskateMunichGame {
 
       if (this.farolEvents) {
         this.farolEvents.update(timeSec, dt, skaterPos, speedKmh, {
-          isGameplayActive,
+          isGameplayActive: isGameplayActive && !isPractice,
           isBailing: this.controller.isBailing,
           isAirborne: !this.controller.isGrounded,
           airTimeSec: this.controller.airTime,
@@ -2335,7 +2364,7 @@ class SurfskateMunichGame {
       }
 
       // Nazaré Farol Wave 2 & 3 Bonus Obstacle & Cover Shot Detectors
-      if (isGameplayActive) {
+      if (isGameplayActive && !isPractice) {
         if (this.controller.isBailing) {
           this.farolRescueTakeoffArmed = false;
           this.farolRescueGapPassedOver = false;
@@ -2435,7 +2464,7 @@ class SurfskateMunichGame {
     const tacoEvents = this.tacoChefQuest.update(
       dt,
       this.controller.position,
-      isGameplayActive,
+      isGameplayActive && !isPractice,
       this.controller.isBailing,
       this.hud.totalScore
     );
@@ -2472,7 +2501,7 @@ class SurfskateMunichGame {
     const neighborEvents = this.dogtownNeighbor.update(
       dt,
       this.controller.position,
-      isGameplayActive,
+      isGameplayActive && !isPractice,
       this.controller.isBailing,
       this.hud.totalScore
     );
@@ -2517,6 +2546,7 @@ class SurfskateMunichGame {
     const prevHudTotalScore = this.hud.totalScore;
     this.hud.update(isChefBriefingPaused ? 0 : dt, this.controller);
     if (
+      !isPractice &&
       isPacifica &&
       isGameplayActive &&
       !this.controller.isBailing &&
@@ -2527,13 +2557,15 @@ class SurfskateMunichGame {
     ) {
       this.triggerPacificaCrowdHype(true);
     }
-    this.progression.update(
-      dt,
-      this.controller,
-      this.hud.totalScore,
-      this.hud.getCurrentOrBestComboScore(),
-      this.pretzels.collectedCount
-    );
+    if (!isPractice) {
+      this.progression.update(
+        dt,
+        this.controller,
+        this.hud.totalScore,
+        this.hud.getCurrentOrBestComboScore(),
+        this.pretzels.collectedCount
+      );
+    }
     const shouldStopSurfAudio =
       document.hidden ||
       this.landingPage.isVisible ||
@@ -2577,39 +2609,26 @@ class SurfskateMunichGame {
       this.showSessionSummaryModal();
     }
 
-    // FPS measurement & live HUD counter
-    this.frameTimes.push(realDt);
-    if (this.frameTimes.length > this.fpsHistorySize) {
-      this.frameTimes.shift();
-    }
-    const avgDt = this.frameTimes.reduce((acc, v) => acc + v, 0) / this.frameTimes.length;
-    this.currentFps = Math.round(1.0 / Math.max(0.001, avgDt));
+    // FPS measurement, live HUD counter and auto-quality watchdog (steps down and back up)
+    const nextQuality = this.autoQuality.update(
+      realDt,
+      this.effectiveQuality,
+      this.graphicsPreset === 'auto'
+    );
 
     this.fpsDisplayTimer += realDt;
     if (this.fpsDisplayTimer >= 0.35) {
       this.fpsDisplayTimer = 0;
-      this.hud.updateFPS(this.currentFps);
+      this.hud.updateFPS(this.autoQuality.fps);
       this.syncProgressionUI();
     }
 
-    // Auto-quality watchdog: automatically step down if hardware struggles (<46 / <40 FPS)
-    if (this.graphicsPreset === 'auto') {
-      this.timeSinceLastQualityChange += realDt;
-      if (timeSec > 3.0 && this.timeSinceLastQualityChange > this.autoQualityCooldown) {
-        if (this.currentFps < 46 && this.effectiveQuality === 'high') {
-          this.effectiveQuality = 'medium';
-          this.applyEffectiveQuality();
-          this.timeSinceLastQualityChange = 0;
-          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'MEDIUM' }), false, 'hype');
-          this.syncHUDButtons();
-        } else if (this.currentFps < 40 && this.effectiveQuality === 'medium') {
-          this.effectiveQuality = 'low';
-          this.applyEffectiveQuality();
-          this.timeSinceLastQualityChange = 0;
-          this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: 'PERFORMANCE' }), false, 'hype');
-          this.syncHUDButtons();
-        }
-      }
+    if (nextQuality) {
+      this.effectiveQuality = nextQuality;
+      this.applyEffectiveQuality();
+      const label = nextQuality === 'low' ? 'PERFORMANCE' : nextQuality.toUpperCase();
+      this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: label }), false, 'hype');
+      this.syncHUDButtons();
     }
 
     this.renderer.render(this.scene, this.surfCamera.camera);
