@@ -62,7 +62,7 @@ The game starts in **Arrow Keys** mode; <kbd>Tab</kbd> switches to **WASD** mode
 | **INDY GRAB** | Hold <kbd>Space</kbd> in air / <kbd>I</kbd> | Hold <kbd>Space</kbd> in air / <kbd>I</kbd> | Ollie off a wall and grab the toe rail |
 | **Cameras** | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> / <kbd>O</kbd> | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | Follow, Filmer, Mural, Orbit (<kbd>O</kbd> is Snap in WASD mode) |
 | **Flow line recording (start / stop)** | <kbd>L</kbd> / <kbd>L</kbd> | <kbd>Shift</kbd>+<kbd>L</kbd> / <kbd>L</kbd> | |
-| **Truck feel / Auto-shred** | <kbd>T</kbd> / <kbd>J</kbd> | <kbd>T</kbd> / <kbd>J</kbd> | |
+| **Truck feel / Auto-shred** | <kbd>T</kbd> / <kbd>J</kbd> | <kbd>T</kbd> / <kbd>J</kbd> | Truck feel can also be chosen in the garage, inside the BOARD card |
 | **Music mute / next song** | <kbd>M</kbd> / <kbd>N</kbd> | <kbd>M</kbd> / <kbd>N</kbd> | |
 | **Aspect mode (16:9 / 9:16)** | <kbd>R</kbd> | <kbd>R</kbd> | Toggle desktop ↔ Instagram Reel frame |
 | **Graphics quality** | <kbd>U</kbd> | <kbd>U</kbd> | Auto, High, Medium, Performance |
