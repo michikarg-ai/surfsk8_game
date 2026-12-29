@@ -33,6 +33,7 @@ import { inject, track } from '@vercel/analytics';
 import { applyDomTranslations, formatNum, onLangChange, t, TranslationKey } from './i18n/i18n';
 import { AutoQualityGovernor } from './utils/autoQuality';
 import { PostFX } from './render/PostFX';
+import { saveTruckFeel, stepTruckFeel, type TruckFeelPreset } from './config/TruckFeel';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -258,6 +259,7 @@ class SurfskateMunichGame {
         const selectedBoard = this.landingPage.getSelectedUnlockedBoard();
         this.controller.setBoardSpec(selectedBoard);
         this.skaterVisuals.setBoardSpec(selectedBoard);
+        this.controller.setTruckPreset(this.landingPage.getSelectedTruckFeel());
         void this.skaterVisuals.load(selectedSkater.modelUrl);
         this.resetSession();
         if (this.pendingLockedBoardToast) {
@@ -307,6 +309,7 @@ class SurfskateMunichGame {
         this.skaterVisuals.setBoardSpec(board);
       }
     );
+    this.landingPage.onSelectTruckFeel = (preset) => this.setTruckFeel(preset);
     this.landingPage.onLockedBoardFallback = (lockedBoard, activeBoard) => {
       this.pendingLockedBoardToast = t('board.lockedFallbackToast', {
         locked: lockedBoard.name,
@@ -1264,9 +1267,15 @@ class SurfskateMunichGame {
     this.firstRunDrill?.refresh();
   }
 
-  public cycleTruckFeel(): void {
-    this.controller.cycleTruckPreset();
+  /** Single entry point for the garage, the options button and [T]. */
+  public setTruckFeel(preset: TruckFeelPreset): void {
+    this.controller.setTruckPreset(preset);
+    saveTruckFeel(preset);
     this.syncHUDButtons();
+  }
+
+  public cycleTruckFeel(): void {
+    this.setTruckFeel(stepTruckFeel(this.controller.truckPreset, 1));
   }
 
   public toggleAutoFlow(): void {
@@ -1597,6 +1606,7 @@ class SurfskateMunichGame {
     this.hud.updateQualityButton(this.graphicsPreset, this.effectiveQuality);
     this.hud.updateTouchButton(this.touchControls.isEnabled);
     this.landingPage?.updateSoundLabel(this.audio.isMusicActive);
+    this.landingPage?.updateTruckDisplay(this.controller.truckPreset);
     this.syncFlowRecorderUI();
     const keyLabel = document.getElementById('hud-garage-key-label');
     if (keyLabel) {

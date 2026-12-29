@@ -15,6 +15,7 @@ import {
   SurfBoardId,
   SurfBoardSpec,
 } from '../config/SurfBoards';
+import { getSavedTruckFeel, stepTruckFeel, type TruckFeelPreset } from '../config/TruckFeel';
 import {
   fetchLeaderboard,
   getPlayerName,
@@ -34,8 +35,8 @@ import {
 } from '../i18n/i18n';
 
 export type SelectorCategory = 'skatepark' | 'skater' | 'board';
-export type LandingFocusRow = 'skater' | 'park' | 'board' | 'mode' | 'start';
-export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board', 'mode', 'start'];
+export type LandingFocusRow = 'skater' | 'park' | 'board' | 'trucks' | 'mode' | 'start';
+export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board', 'trucks', 'mode', 'start'];
 
 export type { SkaterStats };
 
@@ -162,6 +163,18 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
 
 export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', 'board'];
 
+const CATEGORY_FOCUS_ROW: Record<SelectorCategory, LandingFocusRow> = {
+  skater: 'skater',
+  skatepark: 'park',
+  board: 'board',
+};
+
+const TRUCK_HINT_KEYS: Record<TruckFeelPreset, TranslationKey> = {
+  smooth: 'truck.smoothHint',
+  balanced: 'truck.balancedHint',
+  snappy: 'truck.snappyHint',
+};
+
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
 const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
 const PACIFICA_LANDING_BG = 'textures/pacific_park_landing_page_background.jpeg';
@@ -243,6 +256,8 @@ export class LandingPage {
   public onCycleQuality?: () => void;
   public onToggleFullscreen?: () => void;
   public onToggleSound?: () => void;
+  /** The game owns the truck feel; it answers with `updateTruckDisplay`. */
+  public onSelectTruckFeel?: (preset: TruckFeelPreset) => void;
   public onSelectGameMode?: (mode: GameModeId) => void;
   public onOpenTutorial?: () => void;
   public onLockedBoardFallback?: (lockedBoard: SurfBoardSpec, activeBoard: SurfBoardSpec) => void;
@@ -256,6 +271,10 @@ export class LandingPage {
     return 'jam';
   })();
   private modePillBtns: HTMLButtonElement[] = [];
+  private truckFeel: TruckFeelPreset = getSavedTruckFeel();
+  private trucksEl: HTMLElement | null = null;
+  private truckHintEl: HTMLElement | null = null;
+  private truckPillBtns: HTMLButtonElement[] = [];
   private rankBadgeEl: HTMLElement | null = null;
   private missionsListEl: HTMLElement | null = null;
   private riderNameInputEl: HTMLInputElement | null = null;
@@ -434,6 +453,7 @@ export class LandingPage {
     this.updateLangToggleDisplay();
     this.updateSkaterDisplay();
     this.updateBoardDisplay();
+    this.updateTruckDisplay(this.truckFeel);
     if (this.modeDescEl) {
       this.modeDescEl.textContent = this.getModeDesc(this.selectedGameMode);
     }
@@ -965,6 +985,31 @@ export class LandingPage {
     this.onSelectGameMode?.(mode);
   }
 
+  public getSelectedTruckFeel(): TruckFeelPreset {
+    return this.truckFeel;
+  }
+
+  public updateTruckDisplay(preset: TruckFeelPreset): void {
+    this.truckFeel = preset;
+    for (const btn of this.truckPillBtns) {
+      const isSelected = btn.dataset.truck === preset;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    }
+    const hint = t(TRUCK_HINT_KEYS[preset]);
+    if (this.truckHintEl && this.truckHintEl.textContent !== hint) {
+      this.truckHintEl.textContent = hint;
+    }
+  }
+
+  private cycleTruckFeel(dir: number): void {
+    this.onSelectTruckFeel?.(stepTruckFeel(this.truckFeel, dir));
+    // Keep a clicked pill's DOM focus on the selected option
+    if (this.trucksEl?.contains(document.activeElement)) {
+      this.truckPillBtns.find((btn) => btn.dataset.truck === this.truckFeel)?.focus();
+    }
+  }
+
   private syncModePills(): void {
     for (const btn of this.modePillBtns) {
       btn.classList.toggle('active', btn.dataset.mode === this.selectedGameMode);
@@ -1069,49 +1114,64 @@ export class LandingPage {
     }
 
     // Row hover & click synchronization with keyboard active index
-    SELECTOR_CATEGORIES.forEach((cat, idx) => {
+    this.trucksEl = document.getElementById('landing-trucks');
+    this.truckHintEl = document.getElementById('landing-truck-hint');
+    SELECTOR_CATEGORIES.forEach((cat) => {
       const sectionEl = document.getElementById(`sel-section-${cat}`);
       if (sectionEl) {
         sectionEl.addEventListener('mouseenter', () => {
-          this.activeFocusIndex = idx;
-          this.updateActiveSectionVisuals();
+          this.setFocusRow(CATEGORY_FOCUS_ROW[cat]);
         });
-        sectionEl.addEventListener('click', () => {
-          this.activeFocusIndex = idx;
-          this.updateActiveSectionVisuals();
+        sectionEl.addEventListener('click', (e) => {
+          // The trucks row sits inside the board card but has its own focus row
+          const inTrucks = Boolean(this.trucksEl?.contains(e.target as Node));
+          this.setFocusRow(inTrucks ? 'trucks' : CATEGORY_FOCUS_ROW[cat]);
         });
       }
     });
 
+    this.trucksEl?.addEventListener('mouseenter', () => {
+      this.setFocusRow('trucks');
+    });
+    this.trucksEl?.addEventListener('mouseleave', (e) => {
+      if (this.boardSectionEl?.contains(e.relatedTarget as Node | null)) {
+        this.setFocusRow('board');
+      }
+    });
+    this.truckPillBtns = Array.from(
+      this.overlayEl.querySelectorAll<HTMLButtonElement>('#landing-truck-selector .truck-pill-btn')
+    );
+    this.truckPillBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onSelectTruckFeel?.(btn.dataset.truck as TruckFeelPreset);
+      });
+    });
+    this.updateTruckDisplay(this.truckFeel);
+
     const modeCardEl = this.overlayEl.querySelector('.landing-mode-cta-card');
     if (modeCardEl) {
       modeCardEl.addEventListener('mouseenter', () => {
-        this.activeFocusIndex = 3;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('mode');
       });
       modeCardEl.addEventListener('click', () => {
-        this.activeFocusIndex = 3;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('mode');
       });
     }
 
     const modeSectionEl = this.overlayEl.querySelector('.landing-mode-section');
     if (modeSectionEl) {
       modeSectionEl.addEventListener('mouseenter', () => {
-        this.activeFocusIndex = 3;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('mode');
       });
       modeSectionEl.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.activeFocusIndex = 3;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('mode');
       });
     }
 
     if (this.startBtnEl) {
       this.startBtnEl.addEventListener('mouseenter', () => {
-        this.activeFocusIndex = 4;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('start');
       });
     }
 
@@ -1178,8 +1238,7 @@ export class LandingPage {
         e.stopPropagation();
         const mode = (btn.dataset.mode || 'jam') as GameModeId;
         this.setGameMode(mode);
-        this.activeFocusIndex = 3;
-        this.updateActiveSectionVisuals();
+        this.setFocusRow('mode');
       };
       btn.addEventListener('click', selectHandler);
       btn.addEventListener('touchend', selectHandler, { passive: false });
@@ -1524,6 +1583,8 @@ export class LandingPage {
         this.triggerSelect(cat, -1);
       } else if (row === 'mode') {
         this.cycleGameMode(-1);
+      } else if (row === 'trucks') {
+        this.cycleTruckFeel(-1);
       }
     } else if (code === 'ArrowRight' || code === 'KeyD') {
       const row = LANDING_FOCUS_ROWS[this.activeFocusIndex];
@@ -1532,6 +1593,8 @@ export class LandingPage {
         this.triggerSelect(cat, 1);
       } else if (row === 'mode') {
         this.cycleGameMode(1);
+      } else if (row === 'trucks') {
+        this.cycleTruckFeel(1);
       }
     }
   }
@@ -1542,30 +1605,33 @@ export class LandingPage {
     if (idx === -1) idx = 0;
     idx = (idx + dir + modes.length) % modes.length;
     this.setGameMode(modes[idx]);
-    this.activeFocusIndex = 3;
-    this.updateActiveSectionVisuals();
+    this.setFocusRow('mode');
   }
 
   public getCurrentFocusRow(): LandingFocusRow {
     return LANDING_FOCUS_ROWS[this.activeFocusIndex];
   }
 
+  private setFocusRow(row: LandingFocusRow): void {
+    const idx = LANDING_FOCUS_ROWS.indexOf(row);
+    if (idx === -1 || idx === this.activeFocusIndex) return;
+    this.activeFocusIndex = idx;
+    this.updateActiveSectionVisuals();
+  }
+
   public setActiveCategory(kind: SelectorCategory): void {
-    const idx = SELECTOR_CATEGORIES.indexOf(kind);
-    if (idx !== -1) {
-      this.activeFocusIndex = idx;
-      this.updateActiveSectionVisuals();
-    }
+    this.setFocusRow(CATEGORY_FOCUS_ROW[kind]);
   }
 
   private updateActiveSectionVisuals(): void {
     const currentRow = LANDING_FOCUS_ROWS[this.activeFocusIndex];
 
     SELECTOR_CATEGORIES.forEach((cat) => {
-      const rowName: LandingFocusRow = cat === 'skatepark' ? 'park' : cat;
       const el = document.getElementById(`sel-section-${cat}`);
       const tabEl = this.overlayEl.querySelector<HTMLButtonElement>(`.landing-tab-btn[data-tab="${cat}"]`);
-      const isActive = rowName === currentRow;
+      // The board card stays lit while its trucks row has the focus
+      const isActive =
+        CATEGORY_FOCUS_ROW[cat] === currentRow || (cat === 'board' && currentRow === 'trucks');
       if (el) {
         el.classList.toggle('active', isActive);
         el.classList.toggle('focused-row', isActive);
@@ -1575,6 +1641,8 @@ export class LandingPage {
         tabEl.setAttribute('aria-selected', isActive ? 'true' : 'false');
       }
     });
+
+    this.trucksEl?.classList.toggle('focused-row', currentRow === 'trucks');
 
     const isModeActive = currentRow === 'mode';
     const modeCardEl = this.overlayEl.querySelector('.landing-mode-cta-card');

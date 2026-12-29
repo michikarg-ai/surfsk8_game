@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ParkSurface, SurfaceSample } from './ParkSurface';
 import { t } from '../i18n/i18n';
 import { getBoardById, getSelectedBoardId, SurfBoardSpec } from '../config/SurfBoards';
+import { getSavedTruckFeel, type TruckFeelPreset } from '../config/TruckFeel';
 
 export interface InputState {
   steerLeft: boolean;
@@ -41,7 +42,7 @@ export interface ManeuverEvent {
   quality?: 'PERFECT' | 'STYLISH' | 'FLOW' | 'SCRUB';
 }
 
-export type TruckFeelPreset = 'smooth' | 'balanced' | 'snappy';
+export type { TruckFeelPreset };
 
 export interface SkaterStats {
   flow: number;
@@ -136,7 +137,7 @@ export class SurfskateController {
   public speed = 0;
 
   // Truck feel preset (defaults to 'balanced' for immediate, crisp, predictable control!)
-  public truckPreset: TruckFeelPreset = 'balanced';
+  public truckPreset: TruckFeelPreset = getSavedTruckFeel();
 
   // Character stats (Lukas baseline 92/88/85 = 1.0x across all modifiers)
   private skaterStats: SkaterStats = { flow: 92, pump: 88, agility: 85 };
@@ -334,10 +335,8 @@ export class SurfskateController {
     this.position.y = this.currentSurface.height;
   }
 
-  public cycleTruckPreset(): TruckFeelPreset {
-    const order: TruckFeelPreset[] = ['smooth', 'balanced', 'snappy'];
-    this.truckPreset = order[(order.indexOf(this.truckPreset) + 1) % order.length];
-    return this.truckPreset;
+  public setTruckPreset(preset: TruckFeelPreset): void {
+    this.truckPreset = preset;
   }
 
   public setSkaterStats(stats: SkaterStats): void {
