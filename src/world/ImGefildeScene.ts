@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { ParkSurfaceDetail } from './ParkSurfaceDetail';
 import { SunLensFlare } from './SunLensFlare';
 
 export type AtmosphereMode = 'night' | 'golden_hour';
@@ -119,6 +120,7 @@ export class ImGefildeScene {
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
   private currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
+  private readonly parkSurfaceDetail = new ParkSurfaceDetail();
 
   private sunLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
@@ -1387,6 +1389,7 @@ export class ImGefildeScene {
   }
 
   private clearActivePark(nextParkId?: string): void {
+    this.parkSurfaceDetail.clear();
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
     this.activeOuterGroundMat = null;
@@ -1711,7 +1714,7 @@ export class ImGefildeScene {
       loadedParkScene = nazareGltf.scene;
     } else if (parkId === 'airport_skatepark') {
       const [airportGltf, airportColorTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/airport_skatepark_game.glb?v=2')),
+        loader.loadAsync(resolveAssetUrl('models/airport_skatepark_game.glb?v=3')),
         texLoader.loadAsync(resolveAssetUrl('textures/airport_skatepark_tex0.jpg?v=3')),
       ]);
       if (token !== this.parkLoadToken) {
@@ -1824,6 +1827,8 @@ export class ImGefildeScene {
     this.pacificaParkMaterials = Array.from(pendingPacificaMaterials.values());
     this.pacificaOceanMat = pendingPacificaOceanMat;
     this.activeParkGroup.add(loadedParkScene);
+    // Only the photo-scanned parks (airport_skatepark, im_gefilde) fill `parkMaterials`
+    this.parkSurfaceDetail.attach(parkMaterials, this.currentQuality, maxAniso);
 
     const isGolden =
       parkId === 'airport_skatepark' ||
@@ -2193,6 +2198,7 @@ export class ImGefildeScene {
 
   public setQuality(quality: 'high' | 'medium' | 'low'): void {
     this.currentQuality = quality;
+    this.parkSurfaceDetail.setQuality(quality);
     this.applyLightingForCurrentState();
   }
 }

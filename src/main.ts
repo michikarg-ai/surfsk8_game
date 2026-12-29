@@ -32,6 +32,7 @@ import { getBoardById } from './config/SurfBoards';
 import { inject, track } from '@vercel/analytics';
 import { applyDomTranslations, formatNum, onLangChange, t, TranslationKey } from './i18n/i18n';
 import { AutoQualityGovernor } from './utils/autoQuality';
+import { PostFX } from './render/PostFX';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -42,6 +43,7 @@ export type EffectiveQuality = 'high' | 'medium' | 'low';
 class SurfskateMunichGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  public postFX: PostFX;
   private viewportContainer: HTMLElement;
   public parkSurface: ParkSurface;
   public controller: SurfskateController;
@@ -152,6 +154,7 @@ class SurfskateMunichGame {
     this.viewportContainer.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.postFX = new PostFX(this.renderer, this.scene);
     this.parkSurface = new ParkSurface();
     this.controller = new SurfskateController(this.parkSurface);
     this.controller.onBail = (reason: string) => {
@@ -480,7 +483,7 @@ class SurfskateMunichGame {
       const initialPark = this.landingPage.getSelectedPark();
       const [, worldLoaded] = await Promise.all([
         this.parkSurface.loadLidarGrid(
-          initialPark.lidarUrl || 'models/airport_skatepark_lidar.json',
+          initialPark.lidarUrl || 'models/airport_skatepark_lidar.json?v=2',
           initialPark.id
         ),
         this.worldScene.load(initialPark.id),
@@ -1406,6 +1409,7 @@ class SurfskateMunichGame {
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.needsUpdate = true;
 
+    this.postFX.setQuality(q);
     this.worldScene.setQuality(q);
     this.skaterVisuals.setQuality(q);
     if (this.landingPage) {
@@ -2631,7 +2635,8 @@ class SurfskateMunichGame {
       this.syncHUDButtons();
     }
 
-    this.renderer.render(this.scene, this.surfCamera.camera);
+    this.postFX.setLook(activeParkId, this.worldScene.mode);
+    this.postFX.render(this.scene, this.surfCamera.camera);
     requestAnimationFrame((t) => this.animate(t));
   }
 }
