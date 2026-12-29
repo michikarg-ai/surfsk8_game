@@ -164,7 +164,7 @@ export const SELECTOR_CATEGORIES: SelectorCategory[] = ['skater', 'skatepark', '
 
 const INSTAGRAM_URL = 'https://www.instagram.com/surfskate_munich/';
 const DEFAULT_LANDING_BG = 'textures/landing_page_background.jpeg';
-const PACIFICA_LANDING_BG = 'textures/pacific_park_landing_page_background.jpeg';
+const PACIFICA_LANDING_BG = 'textures/pacific_park_landing_page_background.jpeg?v=2';
 const NAZARE_LANDING_BG = 'textures/landing_page_nazare.jpeg';
 
 export class LandingPage {

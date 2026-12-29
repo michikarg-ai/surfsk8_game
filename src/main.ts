@@ -16,6 +16,7 @@ import { AirportFlyover } from './world/AirportFlyover';
 import { PacificPelicanFlyover } from './world/PacificPelicanFlyover';
 import { PacificDolphinPod } from './world/PacificDolphinPod';
 import { PacificBeachLife } from './world/PacificBeachLife';
+import { PacificaDressing } from './world/PacificaDressing';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
@@ -40,6 +41,12 @@ inject();
 export type GraphicsPreset = 'auto' | 'high' | 'medium' | 'low';
 export type EffectiveQuality = 'high' | 'medium' | 'low';
 
+/** Saved graphics preset; anything missing or unknown means 'auto'. */
+function loadGraphicsPreset(): GraphicsPreset {
+  const saved = localStorage.getItem('surfsk8.graphicsPreset');
+  return saved === 'high' || saved === 'medium' || saved === 'low' ? saved : 'auto';
+}
+
 class SurfskateMunichGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -63,6 +70,7 @@ class SurfskateMunichGame {
   public pelicanFlyover: PacificPelicanFlyover;
   public dolphinPod: PacificDolphinPod;
   public beachLife: PacificBeachLife;
+  public pacificaDressing: PacificaDressing;
   public pacificSwellEvent: PacificSwellEvent;
   public tacoChefQuest: PacificTacoChefQuest;
   public dogtownNeighbor: DogtownNeighborEvent;
@@ -94,9 +102,9 @@ class SurfskateMunichGame {
   private lastPumpEventSeq = 0;
   private lastKickPushSoundSeq = 0;
 
-  private graphicsPreset: GraphicsPreset =
-    (localStorage.getItem('surfsk8.graphicsPreset') as GraphicsPreset) || 'auto';
-  private effectiveQuality: EffectiveQuality = 'high';
+  private graphicsPreset: GraphicsPreset = loadGraphicsPreset();
+  private effectiveQuality: EffectiveQuality =
+    this.graphicsPreset === 'auto' ? 'high' : this.graphicsPreset;
   private readonly autoQuality = new AutoQualityGovernor();
   private fpsDisplayTimer = 0;
 
@@ -239,6 +247,7 @@ class SurfskateMunichGame {
     this.pelicanFlyover.onFlyoverStart = () => this.audio.playPelicanCall();
     this.dolphinPod = new PacificDolphinPod(this.scene);
     this.beachLife = new PacificBeachLife(this.scene);
+    this.pacificaDressing = new PacificaDressing(this.scene);
     this.pacificSwellEvent = new PacificSwellEvent(this.scene);
     this.tacoChefQuest = new PacificTacoChefQuest(this.scene, this.parkSurface);
     this.dogtownNeighbor = new DogtownNeighborEvent(this.scene, this.parkSurface);
@@ -434,6 +443,7 @@ class SurfskateMunichGame {
     this.pelicanFlyover.setEnabled(parkId === 'pacifica_bowl');
     this.dolphinPod.setPark(parkId);
     this.beachLife.setEnabled(parkId === 'pacifica_bowl');
+    this.pacificaDressing.setEnabled(parkId === 'pacifica_bowl');
     this.pacificSwellEvent.setEnabled(parkId === 'pacifica_bowl');
     this.tacoChefQuest.setEnabled(parkId === 'pacifica_bowl');
     this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
@@ -1234,6 +1244,8 @@ class SurfskateMunichGame {
     this.hud.setParkTheme(park.id);
     this.progression.setPark(park.id);
     this.syncProgressionUI();
+    // Free it before the next park loads; it also borrows the outgoing park's sand textures
+    this.pacificaDressing.setEnabled(false);
     try {
       const [worldLoaded] = await Promise.all([
         this.worldScene.load(park.id),
@@ -1411,6 +1423,7 @@ class SurfskateMunichGame {
 
     this.postFX.setQuality(q);
     this.worldScene.setQuality(q);
+    this.pacificaDressing.setQuality(q);
     this.skaterVisuals.setQuality(q);
     if (this.landingPage) {
       this.landingPage.setQuality(q);
@@ -1881,7 +1894,8 @@ class SurfskateMunichGame {
   }
 
   private animate(now: number): void {
-    const realDt = Math.min((now - this.lastTime) * 0.001, 0.05);
+    // A frame timestamp can lie before lastTime, which is also set from performance.now()
+    const realDt = THREE.MathUtils.clamp((now - this.lastTime) * 0.001, 0, 0.05);
     this.lastTime = now;
     const timeSec = now * 0.001;
 
@@ -2315,6 +2329,7 @@ class SurfskateMunichGame {
     this.pelicanFlyover.update(dt, activeParkId);
     this.dolphinPod.update(dt, activeParkId);
     this.beachLife.update(dt, activeParkId);
+    this.pacificaDressing.update(dt, this.controller.position);
     const nazareEvents = this.nazareBigWaves.update(
       dt,
       this.controller.position,
