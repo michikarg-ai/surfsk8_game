@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SkaterCharacterId, SkaterVisuals } from '../entities/SkaterVisuals';
+import { SkaterVisuals } from '../entities/SkaterVisuals';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { ParkSurface } from '../physics/ParkSurface';
 import { SkaterStats, SurfskateController } from '../physics/SurfskateController';
@@ -39,16 +39,13 @@ export const LANDING_FOCUS_ROWS: LandingFocusRow[] = ['skater', 'park', 'board',
 
 export type { SkaterStats };
 
-export type SkaterId = 'male' | 'female' | 'santa';
+export type SkaterId = 'male' | 'female';
 export const SKATER_STORAGE_KEY = 'surfsk8.skaterId';
 
 export interface SkaterCharacter {
   id: SkaterId;
   name: string;
-  nameKey?: TranslationKey;
-  taglineKey?: TranslationKey;
   modelUrl: string;
-  characterId: SkaterCharacterId;
   stats: SkaterStats;
 }
 
@@ -67,24 +64,13 @@ export const SKATER_CHARACTERS: SkaterCharacter[] = [
     id: 'male',
     name: 'LUKAS',
     modelUrl: 'models/skater.glb',
-    characterId: 'classic',
     stats: { flow: 92, pump: 88, agility: 85 },
   },
   {
     id: 'female',
     name: 'SOPHIE',
     modelUrl: 'models/skater_female.glb',
-    characterId: 'classic',
     stats: { flow: 91, pump: 82, agility: 93 },
-  },
-  {
-    id: 'santa',
-    name: '🎅 SANTA CLAUS',
-    nameKey: 'rider.santa',
-    taglineKey: 'rider.santaTagline',
-    modelUrl: 'models/skater.glb',
-    characterId: 'santa',
-    stats: { flow: 94, pump: 89, agility: 84 },
   },
 ];
 
@@ -92,14 +78,14 @@ function getSavedSkaterId(): SkaterId {
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(SKATER_STORAGE_KEY);
-      if (saved === 'male' || saved === 'female' || saved === 'santa') {
-        return saved;
-      }
+      // Ids of skaters that no longer exist fall through to the default
+      const known = SKATER_CHARACTERS.find((c) => c.id === saved);
+      if (known) return known.id;
     }
   } catch {
     // Ignore storage access errors
   }
-  return 'male';
+  return SKATER_CHARACTERS[0].id;
 }
 
 function saveSkaterId(id: SkaterId): void {
@@ -112,7 +98,34 @@ function saveSkaterId(id: SkaterId): void {
   }
 }
 
+/** `?park=` values. The numbers are fixed link shortcuts, not positions in the garage list. */
+const PARK_URL_ALIASES: Record<string, string> = {
+  '0': 'airport_skatepark',
+  airport: 'airport_skatepark',
+  '1': 'im_gefilde',
+  wiesengrund: 'im_gefilde',
+  im_wiesengrund: 'im_gefilde',
+  '2': 'pacifica_bowl',
+  pacifica: 'pacifica_bowl',
+  pacifica_beach_bowl: 'pacifica_bowl',
+  '3': 'dogtown_pool',
+  dogtown: 'dogtown_pool',
+  dogtown_backyard: 'dogtown_pool',
+  '4': 'nazare_farol',
+  nazare: 'nazare_farol',
+  farol: 'nazare_farol',
+};
+
+/** The first entry is the default park of every fresh page load. */
 export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
+  {
+    id: 'pacifica_bowl',
+    name: 'PACIFICA BEACH BOWL',
+    subtitle: 'PACIFICA BEACH BOWL',
+    thumbUrl: 'textures/pacifica_bowl_thumb.png?v=2',
+    modelUrl: 'models/pacifica_bowl_game.glb',
+    lidarUrl: 'models/pacifica_bowl_lidar.json',
+  },
   {
     id: 'airport_skatepark',
     name: 'AIRPORT SKATEPARK',
@@ -128,14 +141,6 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     thumbUrl: 'textures/im_gefilde_thumb.png',
     modelUrl: 'models/skatepark_multi.glb',
     lidarUrl: 'models/im_gefilde_lidar.json',
-  },
-  {
-    id: 'pacifica_bowl',
-    name: 'PACIFICA BEACH BOWL',
-    subtitle: 'PACIFICA BEACH BOWL',
-    thumbUrl: 'textures/pacifica_bowl_thumb.png?v=2',
-    modelUrl: 'models/pacifica_bowl_game.glb',
-    lidarUrl: 'models/pacifica_bowl_lidar.json',
   },
   {
     id: 'dogtown_pool',
@@ -171,9 +176,7 @@ export class LandingPage {
   private noteTextEl: HTMLElement;
   private startBtnEl: HTMLElement;
   private playerNameEl: HTMLElement | null = null;
-  private skaterTaglineEl: HTMLElement | null = null;
   private skaterStatsEl: HTMLElement | null = null;
-  private skaterSectionEl: HTMLElement | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -188,7 +191,6 @@ export class LandingPage {
         ? new URLSearchParams(window.location.search).get('skater')?.toLowerCase()
         : null;
     if (s === 'female' || s === 'sophie' || s === '1') return 1;
-    if (s === 'santa' || s === 'weihnachtsmann' || s === '2') return 2;
     if (s === 'male' || s === 'lukas' || s === '0') return 0;
     const savedIdx = SKATER_CHARACTERS.findIndex((c) => c.id === getSavedSkaterId());
     return savedIdx >= 0 ? savedIdx : 0;
@@ -198,19 +200,9 @@ export class LandingPage {
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search).get('park')?.toLowerCase()
         : null;
-    if (p === 'im_gefilde' || p === 'wiesengrund' || p === 'im_wiesengrund' || p === '1') {
-      return 1;
-    }
-    if (p === 'pacifica_bowl' || p === 'pacifica' || p === 'pacifica_beach_bowl' || p === '2') {
-      return 2;
-    }
-    if (p === 'dogtown_pool' || p === 'dogtown' || p === 'dogtown_backyard' || p === '3') {
-      return 3;
-    }
-    if (p === 'nazare_farol' || p === 'nazare' || p === 'farol' || p === '4') {
-      return 4;
-    }
-    return 0;
+    if (!p) return 0;
+    const id = Object.hasOwn(PARK_URL_ALIASES, p) ? PARK_URL_ALIASES[p] : p;
+    return Math.max(0, SKATEPARK_LOCATIONS.findIndex((park) => park.id === id));
   })();
   private currentBoardIndex = (() => {
     const savedId = getSelectedBoardId();
@@ -322,11 +314,9 @@ export class LandingPage {
     this.noteEl = document.getElementById('landing-ig-note')!;
     this.noteTextEl = document.getElementById('landing-ig-note-text')!;
     this.startBtnEl = document.getElementById('landing-start-btn')!;
-    this.skaterSectionEl = document.getElementById('sel-section-skater');
     this.playerNameEl =
       document.getElementById('landing-skater-name') ||
       this.overlayEl.querySelector('.sel-player-name');
-    this.skaterTaglineEl = document.getElementById('landing-skater-tagline');
     this.skaterStatsEl =
       document.getElementById('landing-skater-stats') ||
       this.overlayEl.querySelector('#sel-section-skater .sel-stats');
@@ -412,7 +402,6 @@ export class LandingPage {
 
     this.dummyController = new SurfskateController(parkSurface);
     this.skaterVisuals = new SkaterVisuals(this.scene);
-    this.skaterVisuals.setCharacter(this.getSelectedSkater().characterId);
     this.skaterVisuals.particleMesh.visible = false;
     this.skaterVisuals.trailMesh.visible = false;
 
@@ -469,7 +458,7 @@ export class LandingPage {
     this.updateParkDisplay();
     this.updateBoardDisplay();
     this.preloadAlternativeBackground();
-    await this.skaterVisuals.load(currentSkater.modelUrl, currentSkater.characterId);
+    await this.skaterVisuals.load(currentSkater.modelUrl);
   }
 
   private renderStatMicroBars(
@@ -539,23 +528,11 @@ export class LandingPage {
 
   public updateSkaterDisplay(): void {
     const skater = this.getSelectedSkater();
-    const isSanta = skater.id === 'santa';
-    const displayName = skater.nameKey ? t(skater.nameKey) : skater.name;
-    if (this.skaterSectionEl) {
-      this.skaterSectionEl.classList.toggle('is-santa', isSanta);
-    }
     if (this.skaterIndexEl) {
       this.skaterIndexEl.textContent = `${this.currentSkaterIndex + 1} / ${SKATER_CHARACTERS.length}`;
     }
     if (this.playerNameEl) {
-      this.playerNameEl.textContent = displayName;
-      this.playerNameEl.classList.toggle('is-santa', isSanta);
-    }
-    if (this.skaterTaglineEl) {
-      const tagline = skater.taglineKey ? t(skater.taglineKey) : '';
-      this.skaterTaglineEl.textContent = tagline;
-      this.skaterTaglineEl.classList.toggle('hidden', !tagline);
-      this.skaterTaglineEl.classList.toggle('is-santa', isSanta);
+      this.playerNameEl.textContent = skater.name;
     }
     if (this.skaterStatsEl) {
       this.renderStatMicroBars(this.skaterStatsEl, [
@@ -1636,7 +1613,7 @@ export class LandingPage {
       const skater = this.getSelectedSkater();
       saveSkaterId(skater.id);
       this.updateSkaterDisplay();
-      void this.skaterVisuals.load(skater.modelUrl, skater.characterId);
+      void this.skaterVisuals.load(skater.modelUrl);
       if (this.onSelectSkater) {
         this.onSelectSkater(skater.modelUrl, skater);
       }
@@ -1801,7 +1778,7 @@ export class LandingPage {
   public getSelectedSkaterName(): string {
     const skater = SKATER_CHARACTERS[this.currentSkaterIndex];
     if (!skater) return 'LUKAS';
-    return skater.nameKey ? t(skater.nameKey) : skater.name;
+    return skater.name;
   }
 
   public show(): void {

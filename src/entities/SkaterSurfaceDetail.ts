@@ -232,7 +232,7 @@ function releaseTexture(id: DetailTextureId): void {
 // Surface profiles by material name
 // ---------------------------------------------------------------------------
 
-type SurfaceKind = 'generic' | 'suit' | 'velvetSuit' | 'skin' | 'deck';
+type SurfaceKind = 'generic' | 'suit' | 'skin' | 'deck';
 
 interface SurfaceProfile {
   kind: SurfaceKind;
@@ -281,8 +281,6 @@ const PROFILES: Record<string, SurfaceProfile> = {
   'Human.female_casualsuit01': {
     ...SUIT_BASE, kind: 'suit', trousers: [0.755, 0.435], sheen: [0.05, 0.05, 0.054],
   },
-  SantaSuit: { ...SUIT_BASE, kind: 'velvetSuit', normal: 0.2, albedo: 0.2, roughness: 0.8, sheen: [0.14, 0.02, 0.02], sheenPower: 2.4 },
-  SantaVelvet: generic('jersey', [3, 3], 0.2, 0.2, 0.2, { sheen: [0.14, 0.02, 0.02], sheenPower: 2.4 }),
   SkaterBeanie: generic('rib', [4, 2], 0.8, 0.2, 0.7, { roughness: 0.94, sheen: [0.05, 0.13, 0.13], sheenPower: 2.6 }),
   SkaterBeanieCuff: generic('rib', [4, 1], 0.8, 0.2, 0.7, { roughness: 0.95, sheen: [0.05, 0.13, 0.13], sheenPower: 2.6 }),
   SkaterHood: generic('jersey', [6, 3], 0.55, 0.3, 0.4, { roughness: 0.9, sheen: [0.05, 0.053, 0.062], sheenPower: 3 }),
@@ -312,7 +310,7 @@ const MAIN_VERTEX = `#include <uv_vertex>
 vSkUv = uv;`;
 
 function parsFragment(profile: SurfaceProfile): string {
-  const suit = profile.kind === 'suit' || profile.kind === 'velvetSuit';
+  const suit = profile.kind === 'suit';
   return `#include <common>
 varying vec2 vSkUv;
 uniform sampler2D uSkTex0;
@@ -339,27 +337,24 @@ vec3 skPerturb(vec3 eyePos, vec3 n, vec2 uvs, vec2 slope, float face) {
 /** Computes `skSlope`, `skCloth` and `skSkin`, and applies the roughness / albedo detail. */
 function surfaceFragment(profile: SurfaceProfile): string {
   const head = '#include <roughnessmap_fragment>\n';
-  if (profile.kind === 'suit' || profile.kind === 'velvetSuit') {
+  if (profile.kind === 'suit') {
     // The suit atlas holds top and trousers. Inside the trouser block, blue-dominant texels are
     // denim; the remainder there is the skin printed into the knee rips, which gets no weave.
-    const masks =
-      profile.kind === 'suit'
-        ? `float skLeg = step(vSkUv.x, uSkTrousers.x) * step(uSkTrousers.y, vSkUv.y);
-           float skDenim = skLeg * smoothstep(0.008, 0.04, diffuseColor.b - diffuseColor.r);
-           float skCotton = 1.0 - skLeg;`
-        : 'float skDenim = 0.0;\nfloat skCotton = 1.0;';
-    return `${head}${masks}
+    return `${head}
+      float skLeg = step(vSkUv.x, uSkTrousers.x) * step(uSkTrousers.y, vSkUv.y);
+      float skDenim = skLeg * smoothstep(0.008, 0.04, diffuseColor.b - diffuseColor.r);
+      float skCotton = 1.0 - skLeg;
       vec4 skJersey = texture2D(uSkTex0, vSkUv * uSkRepeat) - 0.5;
       vec4 skTwill = texture2D(uSkTex1, vSkUv * uSkRepeat) - 0.5;
       vec4 skFold = texture2D(uSkTex2, vSkUv * 2.7) - 0.5;
       vec4 skD = skJersey * skCotton + skTwill * skDenim;
       float skCloth = skCotton + skDenim * 0.45;
-      vec2 skSlope = skD.xy * 2.0 * uSkAmount.x + skFold.xy * ${profile.kind === 'suit' ? '0.8' : '0.5'} * skCotton;
+      vec2 skSlope = skD.xy * 2.0 * uSkAmount.x + skFold.xy * 0.8 * skCotton;
       roughnessFactor = clamp(roughnessFactor + skD.z * uSkAmount.y - 0.08 * skDenim, 0.05, 1.0);
       diffuseColor.rgb *= 1.0 + skD.w * uSkAmount.z + skFold.w * 0.12 * skCotton;`;
   }
   if (profile.kind === 'skin') {
-    // Santa's painted white gloves and hairline are unsaturated and must not glow like skin
+    // Unsaturated texels of the body atlas (e.g. hair stubble) must not glow like skin
     return `${head}
       vec4 skD = texture2D(uSkTex0, vSkUv * uSkRepeat) - 0.5;
       skSkin = smoothstep(0.1, 0.35, (diffuseColor.r - diffuseColor.b) / max(diffuseColor.r, 0.01));
@@ -401,7 +396,7 @@ void RE_Direct_SkaterSkin(const in IncidentLight directLight, const in vec3 geom
 #undef RE_Direct
 #define RE_Direct RE_Direct_SkaterSkin`;
 
-function lightsFragment(profile: SurfaceProfile, trimMask: string): string {
+function lightsFragment(profile: SurfaceProfile): string {
   return `
     #if !defined(USE_ENVMAP) && defined(RE_IndirectSpecular) && NUM_HEMI_LIGHTS > 0
       // No image-based light (garage scene): mirror the hemisphere light so metal is not black
@@ -413,7 +408,7 @@ function lightsFragment(profile: SurfaceProfile, trimMask: string): string {
         ? `{
       vec3 skLight = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(material.diffuseColor, vec3(0.002));
       float skRim = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), uSkSheen.w);
-      reflectedLight.directDiffuse += skLight * uSkSheen.rgb * skRim * skCloth * ${trimMask};
+      reflectedLight.directDiffuse += skLight * uSkSheen.rgb * skRim * skCloth;
     }`
         : ''
     }`;
@@ -450,11 +445,10 @@ export class SkaterSurfaceDetail {
     this.materials.set(mat, { profile, uniforms });
     if (this.enabled) this.bindTextures(profile, uniforms);
 
-    // Compose with whatever hook is already installed (hair wind, Santa plump shader, ...).
+    // Compose with whatever hook is already installed (e.g. hair wind).
     // three's default cache key stringifies `onBeforeCompile`, so resolve it before replacing that.
     const previousCompile = mat.onBeforeCompile;
     const previousKey = mat.customProgramCacheKey.call(mat);
-    const trimMask = profile.kind === 'velvetSuit' ? '(1.0 - sBeltMask) * (1.0 - 0.7 * sFurMask)' : '1.0';
     const detailKey = `SkaterDetail_${profile.kind}_${profile.sheen ? 'sheen' : 'plain'}`;
 
     mat.customProgramCacheKey = () => (this.enabled ? `${previousKey}|${detailKey}` : previousKey);
@@ -473,9 +467,9 @@ export class SkaterSurfaceDetail {
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
-          normal = skPerturb(-vViewPosition, normal, vSkUv, skSlope * ${trimMask}, faceDirection);`
+          normal = skPerturb(-vViewPosition, normal, vSkUv, skSlope, faceDirection);`
         )
-        .replace('#include <lights_fragment_end>', lightsFragment(profile, trimMask));
+        .replace('#include <lights_fragment_end>', lightsFragment(profile));
       if (profile.kind === 'skin') {
         fragment = fragment.replace('#include <lights_physical_pars_fragment>', SKIN_WRAP_PARS);
       }
