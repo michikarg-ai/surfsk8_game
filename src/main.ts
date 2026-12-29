@@ -258,7 +258,7 @@ class SurfskateMunichGame {
         const selectedBoard = this.landingPage.getSelectedUnlockedBoard();
         this.controller.setBoardSpec(selectedBoard);
         this.skaterVisuals.setBoardSpec(selectedBoard);
-        void this.skaterVisuals.load(selectedSkater.modelUrl, selectedSkater.characterId);
+        void this.skaterVisuals.load(selectedSkater.modelUrl);
         this.resetSession();
         if (this.pendingLockedBoardToast) {
           this.hud.showMissionToast(this.pendingLockedBoardToast);
@@ -294,7 +294,7 @@ class SurfskateMunichGame {
         } catch {}
       },
       (modelUrl, skater) => {
-        void this.skaterVisuals.load(modelUrl, skater?.characterId ?? 'classic');
+        void this.skaterVisuals.load(modelUrl);
         if (skater) {
           this.controller.setSkaterStats(skater.stats);
         }
@@ -487,7 +487,7 @@ class SurfskateMunichGame {
           initialPark.id
         ),
         this.worldScene.load(initialPark.id),
-        this.skaterVisuals.load(initialSkater.modelUrl, initialSkater.characterId),
+        this.skaterVisuals.load(initialSkater.modelUrl),
         this.landingPage.load(),
       ]);
       if (token === this.parkSwitchToken && worldLoaded) {

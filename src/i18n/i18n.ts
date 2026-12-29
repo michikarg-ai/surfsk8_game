@@ -4,7 +4,7 @@ const STORAGE_KEY = 'surfsk8.lang';
 
 const EN_TRANSLATIONS = {
   // App & Loader
-  'app.title': 'SRFSK8 — Level 1: Skatepark "Im Wiesengrund"',
+  'app.title': 'SRFSK8 — 3D Surfskate Game',
   'loader.text': 'Loading SRFSK8 Game',
 
   // Common
@@ -55,8 +55,6 @@ const EN_TRANSLATIONS = {
   'landing.showBoard': 'Show board icon',
   'landing.riderLabel': '🏷️ RIDER',
   'landing.riderPlaceholder': 'Rider Name',
-  'rider.santa': '🎅 SANTA CLAUS',
-  'rider.santaTagline': 'North Pole Soul Surfer',
   'landing.gameMode': 'GAME MODE',
   'landing.modeJam': '2-MIN JAM',
   'landing.modeFlowCup': 'FLOW CUP',
@@ -544,7 +542,7 @@ export type TranslationKey = keyof typeof EN_TRANSLATIONS;
 
 const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   // App & Loader
-  'app.title': 'SRFSK8 — Level 1: Skatepark "Im Wiesengrund"',
+  'app.title': 'SRFSK8 — 3D-Surfskate-Spiel',
   'loader.text': 'Lade SRFSK8 Game',
 
   // Common
@@ -595,8 +593,6 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'landing.showBoard': 'Board-Icon anzeigen',
   'landing.riderLabel': '🏷️ RIDER',
   'landing.riderPlaceholder': 'Rider-Name',
-  'rider.santa': '🎅 WEIHNACHTSMANN',
-  'rider.santaTagline': 'Nordpol Soul-Surfer',
   'landing.gameMode': 'SPIELMODUS',
   'landing.modeJam': '2-MIN JAM',
   'landing.modeFlowCup': 'FLOW CUP',
