@@ -1,7 +1,18 @@
 import { t } from '../i18n/i18n';
 
-export type LeaderboardPark = 'all' | 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
-export type ValidLeaderboardPark = 'im_gefilde' | 'airport_skatepark' | 'pacifica_bowl';
+export const LEADERBOARD_PARK_IDS = [
+  'im_gefilde',
+  'airport_skatepark',
+  'pacifica_bowl',
+  'dogtown_pool',
+  'nazare_farol',
+] as const;
+export type ValidLeaderboardPark = (typeof LEADERBOARD_PARK_IDS)[number];
+export type LeaderboardPark = 'all' | ValidLeaderboardPark;
+
+export function isLeaderboardParkId(value: unknown): value is ValidLeaderboardPark {
+  return (LEADERBOARD_PARK_IDS as readonly unknown[]).includes(value);
+}
 
 export interface LeaderboardEntry {
   rank: number;
@@ -61,12 +72,7 @@ function getLeaderboardEndpoint(): string {
   return '/api/leaderboard';
 }
 
-interface LocalLeaderboardStore {
-  global: Record<string, number>;
-  im_gefilde: Record<string, number>;
-  airport_skatepark: Record<string, number>;
-  pacifica_bowl: Record<string, number>;
-}
+type LocalLeaderboardStore = Record<'global' | ValidLeaderboardPark, Record<string, number>>;
 
 export function sanitizePlayerName(raw: string): string {
   if (typeof raw !== 'string') return '';
@@ -104,32 +110,25 @@ export function setPlayerName(name: string): string {
 }
 
 function loadLocalStore(): LocalLeaderboardStore {
-  const empty: LocalLeaderboardStore = {
-    global: {},
-    im_gefilde: {},
-    airport_skatepark: {},
-    pacifica_bowl: {},
-  };
+  const store = { global: {} } as LocalLeaderboardStore;
+  for (const id of LEADERBOARD_PARK_IDS) {
+    store[id] = {};
+  }
   try {
     const raw = localStorage.getItem(LOCAL_LB_KEY);
-    if (!raw) return empty;
+    if (!raw) return store;
     const parsed = JSON.parse(raw) as Partial<LocalLeaderboardStore>;
-    return {
-      global: parsed.global && typeof parsed.global === 'object' ? { ...parsed.global } : {},
-      im_gefilde:
-        parsed.im_gefilde && typeof parsed.im_gefilde === 'object' ? { ...parsed.im_gefilde } : {},
-      airport_skatepark:
-        parsed.airport_skatepark && typeof parsed.airport_skatepark === 'object'
-          ? { ...parsed.airport_skatepark }
-          : {},
-      pacifica_bowl:
-        parsed.pacifica_bowl && typeof parsed.pacifica_bowl === 'object'
-          ? { ...parsed.pacifica_bowl }
-          : {},
-    };
+    // Buckets missing from older saves simply stay empty
+    for (const key of ['global', ...LEADERBOARD_PARK_IDS] as const) {
+      const bucket = parsed[key];
+      if (bucket && typeof bucket === 'object') {
+        store[key] = { ...bucket };
+      }
+    }
   } catch {
-    return empty;
+    // Corrupt or unavailable storage: fall back to empty buckets
   }
+  return store;
 }
 
 function saveLocalStore(store: LocalLeaderboardStore): void {

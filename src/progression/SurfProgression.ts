@@ -280,6 +280,15 @@ export class SurfProgression {
     }
   }
 
+  /** True once anything has been persisted, i.e. this is a returning player. */
+  public hasSavedProgress(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+
   public getRankInfo(level = this.state.rankLevel): SkaterRankInfo {
     if (level <= SKATER_RANKS.length) {
       return SKATER_RANKS[level - 1];

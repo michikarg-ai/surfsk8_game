@@ -88,6 +88,11 @@ export class FirstRunDrill {
     return this.active;
   }
 
+  /** The session clock stays paused while the drill runs, but not during the closing cheer. */
+  public isHoldingTimer(): boolean {
+    return this.active && !this.celebrating;
+  }
+
   public isVisible(): boolean {
     return this.active && !this.paused;
   }

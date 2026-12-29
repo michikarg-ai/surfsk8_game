@@ -23,11 +23,11 @@ A realistic 3D WebGL surfskate simulator set in the real-world **Skatepark "Im G
   - **Transition & Wall Gravity**: Realistic momentum conservation prevents climbing high vertical walls at low speeds; carving into wall pockets converts vertical speed into lateral drive.
   - **Sharp Surf Carves**: Responsive dual-pivot front truck steering enables tight cutbacks and flowing figure-8 lines.
 - **The Scoring Tricks**:
-  - **SNAP** (<kbd>Q</kbd>): High-speed lip redirection at the crest of transitions with dynamic slow-motion time dilation, camera zoom, and score prompt.
-  - **BERTSLIDE** (<kbd>C</kbd>): High-speed hand-plant slide requiring an established carve (`≥ 14 km/h`), dropping the hips low, planting the inside hand, and kicking the tail out around a Bertleman arc.
-  - **LAYBACK** (<kbd>F</kbd>): High-speed power carve (`≥ 16 km/h`), laying the shoulders back and dragging the trailing hand through the turn.
-  - **FS REVERSE 360** (<kbd>E</kbd>): Frontside carve carving into a full 360° tail whip while maintaining forward travel.
-  - **INDY GRAB** (Hold <kbd>Space</kbd> or <kbd>G</kbd> in air): Ollie off a transition wall and grab the toe edge between the feet with the trailing hand while tweaking the board high.
+  - **SNAP** (<kbd>Q</kbd> / <kbd>F</kbd>, WASD: <kbd>O</kbd> / <kbd>F</kbd>): High-speed lip redirection at the crest of transitions with dynamic slow-motion time dilation, camera zoom, and score prompt.
+  - **BERTSLIDE** (<kbd>A</kbd> / <kbd>V</kbd>, WASD: <kbd>K</kbd> / <kbd>V</kbd>): High-speed hand-plant slide requiring an established carve (`≥ 14 km/h`), dropping the hips low, planting the inside hand, and kicking the tail out around a Bertleman arc.
+  - **LAYBACK** (<kbd>W</kbd> / <kbd>G</kbd>, WASD: <kbd>P</kbd> / <kbd>G</kbd>): High-speed power carve (`≥ 16 km/h`), laying the shoulders back and dragging the trailing hand through the turn.
+  - **FS REVERSE 360** (<kbd>S</kbd> / <kbd>B</kbd>, WASD: <kbd>L</kbd> / <kbd>B</kbd>): Frontside carve carving into a full 360° tail whip while maintaining forward travel.
+  - **INDY GRAB** (Hold <kbd>Space</kbd> in air, or <kbd>I</kbd>): Ollie off a transition wall and grab the toe edge between the feet with the trailing hand while tweaking the board high.
 - **Realistic Rigged Skaters & IK**:
   - Full skeletal humanoid models with real-time inverse kinematics (IK) anchoring feet to the deck.
   - **Lukas**: Custom CC0 MakeHuman/MPFB avatar with turquoise knit beanie, charcoal hoodie, stone-washed faded blue jeans (no knee pads), and vulcanized black-suede skate shoes.
@@ -45,22 +45,34 @@ A realistic 3D WebGL surfskate simulator set in the real-world **Skatepark "Im G
 
 ## 🕹️ Controls
 
-| Action | Keyboard | Notes |
-| :--- | :--- | :--- |
-| **Push off** | <kbd>W</kbd> / <kbd>↑</kbd> | Single kick, **only from a standstill** |
-| **Carve / Pump** | <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> | Alternate left/right in rhythm (≈ 1 left-right cycle/sec) to generate speed |
-| **Wall pump** | Automatic stretch up, compression down | Hold <kbd>S</kbd> / <kbd>Shift</kbd> while dropping down a wall to pump harder |
-| **SNAP** | <kbd>Q</kbd> | At the top of a transition wall within the speed window |
-| **BERTSLIDE** | Hold <kbd>C</kbd> | High speed (`≥ 14 km/h`) + deep carve (plants hand & kicks tail out) |
-| **LAYBACK** | Hold <kbd>F</kbd> | High speed (`≥ 16 km/h`) + deep carve (drags trailing hand) |
-| **FS REVERSE 360** | <kbd>E</kbd> | Frontside (<kbd>→</kbd>) carve with speed |
-| **Ollie** | <kbd>Space</kbd> | Pop an air |
-| **INDY GRAB** | Hold <kbd>Space</kbd> or <kbd>G</kbd> in air | Ollie off a wall, grab the toe rail and tweak the board |
-| **Aspect mode (16:9 / 9:16)** | <kbd>R</kbd> | Toggle desktop ↔ Instagram Reel frame |
-| **Camera / Truck feel / Auto-shred** | <kbd>V</kbd> / <kbd>T</kbd> / <kbd>P</kbd> | Cycle camera, truck stiffness, or auto-line filmer |
-| **Tricks & Options overlay** | <kbd>H</kbd> | Toggle help dock |
-| **Return to Garage** | <kbd>ESC</kbd> | Return to character / park selector landing page |
-| **Reset session** | <kbd>X</kbd> / <kbd>Backspace</kbd> | Return to spawn point |
+The game starts in **Arrow Keys** mode; <kbd>Tab</kbd> switches to **WASD** mode. Trick keys differ between the two.
+
+| Action | Arrow Keys mode | WASD mode | Notes |
+| :--- | :--- | :--- | :--- |
+| **Push off** | <kbd>↑</kbd> | <kbd>W</kbd> | Single kick, **only from a standstill** |
+| **Carve / Pump** | <kbd>←</kbd> <kbd>→</kbd> | <kbd>A</kbd> <kbd>D</kbd> | Alternate left/right in rhythm to generate speed |
+| **Compress / Wall pump** | <kbd>↓</kbd> / <kbd>Shift</kbd> | <kbd>S</kbd> / <kbd>Shift</kbd> | Hold while dropping down a wall to pump harder |
+| **Brake** | <kbd>Alt</kbd> | <kbd>Alt</kbd> | |
+| **Ollie** | <kbd>Space</kbd> | <kbd>Space</kbd> | Pop an air |
+| **Smart Surf Trick** | <kbd>C</kbd> | <kbd>C</kbd> | Picks Snap, Bert Slide, Layback or 360 from your carve |
+| **SNAP** | <kbd>Q</kbd> / <kbd>F</kbd> | <kbd>O</kbd> / <kbd>F</kbd> | At the top of a transition wall within the speed window |
+| **LAYBACK** | <kbd>W</kbd> / <kbd>G</kbd> | <kbd>P</kbd> / <kbd>G</kbd> | Hold in a fast, deep turn |
+| **BERTSLIDE** | <kbd>A</kbd> / <kbd>V</kbd> | <kbd>K</kbd> / <kbd>V</kbd> | Hold while leaning into a turn |
+| **FS REVERSE 360** | <kbd>S</kbd> / <kbd>B</kbd> | <kbd>L</kbd> / <kbd>B</kbd> | While carving with speed |
+| **INDY GRAB** | Hold <kbd>Space</kbd> in air / <kbd>I</kbd> | Hold <kbd>Space</kbd> in air / <kbd>I</kbd> | Ollie off a wall and grab the toe rail |
+| **Cameras** | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> / <kbd>O</kbd> | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | Follow, Filmer, Mural, Orbit (<kbd>O</kbd> is Snap in WASD mode) |
+| **Flow line recording (start / stop)** | <kbd>L</kbd> / <kbd>L</kbd> | <kbd>Shift</kbd>+<kbd>L</kbd> / <kbd>L</kbd> | |
+| **Truck feel / Auto-shred** | <kbd>T</kbd> / <kbd>J</kbd> | <kbd>T</kbd> / <kbd>J</kbd> | |
+| **Music mute / next song** | <kbd>M</kbd> / <kbd>N</kbd> | <kbd>M</kbd> / <kbd>N</kbd> | |
+| **Aspect mode (16:9 / 9:16)** | <kbd>R</kbd> | <kbd>R</kbd> | Toggle desktop ↔ Instagram Reel frame |
+| **Graphics quality** | <kbd>U</kbd> | <kbd>U</kbd> | Auto, High, Medium, Performance |
+| **Talk to park crew** | <kbd>E</kbd> | <kbd>E</kbd> | When prompted |
+| **Tricks & Options dock** | <kbd>H</kbd> | <kbd>H</kbd> | |
+| **Help** | <kbd>?</kbd> | <kbd>?</kbd> | |
+| **Return to Garage** | <kbd>ESC</kbd> | <kbd>ESC</kbd> | Closes an open dialog first |
+| **Reset session** | <kbd>X</kbd> / <kbd>Backspace</kbd> | <kbd>X</kbd> / <kbd>Backspace</kbd> | Return to spawn point |
+
+Fullscreen is available from the on-screen button (and <kbd>F</kbd> on the landing page only; in game <kbd>F</kbd> is Snap).
 
 Only the scoring tricks award points. Each landed trick triggers slow motion, a dynamic camera zoom, scoring notifications, and a synthesized swoosh.
 
