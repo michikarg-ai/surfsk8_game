@@ -119,7 +119,7 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     subtitle: 'AIRPORT SKATEPARK',
     thumbUrl: 'textures/airport_thumb.png?v=2',
     modelUrl: 'models/airport_skatepark_game.glb',
-    lidarUrl: 'models/airport_skatepark_lidar.json',
+    lidarUrl: 'models/airport_skatepark_lidar.json?v=2',
   },
   {
     id: 'im_gefilde',
@@ -1857,6 +1857,7 @@ export class LandingPage {
     this.renderer.setPixelRatio(targetPixelRatio);
     this.renderer.shadowMap.enabled = quality !== 'low';
     this.renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.skaterVisuals.setQuality(quality);
     this.handleResize();
   }
 

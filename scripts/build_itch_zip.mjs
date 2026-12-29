@@ -57,6 +57,7 @@ const PRODUCTION_PUBLIC_FILES = [
   'textures/airport_golden_hour_bg.jpg',
   'textures/airport_skatepark_tex0.jpg',
   'textures/airport_thumb.png',
+  'textures/concrete_detail_1024.jpg',
   'textures/dogtown_pool_thumb.png',
   'textures/im_gefilde_thumb.png',
   'textures/landing_page_background.jpeg',

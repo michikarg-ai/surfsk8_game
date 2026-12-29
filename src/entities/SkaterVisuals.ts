@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SurfskateController } from '../physics/SurfskateController';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { ContactShadowState, SkaterContactShadow, SkaterSurfaceDetail } from './SkaterSurfaceDetail';
 import {
   getBoardById,
   getSelectedBoardId,
@@ -228,8 +229,25 @@ export class SkaterVisuals {
   private trailSegmentCount = 0;
   private readonly lastTrailPos = new THREE.Vector3();
 
-  // Soft contact ambient-occlusion shadow directly beneath the surfskate deck
-  private contactShadowMesh: THREE.Mesh;
+  // Contact shadow draped over the ride surface beneath the surfskate
+  private readonly contactShadow = new SkaterContactShadow();
+  private readonly contactShadowState: ContactShadowState = {
+    position: new THREE.Vector3(),
+    surfaceHeight: 0,
+    surfaceNormal: new THREE.Vector3(0, 1, 0),
+    forward: new THREE.Vector3(0, 0, -1),
+    heightAt: null,
+    boardOffsetX: 0,
+    boardOffsetForward: 0,
+    frontAxle: 0.22,
+    rearAxle: -0.25,
+  };
+
+  private rideHeightSource: SurfskateController | null = null;
+  private rideHeightAt: (x: number, z: number) => number = () => 0;
+
+  // Procedural fabric / skin / rubber / metal micro detail layered onto the loaded materials
+  private readonly surfaceDetail = new SkaterSurfaceDetail();
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
 
   public setCharacter(id: SkaterCharacterId): void {
@@ -247,6 +265,8 @@ export class SkaterVisuals {
   public setQuality(quality: 'high' | 'medium' | 'low'): void {
     this.currentQuality = quality;
     this.trailMesh.visible = quality !== 'low' && this.trailSegmentCount >= 2;
+    this.surfaceDetail.setEnabled(quality !== 'low');
+    this.contactShadow.setRealtimeShadows(quality !== 'low');
   }
 
   /**
@@ -273,31 +293,7 @@ export class SkaterVisuals {
   constructor(scene: THREE.Scene) {
     scene.add(this.root);
 
-    // Build soft contact shadow decal under the board
-    const shadowCanvas = document.createElement('canvas');
-    shadowCanvas.width = 128;
-    shadowCanvas.height = 256;
-    const sCtx = shadowCanvas.getContext('2d')!;
-    const grad = sCtx.createRadialGradient(64, 128, 8, 64, 128, 62);
-    grad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
-    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.35)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
-    sCtx.fillStyle = grad;
-    sCtx.fillRect(0, 0, 128, 256);
-    const shadowTex = new THREE.CanvasTexture(shadowCanvas);
-
-    const shadowGeo = new THREE.PlaneGeometry(0.46, 0.98);
-    shadowGeo.rotateX(-Math.PI * 0.5);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    this.contactShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-    this.contactShadowMesh.position.y = 0.012;
-    this.root.add(this.contactShadowMesh);
+    this.root.add(this.contactShadow.mesh);
 
     // Initialize spray, mist & spark particle system: soft glowing sprites (custom shader)
     const n = this.maxParticles;
@@ -504,7 +500,6 @@ export class SkaterVisuals {
             const mat = rawMat as THREE.MeshStandardMaterial;
             if (mat) {
               mat.color.setRGB(0.015, 0.015, 0.016);
-              mat.roughness = 0.90;
               mat.needsUpdate = true;
             }
           }
@@ -625,10 +620,25 @@ export class SkaterVisuals {
     // Build festive Santa Claus costume attachments & apply target character skin
     this.characterId = this.targetCharacterId;
     this.buildSantaCostume();
+    this.applySurfaceDetail();
     this.applyCharacterVisuals();
 
     this.root.position.copy(prevPos);
     this.root.rotation.copy(prevRot);
+  }
+
+  /** Layer micro detail onto every material this model can show, including hidden costume swaps. */
+  private applySurfaceDetail(): void {
+    const inUse = new Set<THREE.Material>([...this.santaMaterials, ...this.deckMaterialCache.values()]);
+    this.modelRoot?.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (mat) inUse.add(mat);
+      }
+    });
+    this.surfaceDetail.forgetExcept(inUse);
+    for (const mat of inUse) this.surfaceDetail.apply(mat);
   }
 
   public setBoardSpec(board: SurfBoardSpec): void {
@@ -641,6 +651,8 @@ export class SkaterVisuals {
     this.loadedModelUrl = null;
     this.pendingModelUrl = null;
     this.disposeSantaAssets();
+    this.surfaceDetail.dispose();
+    this.contactShadow.dispose();
     for (const tex of this.deckTextureCache.values()) {
       tex.dispose();
     }
@@ -746,6 +758,8 @@ export class SkaterVisuals {
       emissive: spec.metallic ? new THREE.Color('#3b2600') : new THREE.Color(0x000000),
       emissiveIntensity: spec.metallic ? 0.14 : 0.0,
     });
+    mat.name = 'SkaterDeck';
+    this.surfaceDetail.apply(mat);
     this.deckMaterialCache.set(spec.id, mat);
     return mat;
   }
@@ -1867,10 +1881,19 @@ export class SkaterVisuals {
     }
   }
 
+  /** Height lookup of the controller's park, cached so the per-frame update allocates nothing. */
+  private sampleRideHeight(ctrl: SurfskateController): (x: number, z: number) => number {
+    if (this.rideHeightSource !== ctrl) {
+      this.rideHeightSource = ctrl;
+      const park = ctrl['park'];
+      this.rideHeightAt = (x, z) => park.evaluateHeight(x, z);
+    }
+    return this.rideHeightAt;
+  }
+
   public update(dt: number, ctrl: SurfskateController): void {
     // 1. Align root position & surface-normal tilt
     this.root.position.copy(ctrl.position);
-    this.contactShadowMesh.visible = ctrl.isGrounded;
 
     // Board yaw relative to travel: tail slid out (Bert slide) or the full FS Reverse 360 spin
     const visHeading = ctrl.heading + ctrl.boardYawOffset;
@@ -1911,6 +1934,20 @@ export class SkaterVisuals {
         this.boardGroup.rotation.set(0, 0, 0);
       }
     }
+
+    // 2b. Contact shadow follows the ride surface itself (the root is tilted only part of the way)
+    const contact = this.contactShadowState;
+    contact.position.copy(ctrl.position);
+    contact.surfaceHeight = ctrl.currentSurface.height;
+    contact.surfaceNormal.copy(ctrl.currentSurface.normal);
+    contact.forward.copy(forward);
+    // The garage floor is flat although its dummy controller still references a real park
+    contact.heightAt = ctrl.currentSurface.zoneName === 'Garage' ? null : this.sampleRideHeight(ctrl);
+    contact.boardOffsetX = this.boardGroup ? -this.boardGroup.position.x : 0;
+    contact.boardOffsetForward = this.boardGroup ? this.boardGroup.position.z : 0;
+    contact.frontAxle = this.baseFrontTruckZ * this.activeBoardSpec.deckScale.z - 0.03;
+    contact.rearAxle = this.baseRearTruckZ * this.activeBoardSpec.deckScale.z;
+    this.contactShadow.update(dt, contact, this.root);
 
     const groundedLean = ctrl.isGrounded ? ctrl.leanAngle : 0;
 
@@ -2532,30 +2569,35 @@ export class SkaterVisuals {
     // 3. Materials
     // Brushed cast aluminum for baseplates, swing-arm & hangers
     const matAlu = new THREE.MeshStandardMaterial({
+      name: 'SkaterTruck_Alu',
       color: 0xd8dde4,
       metalness: 0.82,
       roughness: 0.28,
     });
     // High-density damping rubber for riser pads and pivot cups
     const matRubber = new THREE.MeshStandardMaterial({
+      name: 'SkaterTruck_Rubber',
       color: 0x16181c,
       roughness: 0.85,
       metalness: 0.1,
     });
     // High-rebound orange urethane for surfskate bushings
     const matBushing = new THREE.MeshStandardMaterial({
+      name: 'SkaterTruck_Bushing',
       color: 0xff6a1a,
       roughness: 0.38,
       metalness: 0.05,
     });
     // Dark oxide steel for mounting screws, kingpin shaft & locknuts
     const matSteel = new THREE.MeshStandardMaterial({
+      name: 'SkaterTruck_Steel',
       color: 0x22252a,
       metalness: 0.85,
       roughness: 0.3,
     });
     // Polished precision steel for washers, bearing caps & axle rods
     const matPolishedSteel = new THREE.MeshStandardMaterial({
+      name: 'SkaterTruck_Polished',
       color: 0xc8cdd4,
       metalness: 0.90,
       roughness: 0.20,
@@ -3551,6 +3593,7 @@ export class SkaterVisuals {
     const maleClassicStd = maleSuitTarget?.classicMat as THREE.MeshStandardMaterial | undefined;
     const suitTex = this.createSantaSuitTexture();
     this.santaSuitMat = new THREE.MeshStandardMaterial({
+      name: 'SantaSuit',
       map: suitTex,
       normalMap: maleClassicStd?.normalMap ?? null,
       normalScale: new THREE.Vector2(0.42, 0.42),
@@ -3623,6 +3666,7 @@ export class SkaterVisuals {
     this.attachBeardSwayShader(beardBaseMat, this.beardSwayUniform, 'SantaBeardBaseSway');
 
     const velvetMat = new THREE.MeshStandardMaterial({
+      name: 'SantaVelvet',
       color: new THREE.Color('#bf1921'),
       roughness: 0.78,
       metalness: 0.03,
