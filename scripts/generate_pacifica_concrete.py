@@ -6,16 +6,15 @@ Draws every texture of src/world/PacificaConcrete.ts. All of it is original and 
 file: noise, strokes and polygons, including the lettering (no fonts, photos or third-party art).
 
   pacifica_concrete_detail.jpg   1024, tiles every 2.6 m. RG = trowel and grain tilt, B = tone (0.5 neutral)
-  pacifica_concrete_cracks.jpg   1024, one 4 m slab. R, G = cracks that start at joints, B = free cracks
-  pacifica_concrete_wear.jpg     2048, whole park (x -34..34, z -66..24, row 0 = z -66).
-                                 R = urethane marks, G = blown sand and dust, B = tone (0.5 neutral)
+  pacifica_concrete_marks.jpg    1024, whole park (x -34..34, z -66..24, row 0 = z -66).
+                                 R = urethane marks off the flat deck, G = sand on the outer rim, B = lip scuffs
   pacifica_murals.webp           2048 x 1024 RGBA atlas of paintings, tags and stickers
-  *_mobile.*                     half-size wear map and atlas for phones
+  *_mobile.*                     half-size atlas for phones
 
 The park layout comes from the functions in generate_pacifica_bowl.py, so marks follow the exact
 bowl walls and rollers. Mural placements for the shader are printed at the end.
 
-Needs numpy, scipy and Pillow:  python3 scripts/generate_pacifica_concrete.py [detail cracks wear murals]
+Needs numpy, scipy and Pillow:  python3 scripts/generate_pacifica_concrete.py [detail marks murals]
 """
 
 import ast
@@ -139,72 +138,7 @@ def make_detail():
 
 
 # ---------------------------------------------------------------------------------------------
-# Hairline cracks
-# ---------------------------------------------------------------------------------------------
-def crack_path(rng, a, b, rough):
-    """Midpoint displacement: jagged at every scale, like a real shrinkage crack."""
-    pts = [np.array(a, float), np.array(b, float)]
-    amp = rough
-    for _ in range(8):
-        out = [pts[0]]
-        for p, q in zip(pts, pts[1:]):
-            t = q - p
-            out += [(p + q) / 2 + np.array([-t[1], t[0]]) * rng.normal(0, amp), q]
-        pts = out
-        amp *= 0.98
-    return np.array(pts)
-
-
-def make_cracks():
-    n, ss = 1024, 4
-    big = n * ss  # about 1 mm per pixel
-    out = []
-    # (start, end, roughness, width in mm, branches), in slab units 0..1
-    layouts = [
-        [((0.0, 0.31), (0.27, 0.0), 0.10, 3.4, 1), ((0.62, 1.0), (0.80, 0.47), 0.12, 2.4, 1)],
-        [((0.0, 0.58), (1.0, 0.41), 0.11, 3.2, 3), ((1.0, 0.84), (0.86, 1.0), 0.10, 2.8, 0)],
-        [((0.18, 0.24), (0.66, 0.48), 0.13, 2.8, 2), ((0.50, 0.82), (0.84, 0.70), 0.14, 2.0, 1)],
-    ]
-    for c, layout in enumerate(layouts):
-        rng = np.random.default_rng(40 + c)
-        img = Image.new("L", (big, big), 0)
-        d = ImageDraw.Draw(img)
-
-        def draw(path, w0, fade_start, fade_end):
-            m = len(path) - 1
-            wobble = np.interp(np.arange(m), np.linspace(0, m, 14), rng.uniform(0.45, 1.25, 14))
-            for i in range(m):
-                t = i / m
-                k = 1.0
-                if fade_end:
-                    k *= min(1.0, (1 - t) / 0.45)
-                if fade_start:
-                    k *= min(1.0, t / 0.3)
-                w = w0 * wobble[i] * (0.35 + 0.65 * k)
-                p, q = path[i] * big, path[i + 1] * big
-                d.line([tuple(p), tuple(q)], fill=int(255 * min(1.0, 0.3 + 0.7 * k)), width=max(1, round(w)))
-
-        for a, b, rough, w, branches in layout:
-            path = crack_path(rng, a, b, rough)
-            on_edge = [min(p[0], p[1], 1 - p[0], 1 - p[1]) < 0.01 for p in (a, b)]
-            draw(path, w, not on_edge[0], not on_edge[1])
-            for _ in range(branches):
-                i = int(rng.uniform(0.2, 0.75) * len(path))
-                p = path[i]
-                dirv = path[min(i + 12, len(path) - 1)] - path[i - 12]
-                ang = math.atan2(dirv[1], dirv[0]) + rng.choice([-1, 1]) * rng.uniform(0.6, 1.1)
-                ln = rng.uniform(0.10, 0.26)
-                q = np.clip(p + ln * np.array([math.cos(ang), math.sin(ang)]), 0.04, 0.96)
-                draw(crack_path(rng, p, q, 0.13), w * 0.65, False, True)
-        core = np.asarray(img.resize((n, n), Image.BOX), np.float32) / 255.0
-        # Dirt that settles beside the crack
-        halo = ndimage.gaussian_filter(core, 2.6) * 1.1 + ndimage.gaussian_filter(core, 8) * 1.2
-        out.append(np.clip(core * 1.15 + halo * 0.45, 0, 1))
-    save(np.dstack(out), "pacifica_concrete_cracks.jpg", 84)
-
-
-# ---------------------------------------------------------------------------------------------
-# Park-wide wear
+# Park-wide riding marks and rim sand
 # ---------------------------------------------------------------------------------------------
 class Marks:
     """Accumulates soft strokes in world metres on an isotropic canvas."""
@@ -241,7 +175,7 @@ def offset_path(p, off):
     return p + np.stack([-t[:, 1], t[:, 0]], -1) * off
 
 
-def make_wear():
+def make_marks():
     rng = np.random.default_rng(7)
     ppm = 52.0
     m = Marks(ppm)
@@ -324,20 +258,6 @@ def make_wear():
         x = rng.uniform(-22, 22) + rng.uniform(-6, 6) * s + rng.uniform(-1.2, 1.2) * np.sin(s * TAU)
         z = mz + (mh - rng.uniform(0.75, 2.2)) * np.sin(s * TAU * rng.uniform(0.5, 1.2) + rng.uniform(0, TAU))
         ride(np.stack([x, z], -1), rng.uniform(0.25, 0.65))
-    # Deck: a few long rolls between the features, and short black power slides
-    for _ in range(30):
-        x, z, a = rng.uniform(-28, 28), rng.choice([rng.uniform(-22.5, -14), rng.uniform(-48, -45.5), rng.uniform(15, 20)]), rng.uniform(-0.5, 0.5)
-        s = np.linspace(0, rng.uniform(5, 14), 60)
-        a = a + s * rng.uniform(-0.07, 0.07)
-        ride(np.stack([x + np.cumsum(np.cos(a)) * s[1], z + np.cumsum(np.sin(a)) * s[1]], -1), rng.uniform(0.12, 0.35))
-    for _ in range(34):
-        x, z, a = rng.uniform(-28, 28), rng.uniform(-24, 19), rng.uniform(0, TAU)
-        s = np.linspace(0, rng.uniform(0.4, 1.5), 16)
-        ang = a + s * rng.uniform(-0.5, 0.5)
-        p = np.stack([x + np.cumsum(np.cos(ang)) * s[1], z + np.cumsum(np.sin(ang)) * s[1]], -1)
-        for side in (-0.12, 0.12):
-            m.stroke(offset_path(p, side), 0.05, np.linspace(0.85, 0.1, 16))
-
     n = 2048
     wheel = np.asarray(Image.fromarray(m.a).resize((n, n), Image.BOX))
 
@@ -345,8 +265,6 @@ def make_wear():
     wx, wz = X0 + uu * (X1 - X0), Z0 + vv * (Z1 - Z0)
     y, info = PARK["evaluate_surface_details"](wx, wz)
     d_bowl, u_wall, d_deck, d_pt = info["d_bowl"], info["u_wall"], info["d_deck"], info["d_pt"]
-    # Metres per texel differ in x and z
-    slope = np.hypot(np.gradient(y, axis=1) * n / (X1 - X0), np.gradient(y, axis=0) * n / (Z1 - Z0))
     clouds = fbm(n, n, base_freq=5, octaves=5, seed=71)
     clouds /= clouds.std()
     mid = fbm(n, n, base_freq=22, octaves=4, seed=72)
@@ -368,74 +286,9 @@ def make_wear():
     ride_pt = np.exp(-((d_pt - 0.35 * S5(info["pt_berm_y"] / 0.6)) / 0.85) ** 2) * info["pt_track_band"]
     wheel = np.clip(wheel * (0.72 + 0.28 * np.clip(mid, -1.5, 1.5)) + 0.16 * ride_pt, 0, 1) * lip * (d_deck < -0.4)
 
-    # Tone. Slabs were poured in groups on different days.
-    sx, sz = np.floor(wx / 4.0), np.floor(wz / 4.0)
-    hash1 = lambda a, b, s: np.modf(np.abs(np.sin(a * 12.9898 + b * 78.233 + s) * 43758.5453))[0]
-    slab = 0.55 * (hash1(sx, sz, 1.0) - 0.5) + 0.75 * (hash1(np.floor(sx / 3), np.floor(sz / 2), 5.0) - 0.5)
-    flat = (np.abs(y) < 0.03) * (slope < 0.06) * np.clip((d_bowl - 0.02) / 0.05, 0, 1)
-    flat = ndimage.gaussian_filter(flat.astype(np.float32), 1.0) * (1.0 - info["pt_track_band"])
-    tone = 0.27 * slab * flat + 0.085 * clouds + 0.05 * mid + 0.02 * fine
-
-    # Bowl shells, mini-ramp and pumptrack were shot in sections, each a little different
-    sect = np.zeros((n, n), np.float32)
-    near = np.argmin(np.stack([np.hypot(wx - p[0], wz - p[1]) - p[2] for p in pools]), 0)
-    for i, (cx, cz, *_rest) in enumerate(pools):
-        a = (np.arctan2(wz - cz, wx - cx) + 0.4 * i) / TAU * 7.0
-        sect = np.where(near == i, hash1(np.floor(a), i, 9.0) - 0.5, sect)
-    in_bowl = np.clip((-d_bowl - 0.05) / 0.2, 0, 1)
-    tone += 0.10 * sect * in_bowl * np.clip((0.98 - u_wall) / 0.1, 0, 1)
-    in_mr = S5(-info["miniramp_y"] / 0.08)
-    tone += 0.13 * (hash1(np.floor(wx / 6.0), 3.0, 2.0) - 0.5) * in_mr
-
-    # Water runs down the wall from the coping. Streaks follow the wall, so use the rim position as key.
-    def streaks(key, depth_t, seed, count, length):
-        """key: metres along the rim; depth_t: 0 at the rim to 1 at the floor."""
-        r = np.random.default_rng(seed)
-        out = np.zeros((n, n), np.float32)
-        total = float(key.max())
-        for _ in range(count):
-            c, w = r.uniform(0, total), r.uniform(0.035, 0.16)
-            ln, amp = r.uniform(*length), r.uniform(0.3, 1.0) * r.choice([1, 1, 1, -0.55])
-            bend = 0.05 * np.sin(depth_t * r.uniform(5, 11) + r.uniform(0, TAU))
-            d = key - c + bend
-            hit = np.abs(d) < w * 3
-            out[hit] += (amp * np.exp(-(d[hit] / (w * (0.55 + 0.75 * depth_t[hit]))) ** 2) * np.clip((ln - depth_t[hit]) / (ln * 0.75), 0, 1))
-        return out
-
-    damp = np.zeros((n, n), np.float32)
-    for i, (cx, cz, rad, *_rest) in enumerate(pools):
-        key = (np.arctan2(wz - cz, wx - cx) + math.pi) * rad
-        s = streaks(key, np.clip(u_wall, 0, 1), 200 + i, int(rad * 5), (0.35, 0.95))
-        damp += s * (near == i)
-    damp *= np.clip((-d_bowl - 0.75) / 0.12, 0, 1) * np.clip((1.0 - info["w_rollin"] * 2), 0, 1)
-    mr_t = np.clip((PARK["MINIRAMP_HALF_Z"] - np.abs(wz - mz)) / 2.9, 0, 1)
-    damp += streaks(wx + 34.0 + 68.0 * (wz > mz), mr_t, 300, 170, (0.4, 0.95)) * (mr_t > 0.21) * info["end_fade_x"] * in_mr
-    # Moisture wicking out of the bank toes
-    toe = np.exp(-((np.maximum(info["wave_y"], info["nw_wave_y"]) - 0.07) / 0.05) ** 2) * np.clip(0.5 + 0.5 * mid, 0, 1)
-    tone -= 0.15 * np.clip(damp, -1.0, 1.5) + 0.10 * toe
-
-    # Tide marks of dried puddles on the bowl floors
-    for i, (cx, cz, rad, dep, ww, _) in enumerate(pools):
-        floor_r = rad - ww
-        r = np.hypot(wx - cx - 0.3, wz - cz + 0.2) + 0.16 * mid + 0.4 * clouds
-        ring = 0.0
-        for k, f in enumerate((0.95, 0.72, 0.5)):
-            ring = ring + np.exp(-((r - floor_r * f) / 0.055) ** 2) * (0.8 - 0.2 * k)
-        body = np.clip((floor_r * 0.95 - r) / 0.5, 0, 1)
-        tone += (near == i) * in_bowl * (-0.10 * body - 0.07 * ring)
-
-    # Repair patches with straight saw cuts, plus skim-coated areas with a feathered edge
-    patches = [(-1.2, -14.6, 1.3, 0.8, 0.0, -0.20), (21.6, -13.4, 0.9, 1.5, 0.05, 0.16), (-13.0, 17.6, 1.6, 0.9, -0.03, -0.17),
-               (9.3, 17.0, 0.7, 0.7, 0.0, 0.15), (-24.0, -21.0, 1.2, 1.1, 0.04, -0.15), (6.0, -46.6, 1.8, 0.6, 0.0, 0.16),
-               (13.8, -20.4, 0.75, 1.05, -0.03, -0.18), (-20.8, -47.0, 1.0, 0.7, 0.0, -0.19)]
-    for px, pz_, hw, hh, a, v in patches:
-        dx, dz = wx - px, wz - pz_
-        qx, qz = np.abs(dx * math.cos(a) + dz * math.sin(a)) - hw, np.abs(-dx * math.sin(a) + dz * math.cos(a)) - hh
-        sd = np.maximum(qx, qz)
-        tone = np.where(sd < 0, 0.35 * tone + v + 0.02 * mid, tone) - 0.13 * np.exp(-(sd / 0.03) ** 2)
-    for cx, cz, r0, v in [(-22.4, -0.6, 0.8, 0.13), (8.6, -1.2, 0.6, 0.12), (-6.8, 15.0, 0.9, -0.10), (18.8, -8.0, 0.6, 0.12), (-9.5, -12.0, 0.6, 0.12)]:
-        r = np.hypot(wx - cx, (wz - cz) * 1.4) + 0.12 * mid
-        tone += v * np.clip((r0 - r) / 0.16, 0, 1)
+    # The open deck stays clean: marks only in the bowls, on the banks, the pumptrack and the mini-ramp
+    off_deck = np.clip(np.maximum(np.abs(y) / 0.12, info["pt_track_band"]), 0, 1) * np.clip((-d_bowl - 0.05) / 0.2 + (d_bowl > 0.3), 0, 1)
+    wheel *= off_deck
 
     # Bright scuffs just below the lips, where trucks and tails hit
     sc = Marks(ppm)
@@ -451,37 +304,14 @@ def make_wear():
         x, side = rng.uniform(-20.5, 20.5), rng.choice([-1, 1])
         z = mz + side * (mh - rng.uniform(0.76, 0.95))
         sc.stroke([(x, z), (x + rng.normal(0, 0.18), z - side * rng.uniform(0.15, 0.6))], 0.03, rng.uniform(0.2, 0.9))
-    tone += 0.17 * np.asarray(Image.fromarray(sc.a).resize((n, n), Image.BOX))
+    scuff = np.asarray(Image.fromarray(sc.a).resize((n, n), Image.BOX))
 
-    # Chewing gum, oil and drink spots on the deck
-    spots = np.zeros((n, n), np.float32)
-    for _ in range(620):
-        x, z = rng.uniform(-31, 31), rng.uniform(-63, 21)
-        r0, v = (rng.uniform(0.02, 0.035), 0.5) if rng.random() < 0.88 else (rng.uniform(0.07, 0.26), rng.uniform(0.07, 0.17))
-        ix, iy = int((x - X0) / (X1 - X0) * n), int((z - Z0) / (Z1 - Z0) * n)
-        k = int(r0 * 32) + 4
-        s = np.s_[max(iy - k, 0):iy + k + 1, max(ix - k, 0):ix + k + 1]
-        r = np.hypot(wx[s] - x, wz[s] - z) + r0 * 0.22 * mid[s]
-        spots[s] = np.maximum(spots[s], v * np.clip((r0 - r) / (0.35 * r0 + 0.02) + 0.5, 0, 1))
-    tone -= spots * flat * np.clip((-d_deck - 0.8) / 0.4, 0, 1)
-
-    # Sand and dust: outer edge, lee side of the banks, bowl and trough bottoms
+    # Sand blown over the outer rim
     edge = np.clip(1.0 - (-d_deck - 0.35 - 0.38 * clouds - 0.45 * mid - 0.12 * fine) / 2.6, 0, 1) ** 1.5
-    south = np.clip((wz - 8.0) / 14.0, 0, 1) * np.clip(clouds * 0.55 - 0.25, 0, 1) * flat
-    lee = np.exp(-((np.maximum(info["wave_y"], info["nw_wave_y"]) - 0.03) / 0.035) ** 2) * np.clip(0.35 + 0.5 * mid, 0, 1)
-    floor_t = np.clip((u_wall - 0.93) / 0.07, 0, 1) * in_bowl
-    dust = floor_t * np.clip(0.15 + 0.32 * clouds + 0.2 * mid, 0, 0.65)
-    trough = np.clip(-info["pt_straight_y"] / 0.3, 0, 1) * np.clip(0.1 + 0.3 * mid, 0, 0.5)
-    mr_foot = np.exp(-((np.abs(wz - mz) - 2.0) / 0.3) ** 2) * in_mr * np.clip(0.15 + 0.35 * mid, 0, 0.55)
-    sand = np.clip(np.maximum.reduce([edge, 0.6 * south, 0.6 * lee, dust, trough, mr_foot]) * (1.0 + 0.10 * fine), 0, 1)
-    sand *= np.clip(1.15 - slope * 0.7, 0.25, 1)
+    sand = np.clip(edge * (1.0 + 0.10 * fine), 0, 1)
 
-    rgb = np.dstack([wheel, sand, np.clip(0.5 + tone, 0, 1)])
-    img = save(rgb, "pacifica_concrete_wear.jpg", 80)
-    small = img.resize((1024, 1024), Image.BOX)
-    path = os.path.join(OUT, "pacifica_concrete_wear_mobile.jpg")
-    small.save(path, quality=82, subsampling=0, optimize=True)
-    print(os.path.basename(path), os.path.getsize(path) // 1024, "kB")
+    rgb = np.dstack([wheel, sand, scuff]).reshape(n // 2, 2, n // 2, 2, 3).mean((1, 3))
+    save(rgb, "pacifica_concrete_marks.jpg", 84)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -821,6 +651,6 @@ def make_murals():
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["detail", "cracks", "wear", "murals"]
+    want = sys.argv[1:] or ["detail", "marks", "murals"]
     for step in want:
-        {"detail": make_detail, "cracks": make_cracks, "wear": make_wear, "murals": make_murals}[step]()
+        {"detail": make_detail, "marks": make_marks, "murals": make_murals}[step]()

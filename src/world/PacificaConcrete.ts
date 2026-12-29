@@ -54,14 +54,12 @@ const VERTEX_MAIN = /* glsl */ `#include <begin_vertex>
 const FRAGMENT_PARS = /* glsl */ `#include <common>
   varying vec3 vPcPos;
   uniform sampler2D uPcDetail;
-  uniform sampler2D uPcCracks;
-  uniform sampler2D uPcWear;
+  uniform sampler2D uPcMarks;
   uniform sampler2D uPcMurals;
 
   // Handed from the albedo block to the roughness and normal blocks
   vec3 pcTilt = vec3(0.0);
   float pcRough = 0.0;
-  float pcSheen = 1.0;
 
   // Atlas position of the picture under this pixel; z = 1 when there is one
   vec3 pcMuralUv = vec3(0.0);
@@ -105,28 +103,19 @@ const FRAGMENT_ALBEDO = /* glsl */ `
 
     // Linear mean of the original albedo map, which the vertex colours were balanced against
     vec3 col = vec3(0.6877, 0.6227, 0.5253) * vColor.rgb;
-    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float calm = 1.0 - smoothstep(-1.9, -0.3, deck);
-    col = mix(col, lum * vec3(0.88, 1.0, 0.90), 0.85 * calm) * mix(1.0, 0.90, calm);
 
-    vec3 wear = texture2D(uPcWear, (p.xz + vec2(34.0, 66.0)) / vec2(68.0, 90.0)).rgb;
-    float tone = (wear.b - 0.5) * inside;
+    vec3 marks = texture2D(uPcMarks, (p.xz + vec2(34.0, 66.0)) / vec2(68.0, 90.0)).rgb;
 
-    // Trowel sweeps, grain and air holes: a 2.6 m tile near the camera, a 9 m one for broad mottling.
+    // Trowel sweeps, grain and air holes near the camera.
     // The steepest wall is 54 degrees, so a flat projection stretches 1.7 times at worst. Side
     // projections cost 0.6 ms at 1536x1152 on an M4, even where their branch is not taken.
     vec3 fine = pcTap(p.xz, vec2(0.9553, 0.2955), 0.3846) * nearFade;
-    pcTilt = vec3(fine.x, 0.0, fine.y) * 0.12;
+    pcTilt = vec3(fine.x, 0.0, fine.y) * 0.17;
     float grain = fine.z;
-    #ifdef PACIFICA_CONCRETE_HIGH
-      vec3 broad = pcTap(p.xz, vec2(0.5446, 0.8387), 0.1090);
-      pcTilt.xz += broad.xy * 0.05;
-      grain += broad.z * 0.55;
-    #endif
-    col *= 1.0 + (tone * 1.7 + grain * 0.55) * inside;
-    // Wet runs and dark pours are a little cooler, mineral deposits a little warmer
-    col *= 1.0 + vec3(0.12, 0.0, -0.14) * tone * inside;
-    pcRough = -grain * 0.30 + tone * 0.35;
+    // Only the fine speckle shows at full strength; the cloudy part of the tile would read as dirt
+    float cloud = (texture2D(uPcDetail, mat2(0.9553, 0.2955, -0.2955, 0.9553) * p.xz * 0.3846, 4.0).b - 0.5) * nearFade;
+    col *= 1.0 + ((grain - cloud) * 0.60 + cloud * 0.10) * inside;
+    pcRough = -grain * 0.18;
 
     // Paint soaks into the grain: pores and wheel lines wear through it first
     if (abs(p.y) > 0.03) {
@@ -134,10 +123,10 @@ const FRAGMENT_ALBEDO = /* glsl */ `
     }
     if (pcMuralUv.z > 0.0) {
       vec4 paint = textureGrad(uPcMurals, pcMuralUv.xy, pcMuralGrad.xy, pcMuralGrad.zw);
-      float worn = grain * 1.5 + tone * 0.9 - wear.r * 0.55;
+      float worn = grain * 1.5 - marks.r * 0.55;
       float hold = paint.a * mix(0.42, 0.93, smoothstep(-0.42, -0.02, worn)) * (1.0 - 0.75 * smoothstep(0.20, 0.42, worn));
       vec3 faded = mix(paint.rgb, vec3(dot(paint.rgb, vec3(0.3333))), 0.16) * 0.80 + 0.035;
-      col = mix(col, faded * (1.0 + grain * 0.6 + tone * 0.8), hold);
+      col = mix(col, faded * (1.0 + grain * 0.6), hold);
       pcRough -= 0.06 * hold;
     }
 
@@ -145,56 +134,33 @@ const FRAGMENT_ALBEDO = /* glsl */ `
     float flatDeck = (1.0 - smoothstep(0.018, 0.045, abs(p.y))) * smoothstep(0.985, 0.998, n.y) * (1.0 - smoothstep(-0.75, -0.45, deck));
     vec2 toJoint = (fract(p.xz * 0.25 + 0.5) - 0.5) * 4.0;
     vec2 foot = abs(pcDx.xz) + abs(pcDy.xz) + 1e-5;
-    float halfCut = 0.0045 + 0.003 * clamp(-grain * 3.0, 0.0, 1.0);
+    float halfCut = 0.0075 + 0.003 * clamp(-grain * 3.0, 0.0, 1.0);
     vec2 cut = clamp((halfCut + 0.5 * foot - abs(toJoint)) / foot, 0.0, 1.0) * min(vec2(1.0), 2.0 * halfCut / foot);
-    vec2 soil = exp(-toJoint * toJoint / 0.0032) * (1.0 - smoothstep(0.03, 0.14, foot));
     float joint = max(cut.x, cut.y) * flatDeck;
-    float jointSoil = max(soil.x, soil.y) * flatDeck;
-    vec2 arris = exp(-pow(abs(toJoint) - 0.011, vec2(2.0)) / 0.00003) * sign(toJoint) * (1.0 - smoothstep(0.004, 0.016, foot));
+    vec2 arris = exp(-pow(abs(toJoint) - 0.014, vec2(2.0)) / 0.00003) * sign(toJoint) * (1.0 - smoothstep(0.004, 0.016, foot));
     pcTilt.xz -= arris * 0.22 * flatDeck;
 
-    // Hairline cracks: each 4 m slab gets one of three layouts, turned and mirrored, or none
+    // Neighbouring pours differ by a hair
     vec2 cell = floor(p.xz * 0.25);
-    vec3 dice = fract(sin(vec3(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)), dot(cell, vec2(73.16, 52.24)))) * 43758.547);
-    float crackFade = 1.0 - smoothstep(12.0, 30.0, dist);
-    if (crackFade > 0.0 && dice.z < 0.62) {
-      vec2 flip = sign(dice.xy - 0.5);
-      vec2 st = (p.xz * 0.25 - cell - 0.5) * flip + 0.5;
-      vec2 gx = pcDx.xz * 0.25 * flip;
-      vec2 gy = pcDy.xz * 0.25 * flip;
-      if (dice.z < 0.31) { st = st.yx; gx = gx.yx; gy = gy.yx; }
-      vec3 c = textureGrad(uPcCracks, st, gx, gy).rgb;
-      float pick = fract(dice.x * 7.31 + dice.y * 3.17);
-      float crack = mix(c.b, pick < 0.36 ? c.r : pick < 0.62 ? c.g : c.b, step(0.5, flatDeck));
-      crack = smoothstep(0.07, 0.75, crack) * crackFade * inside;
-      col *= 1.0 - 0.62 * crack;
-      pcRough += 0.2 * crack;
-    }
+    col *= 1.0 + (fract(sin(dot(cell, vec2(12.99, 78.23))) * 43758.547) - 0.5) * 0.03 * flatDeck;
 
-    // Urethane: thin dark film, thickest where the tone map says everybody rides
-    float rubber = 1.0 - exp(-2.6 * wear.r * clamp(1.0 + grain * 2.2, 0.2, 2.0));
-    col = mix(col, vec3(0.050, 0.050, 0.054), rubber * 0.66);
-    pcRough -= 0.16 * smoothstep(0.02, 0.35, wear.r);
+    // A hint of urethane on the riding lines and of bare scuffs below the lips
+    float rubber = 1.0 - exp(-2.6 * marks.r * clamp(1.0 + grain * 2.2, 0.2, 2.0));
+    col *= 1.0 - 0.17 * rubber + 0.06 * marks.b;
 
-    col *= 1.0 - 0.17 * jointSoil;
     col = mix(col, vec3(0.055, 0.050, 0.045), joint * 0.80);
 
-    // Blown sand lies in the low spots of the grain first
-    float sand = clamp(wear.g * 1.15 + (abs(grain) * 1.2 - 0.12) * smoothstep(0.03, 0.4, wear.g), 0.0, 1.0);
-    float drift = clamp((wear.b - 0.47) * 3.0 + smoothstep(-9.0, -1.0, deck) * 0.9, 0.0, 1.0);
-    sand = max(sand * 0.85, max(jointSoil * 0.62, joint * 0.8) * drift) * inside;
+    // Blown sand on the rim lies in the low spots of the grain first
+    float sand = clamp(marks.g * 1.15 + (abs(grain) * 1.2 - 0.12) * smoothstep(0.03, 0.4, marks.g), 0.0, 1.0) * 0.85 * inside;
     col = mix(col, vec3(0.500, 0.345, 0.185) * (1.0 + grain * 0.5), sand * 0.8);
     pcTilt *= 1.0 - 0.6 * sand;
     pcRough += 0.22 * sand;
-    pcSheen = 1.0 - sand;
 
     diffuseColor.rgb *= max(col, vec3(0.0));
   }`;
 
 const FRAGMENT_ROUGHNESS = /* glsl */ `#include <roughnessmap_fragment>
-  // The macro map is 0.61 where people ride and 0.83 on the deck: burnish the ridden part further
-  roughnessFactor -= 0.10 * pcSheen * (1.0 - smoothstep(0.62, 0.78, roughnessFactor));
-  roughnessFactor = clamp(roughnessFactor + pcRough, 0.43, 1.0);`;
+  roughnessFactor = clamp(roughnessFactor + pcRough, 0.45, 1.0);`;
 
 const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   {
@@ -202,35 +168,9 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
     normal = normalize(normal + tilt - normal * dot(tilt, normal));
   }`;
 
-// The coping keeps its own maps; only the ground top edge is added.
-const COPING_PARS = /* glsl */ `#include <common>
-  uniform sampler2D uPcDetail;
-  float pcGround = 0.0;`;
-
-const COPING_ALBEDO = /* glsl */ `#include <color_fragment>
-  {
-    float up = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
-    // Long streaks along the rim (u = 2.4 m) and chips that do not repeat with the blocks
-    float streak = texture2D(uPcDetail, vec2(vMapUv.x * 0.173, vMapUv.y * 2.3)).b - 0.5;
-    float chip = texture2D(uPcDetail, vec2(vMapUv.x * 0.93, vMapUv.y * 0.37)).b - 0.5;
-    float patchy = texture2D(uPcDetail, vec2(vMapUv.x * 0.061, 0.37)).b - 0.5;
-    pcGround = smoothstep(0.30, 0.92, up + streak * 0.5) * clamp(0.75 + patchy * 2.5, 0.25, 1.0);
-    vec3 col = diffuseColor.rgb;
-    col = mix(col, vec3(dot(col, vec3(0.3333))) * vec3(1.0, 0.985, 0.95), 0.4) * (0.86 + chip * 0.5);
-    // Bare grey aggregate with aluminium and wax ground in
-    vec3 worn = vec3(0.37, 0.36, 0.335) * (1.0 + streak * 2.6);
-    col = mix(col, worn, pcGround * 0.74);
-    col *= 1.0 - 0.45 * smoothstep(0.10, 0.24, -chip) * (1.0 - pcGround * 0.5);
-    diffuseColor.rgb = max(col, vec3(0.0));
-  }`;
-
-const COPING_ROUGHNESS = /* glsl */ `#include <roughnessmap_fragment>
-  roughnessFactor = mix(roughnessFactor, 0.46, pcGround * 0.7);`;
-
 const DETAIL = 0;
-const CRACKS = 1;
-const WEAR = 2;
-const PAINT = 3;
+const MARKS = 1;
+const PAINT = 2;
 
 interface Surface {
   mat: THREE.MeshStandardMaterial;
@@ -242,11 +182,11 @@ interface Surface {
 }
 
 /**
- * Troweled, used concrete for Pacifica Beach Bowl, computed in world space at runtime.
+ * Smooth, well-kept concrete for Pacifica Beach Bowl, computed in world space at runtime.
  *
  * The GLB maps show a strong, tiling stucco grain with the slab joints in the same normal map, so
- * 'high' and 'medium' stop using them (their GPU memory is freed) and draw joints, cracks, wear,
- * sand and murals from the textures of scripts/generate_pacifica_concrete.py. 'low' keeps the stock
+ * 'high' and 'medium' stop using them (their GPU memory is freed) and draw joints, riding marks,
+ * rim sand and murals from the textures of scripts/generate_pacifica_concrete.py. 'low' keeps the stock
  * shader with a much weaker normal map.
  */
 export class PacificaConcrete {
@@ -257,11 +197,11 @@ export class PacificaConcrete {
   private token = 0;
   private maxAnisotropy = 1;
   private compact = false;
-  private readonly uniforms: Array<THREE.IUniform<THREE.Texture | null>> = [0, 1, 2, 3].map(() => ({ value: null }));
+  private readonly uniforms: Array<THREE.IUniform<THREE.Texture | null>> = [0, 1, 2].map(() => ({ value: null }));
 
   /**
    * Takes over the concrete and coping materials found below `root`.
-   * `compact` loads the half-size wear map and mural atlas (phones).
+   * `compact` loads the half-size mural atlas (phones).
    */
   public attach(root: THREE.Object3D, quality: SurfaceDetailQuality, maxAnisotropy: number, compact: boolean): void {
     this.clear();
@@ -315,7 +255,7 @@ export class PacificaConcrete {
   private refresh(): void {
     if (this.surfaces.length === 0) return;
     if (this.quality !== 'low' && this.textures.length > 0) {
-      for (const s of this.surfaces) this.patch(s);
+      for (const s of this.surfaces) if (s.kind === 'concrete') this.patch(s);
       return;
     }
     // 'low', and the short time until the textures arrive
@@ -330,8 +270,7 @@ export class PacificaConcrete {
     const suffix = this.compact ? '_mobile' : '';
     const files = [
       'pacifica_concrete_detail.jpg',
-      'pacifica_concrete_cracks.jpg',
-      `pacifica_concrete_wear${suffix}.jpg`,
+      'pacifica_concrete_marks.jpg',
       `pacifica_murals${suffix}.webp`,
     ];
     const loader = new THREE.TextureLoader();
@@ -357,36 +296,18 @@ export class PacificaConcrete {
     });
   }
 
-  private patch({ mat, kind, normalScale, color }: Surface): void {
+  private patch({ mat, normalScale, color }: Surface): void {
     mat.color.copy(color);
     mat.normalScale.copy(normalScale);
-    if (kind === 'coping') {
-      mat.normalScale.multiplyScalar(0.55);
-      mat.customProgramCacheKey = () => 'pacifica_coping_v1';
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uPcDetail = this.uniforms[DETAIL];
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', COPING_PARS)
-          .replace('#include <color_fragment>', COPING_ALBEDO)
-          .replace('#include <roughnessmap_fragment>', COPING_ROUGHNESS);
-      };
-      mat.needsUpdate = true;
-      return;
-    }
-
     // Frees the GPU copies; three uploads them again if 'low' needs them
     mat.map?.dispose();
     mat.normalMap?.dispose();
     mat.map = null;
     mat.normalMap = null;
-    mat.defines = mat.defines ?? {};
-    if (this.quality === 'high') mat.defines.PACIFICA_CONCRETE_HIGH = '';
-    else delete mat.defines.PACIFICA_CONCRETE_HIGH;
-    mat.customProgramCacheKey = () => 'pacifica_concrete_v1';
+    mat.customProgramCacheKey = () => 'pacifica_concrete_v2';
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPcDetail = this.uniforms[DETAIL];
-      shader.uniforms.uPcCracks = this.uniforms[CRACKS];
-      shader.uniforms.uPcWear = this.uniforms[WEAR];
+      shader.uniforms.uPcMarks = this.uniforms[MARKS];
       shader.uniforms.uPcMurals = this.uniforms[PAINT];
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', VERTEX_PARS)
@@ -406,8 +327,6 @@ export class PacificaConcrete {
     // Grain and saw cuts share the normal map; the cuts stay visible through the albedo map
     mat.normalScale.copy(normalScale).multiplyScalar(kind === 'coping' ? 0.55 : 0.12);
     mat.color.copy(color);
-    if (kind === 'concrete') mat.color.multiply(new THREE.Color(0.86, 0.9, 0.93));
-    if (mat.defines) delete mat.defines.PACIFICA_CONCRETE_HIGH;
     mat.customProgramCacheKey = THREE.Material.prototype.customProgramCacheKey;
     mat.onBeforeCompile = THREE.Material.prototype.onBeforeCompile;
     mat.needsUpdate = true;
