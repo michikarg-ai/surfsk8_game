@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ParkSurface, SurfaceSample } from './ParkSurface';
+import { FAROL_FEATURES, FAROL_ROAD, isFarolLaunchZone, roadGradeY, roadToWorld, worldToRoad } from '../world/FarolRoad';
 import { t } from '../i18n/i18n';
 import { getBoardById, getSelectedBoardId, SurfBoardSpec } from '../config/SurfBoards';
 import { getSavedTruckFeel, type TruckFeelPreset } from '../config/TruckFeel';
@@ -66,6 +67,14 @@ const ROLLING_RESISTANCE = 0.30;
 const AIR_DRAG = 0.014;
 /** Hard speed cap (m/s, simulation speed — up to ~44 km/h on extreme downhill/pumptrack lines). */
 const MAX_SPEED = 12.2;
+/** Parks with their own top speed (m/s). Farol: 14.8, or 16.0 (~57 km/h) in Surf-Zone Overdrive. */
+const PARK_MAX_SPEED: Readonly<Record<string, number>> = { nazare_farol: 14.8 };
+/** Farol road: from this speed on, lips and roller crests throw the skater into the air by themselves. */
+const FAROL_LAUNCH_MIN_SPEED = 7.0;
+/** Farol road: share of the downhill motion an ollie keeps (0 = jumps off level ground, 1 = off the slope). */
+const FAROL_OLLIE_SLOPE_KEEP = 0.85;
+/** Farol road: turn rate in the air after such a launch (rad/s); the board follows the flight path. */
+const FAROL_AIR_STEER = 0.9;
 /** Below this speed the skater counts as standing still (pumping requires speed). */
 const STANDSTILL_SPEED = 0.4;
 /** Single standstill kick-push total animation duration (real seconds). */
@@ -308,6 +317,10 @@ export class SurfskateController {
   public indyGrabHold = 0;
   public indyGrabScored = false;
   private airLaunchedFromWall = false;
+  /** Airborne off a lip on the Farol road without an ollie: steering bends the flight, no spinning. */
+  private airFromRoadLip = false;
+  private readonly roadCoord = { s: 0, d: 0 };
+  private readonly roadPoint = { x: 0, z: 0, heading: 0 };
   private airLaunchHeight = 0;
   private airLaunchSpeed = 0;
   private prevIndyInput = false;
@@ -385,7 +398,8 @@ export class SurfskateController {
 
   /** Top speed cap (m/s), boosted by +8% during Surf-Zone Overdrive (>= 80% Flow). */
   public get maxSpeedLimit(): number {
-    const base = this.isSurfZoneActive ? MAX_SPEED * 1.08 : MAX_SPEED;
+    const cap = PARK_MAX_SPEED[this.park.getParkId()] ?? MAX_SPEED;
+    const base = this.isSurfZoneActive ? cap * 1.08 : cap;
     return base * this.boardSpeedScale;
   }
 
@@ -682,6 +696,8 @@ export class SurfskateController {
     const slopeMag = Math.hypot(slopeX, slopeZ);
     const h0 = this.currentSurface.height;
     const isPumptrack = this.currentSurface.zoneName === 'Pacifica Pumptrack';
+    const isRollers = this.currentSurface.zoneName === 'Estrada Pump Rollers';
+    const onFarolHill = this.isOnFarolHill();
     const isOnWall = h0 >= 0.18 || slopeMag >= (isPumptrack ? 0.10 : 0.12);
     const isBraking = Boolean(input.brake);
     const isCrouching = input.compressCrouch;
@@ -755,7 +771,7 @@ export class SurfskateController {
         this.truckPreset === 'smooth' ? 0.78 : this.truckPreset === 'balanced' ? 1.0 : 1.28;
 
       // ---- 4a. SNAP trick (F at the top of a wall) & Smart 1-Button Context Trick (C) ----
-      this.updateSnapWindow(h0, grade, slopeMag);
+      this.updateSnapWindow(h0, grade, slopeMag, onFarolHill ? this.farolRoadY() : 0);
       this.updateAvailableContextTrick(slopeMag);
       const contextPressed = Boolean(input.contextTrick) && !this.prevContextTrick;
       this.prevContextTrick = Boolean(input.contextTrick);
@@ -1031,8 +1047,8 @@ export class SurfskateController {
         const normQuality = (compressQuality - 0.55) / 0.45;
         const wallSurge =
           THREE.MathUtils.lerp(0.68, 0.90, normQuality) * (isPumptrack ? 1.25 : 1.0) * this.pumpScale;
-        this.wallPumpCooldown = isPumptrack ? 0.55 : 1.05;
-        this.perfectPumpCooldown = Math.max(this.perfectPumpCooldown, isPumptrack ? 0.85 : 1.2);
+        this.wallPumpCooldown = isPumptrack || isRollers ? 0.55 : 1.05;
+        this.perfectPumpCooldown = Math.max(this.perfectPumpCooldown, isPumptrack || isRollers ? 0.85 : 1.2);
         this.wallPumpCue = 'none';
         this.isRollingDownslope = false;
         this.prevWallPumpCue = 'none';
@@ -1102,8 +1118,8 @@ export class SurfskateController {
           sinT < -0.08 &&
           (compressPressed || apexDropPump)
         ) {
-          this.perfectPumpCooldown = isPumptrack ? 0.85 : 2.5;
-          this.wallPumpCooldown = Math.max(this.wallPumpCooldown, isPumptrack ? 0.55 : 1.0);
+          this.perfectPumpCooldown = isPumptrack || isRollers ? 0.85 : 2.5;
+          this.wallPumpCooldown = Math.max(this.wallPumpCooldown, isPumptrack || isRollers ? 0.55 : 1.0);
           this.triggerWallPumpBoost(
             (isPumptrack ? 0.95 : 0.72) * this.pumpScale,
             0.9,
@@ -1141,6 +1157,7 @@ export class SurfskateController {
         this.kickPushElapsed = 0;
         this.kickPushSoundFired = false;
         this.cancelGroundTricks();
+        this.airFromRoadLip = false;
         this.airLaunchedFromWall = isOnWall;
         this.airLaunchHeight = h0;
         this.airLaunchSpeed = this.speed;
@@ -1155,7 +1172,10 @@ export class SurfskateController {
         // - Flat ground: base pop 2.55 m/s (with crouch up to 3.05 m/s)
         // - Wall/lip launch: ramp boost factor 0.78 with controlled pop
         const wallBase = isWallPop ? 3.1 : 2.55;
-        const rampLaunchBoost = this.speed * Math.max(0, sinT) * 0.78;
+        const rampLaunchBoost =
+          onFarolHill && sinT < 0
+            ? this.speed * sinT * FAROL_OLLIE_SLOPE_KEEP // otherwise a 17 degree hill turns every ollie into a 27 m flight
+            : this.speed * Math.max(0, sinT) * 0.78;
         const compressionPop = this.compression * (isWallPop ? 0.75 : 0.50);
         const vy = (wallBase + compressionPop) * this.boardPopScale + rampLaunchBoost;
 
@@ -1224,6 +1244,8 @@ export class SurfskateController {
         this.position.y = this.currentSurface.height;
         this.pitchAngle = Math.atan(grade) * 0.72;
 
+        if (onFarolHill && !isCrouching && !isBraking) this.tryFarolLipLaunch();
+
         // Controlled mini-air crest pop if hitting a sharp pumptrack roller crest uncompressed at top speed
         // (holding Down/Compress keeps wheels 100% glued and pumping!)
         if (
@@ -1240,6 +1262,7 @@ export class SurfskateController {
           this.airTime = 0;
           this.airRotation = 0;
           this.maxAirHeight = 0;
+          this.airFromRoadLip = false;
           this.airLaunchedFromWall = false;
           this.airLaunchHeight = this.position.y;
           this.airLaunchSpeed = this.speed;
@@ -1272,8 +1295,13 @@ export class SurfskateController {
       this.position.addScaledVector(this.velocity, simDt);
       this.constrainToParkBounds(clampedDt);
 
-      const airSpinRate = -rawSteer * 4.1;
+      const airSpinRate = -rawSteer * (this.airFromRoadLip ? FAROL_AIR_STEER : 4.1);
       this.heading += airSpinRate * clampedDt;
+      if (this.airFromRoadLip) {
+        const vHoriz = Math.hypot(this.velocity.x, this.velocity.z);
+        this.velocity.x = -Math.sin(this.heading) * vHoriz;
+        this.velocity.z = -Math.cos(this.heading) * vHoriz;
+      }
       this.airRotation += Math.abs(airSpinRate * clampedDt);
 
       this.currentSurface = this.park.sample(this.position.x, this.position.z);
@@ -1324,7 +1352,8 @@ export class SurfskateController {
       if (this.position.y <= this.currentSurface.height && this.velocity.y <= 0) {
         this.position.y = this.currentSurface.height;
         this.isGrounded = true;
-        this.ollieCooldown = 0.40; // Short cooldown after landing to prevent bunny-hop spam
+        // Short cooldown after landing to prevent bunny-hop spam (a roller float is no ollie: next lip comes fast)
+        this.ollieCooldown = this.airFromRoadLip ? 0.05 : 0.4;
 
         // Keep only the velocity component tangent to the landing surface
         const n = this.currentSurface.normal;
@@ -1420,6 +1449,51 @@ export class SurfskateController {
     this.prevSinT = currentGrade / Math.sqrt(1 + currentGrade * currentGrade);
   }
 
+  private isOnFarolHill(): boolean {
+    return this.position.z < FAROL_ROAD.sEnd && this.park.getParkId() === 'nazare_farol';
+  }
+
+  /** Height of the bare road beside the skater on the Farol hill. */
+  private farolRoadY(): number {
+    return roadGradeY(worldToRoad(this.position.x, this.position.z, this.roadCoord).s);
+  }
+
+  /**
+   * Farol road: leave the ground when the surface drops away faster than the skater can fall
+   * (ramp lips, cab roof, roller crests at speed). Crouching keeps the wheels down.
+   */
+  private tryFarolLipLaunch(): void {
+    if (this.speed < FAROL_LAUNCH_MIN_SPEED || this.ollieCooldown > 0) return;
+    if (this.snapActive || this.bertSlideActive || this.laybackActive || this.reverseActive) return;
+    const { s, d } = worldToRoad(this.position.x, this.position.z, this.roadCoord);
+    if (!isFarolLaunchZone(s, d)) return;
+
+    const fx = -Math.sin(this.heading);
+    const fz = -Math.cos(this.heading);
+    const { x, y, z } = this.position;
+    const climb = (y - this.park.evaluateHeight(x - fx * 0.35, z - fz * 0.35)) / 0.35;
+    const vHoriz = this.speed / Math.sqrt(1 + climb * climb);
+    const vy = vHoriz * climb;
+    const airGap = (t: number): number =>
+      y + vy * t - 0.5 * GRAVITY * t * t - this.park.evaluateHeight(x + fx * vHoriz * t, z + fz * vHoriz * t);
+    if (airGap(0.05) < 0.01 || airGap(0.24) < 0.25) return;
+
+    this.isGrounded = false;
+    this.airFromRoadLip = true;
+    this.airLaunchedFromWall = true; // real air: Indy grabs allowed
+    this.airTime = 0;
+    this.airRotation = 0;
+    this.maxAirHeight = 0;
+    this.airLaunchHeight = y;
+    this.airLaunchSpeed = this.speed;
+    this.indyGrabActive = false;
+    this.indyGrabHold = 0;
+    this.indyGrabScored = false;
+    this.indyGrabAmount = 0;
+    this.indyGrabReady = false;
+    this.velocity.set(fx * vHoriz, vy, fz * vHoriz);
+  }
+
   /** Signed grade (dh/ds) along the current heading, sampled from the raw heightfield. */
   private computeGradeAlongHeading(): number {
     const fx = -Math.sin(this.heading);
@@ -1445,13 +1519,14 @@ export class SurfskateController {
   }
 
   /** Is the skater near the top of a wall? Returns the snap window state. */
-  private updateSnapWindow(h: number, grade: number, slopeMag: number): void {
+  private updateSnapWindow(height: number, grade: number, slopeMag: number, baseY: number): void {
+    const h = height - baseY; // on the Farol hill: height above the road, not above the sea
     const atLip = this.currentSurface.isNearCoping && h >= 0.55 && grade >= -0.25;
     if (!atLip && (h < 0.55 || slopeMag < 0.18 || grade < -0.25)) {
       this.snapWindow = 'NONE';
       return;
     }
-    const top = this.estimateLocalWallTop();
+    const top = this.estimateLocalWallTop() - baseY;
     const inTopZone = atLip || h >= top * 0.6 || top - h < 0.5;
     if (!inTopZone) {
       this.snapWindow = 'NONE';
@@ -1593,9 +1668,10 @@ export class SurfskateController {
     onManeuver: (ev: ManeuverEvent) => void
   ): void {
     const isPumptrack = this.currentSurface.zoneName === 'Pacifica Pumptrack';
-    const baseCap = isPumptrack ? PUMPTRACK_MAX_PUMP_SPEED : MAX_PUMP_SPEED;
+    const isRollers = this.currentSurface.zoneName === 'Estrada Pump Rollers';
+    const baseCap = isRollers ? PARK_MAX_SPEED.nazare_farol : isPumptrack ? PUMPTRACK_MAX_PUMP_SPEED : MAX_PUMP_SPEED;
     const pumpCap = baseCap * this.boardSpeedScale;
-    const taperStart = (isPumptrack ? 8.2 : 5.0) * this.boardSpeedScale;
+    const taperStart = (isRollers ? 10.0 : isPumptrack ? 8.2 : 5.0) * this.boardSpeedScale;
     const highSpeedTaper = THREE.MathUtils.clamp(
       1 - (Math.max(0, this.speed - taperStart) / Math.max(0.5, pumpCap - taperStart)) * 0.65,
       0.35,
@@ -2058,6 +2134,19 @@ export class SurfskateController {
       : Number.isFinite(this.heading)
       ? this.heading
       : this.spawnHeading;
+
+    if (this.park.getParkId() === 'nazare_farol' && rawZ < FAROL_ROAD.sEnd) {
+      // The general search wants flat ground near height 0; on the hill go back onto the open road instead
+      const { s, d } = worldToRoad(rawX, rawZ, this.roadCoord);
+      const { truck, rescueGap } = FAROL_FEATURES;
+      const rs = THREE.MathUtils.clamp(s, -108.0, FAROL_ROAD.sEnd);
+      let rd = THREE.MathUtils.clamp(d, -3.2, 3.2);
+      if (rs > truck.plankS0 - 4 && rs < truck.exitS + 1) rd = -2.6; // lane beside the truck
+      else if (rs > rescueGap.takeoffS0 - 4 && rs < rescueGap.landingS1 + 1) rd = 2.6; // lane beside the jet-ski
+      const p = roadToWorld(rs, rd);
+      const surface = this.park.sample(p.x, p.z);
+      return { pos: new THREE.Vector3(p.x, surface.height, p.z), surface, heading: p.heading };
+    }
 
     const directSurface = this.isSafeRecoverySpot(rawX, rawZ, 0.25, true);
     if (directSurface) {
@@ -2556,7 +2645,44 @@ export class SurfskateController {
     this.flowMeter = Math.min(100, this.flowMeter + 15 * dt);
   }
 
+  /** Keep the skater on the bent Farol road: slide along the edge and turn to follow the road. */
+  private constrainToFarolRoad(dt: number): boolean {
+    const { s, d } = worldToRoad(this.position.x, this.position.z, this.roadCoord);
+    const t = THREE.MathUtils.clamp((s - 19.0) / 10.0, 0, 1);
+    const half = FAROL_ROAD.corridorHalfWidth + 4.3 * t * t * (3 - 2 * t);
+    const side = d > half ? 1 : d < -half ? -1 : 0;
+    const atTop = s < -110.0;
+    if (side === 0 && !atTop) return false;
+
+    const p = roadToWorld(Math.max(-110.0, s), side === 0 ? d : side * half, this.roadPoint);
+    this.position.x = p.x;
+    this.position.z = p.z;
+    // Heading relative to the road: 0 = downhill, + = towards +d
+    const rel = this.normalizeAngleDiff(this.heading - p.heading);
+    if (!this.isGrounded) {
+      const nx = -Math.cos(p.heading) * side;
+      const nz = Math.sin(p.heading) * side;
+      const vOut = this.velocity.x * nx + this.velocity.z * nz;
+      if (vOut > 0) {
+        this.velocity.x -= vOut * nx;
+        this.velocity.z -= vOut * nz;
+      }
+    }
+    if (side !== 0) {
+      // Peel off the edge at a shallow angle, downhill or uphill, whichever the skater was going
+      const downhill = Math.abs(rel) <= Math.PI / 2;
+      const target = downhill ? -side * 0.22 : Math.PI + side * 0.22;
+      const diff = this.normalizeAngleDiff(target - rel);
+      this.heading += Math.sign(diff) * Math.min(Math.abs(diff), 4.5 * dt);
+    } else if (Math.abs(rel) > Math.PI / 2) {
+      this.heading -= Math.sign(rel) * Math.min(Math.abs(rel), 4.5 * dt);
+    }
+    this.sprayIntensity = 1.0;
+    return true;
+  }
+
   private constrainToParkBounds(dt = 0.016): boolean {
+    if (this.isOnFarolHill()) return this.constrainToFarolRoad(dt);
     if (this.park.getParkId() !== 'im_gefilde') {
       const bounds = this.park.getBounds();
       if (bounds) {
@@ -2575,8 +2701,8 @@ export class SurfskateController {
 
         let maxX = baseMaxX;
         if (isNazare) {
-          // Corridor widens smoothly from ±10.3m along Estrada do Farol to ±14.6m in Fortress Plaza,
-          // funnels cleanly through the 4.8m open Fort stone archway (z in [50.0..56.0], ±2.05m),
+          // (The hill above z = 20 is handled by constrainToFarolRoad.)
+          // Corridor widens smoothly to ±14.6m in Fortress Plaza, funnels cleanly through the 4.8m open Fort stone archway (z in [50.0..56.0], ±2.05m),
           // and opens back up to ±10.6m inside the enclosed Fort Courtyard Skate Pool (z > 56.0)!
           const z = this.position.z;
           let halfCorridor: number;
@@ -2600,10 +2726,6 @@ export class SurfskateController {
           }
           minX = -halfCorridor;
           maxX = halfCorridor;
-          // Ensure full Cliffside Sky-Deck High-Line (x in [-9.8, -6.5], z in [-67.5, -41.5]) is 100% skateable with zero invisible wall
-          if (z >= -67.5 && z <= -41.5) {
-            minX = Math.min(minX, -9.85);
-          }
         } else if (isPacifica) {
           // Smoothly open the East Plaza bay in front of Pacifica_TacoTruck (37.8, -24.5)
           const z = this.position.z;

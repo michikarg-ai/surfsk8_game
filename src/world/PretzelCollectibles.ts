@@ -4,6 +4,7 @@ import { SurfAudio } from '../audio/SurfAudio';
 import { ParkSurface } from '../physics/ParkSurface';
 import { track } from '@vercel/analytics';
 import { t } from '../i18n/i18n';
+import { roadToWorld } from './FarolRoad';
 
 export interface PretzelConfig {
   id: number;
@@ -113,6 +114,7 @@ export class PretzelCollectibles {
     { id: 5, name: 'SE Deep Bowl', position: new THREE.Vector3(12.8, 3.10, 21.8) },
   ];
 
+  /** Road coordinates of the Farol road: x = metres sideways, z = metres along (see FarolRoad.ts). */
   private static readonly NAZARE_SPOTS_XZ: ReadonlyArray<{
     id: number;
     name: string;
@@ -120,8 +122,8 @@ export class PretzelCollectibles {
     z: number;
     yOffset?: number;
   }> = [
-    { id: 1, name: 'Upper East Quarterpipe', x: 7.8, z: -90.0, yOffset: 0.78 },
-    { id: 2, name: 'Upper West Quarterpipe', x: -7.8, z: -72.0, yOffset: 0.78 },
+    { id: 1, name: 'Upper East Quarterpipe', x: 7.8, z: -91.0, yOffset: 0.78 },
+    { id: 2, name: 'Upper West Quarterpipe', x: -7.8, z: -77.0, yOffset: 0.78 },
     { id: 3, name: 'Mid-Hill Surf Van Kicker', x: 7.0, z: -36.0, yOffset: 0.75 },
     { id: 4, name: 'Lower West Quarterpipe', x: -7.8, z: 0.0, yOffset: 0.78 },
     { id: 5, name: 'Forte de São Miguel Bowl', x: 0.0, z: 45.2, yOffset: 0.80 },
@@ -1140,9 +1142,10 @@ export class PretzelCollectibles {
       PretzelCollectibles.NAZARE_SPOTS_XZ.forEach((spot, idx) => {
         const item = this.items[idx];
         if (!item) return;
-        const groundY = parkSurface ? parkSurface.sample(spot.x, spot.z).height : 0;
+        const p = roadToWorld(spot.z, spot.x);
+        const groundY = parkSurface ? parkSurface.sample(p.x, p.z).height : 0;
         item.name = spot.name;
-        item.basePos.set(spot.x, groundY + (spot.yOffset ?? 0.72), spot.z);
+        item.basePos.set(p.x, groundY + (spot.yOffset ?? 0.72), p.z);
         item.container.position.copy(item.basePos);
       });
     } else {

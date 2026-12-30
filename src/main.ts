@@ -23,6 +23,13 @@ import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
 import { NazareBigWaves } from './world/NazareBigWaves';
 import { createFarolPlazaLife, FarolPlazaLifeHandle } from './world/FarolPlazaLife';
 import { createFarolAtmosphere, FarolAtmosphereHandle } from './world/FarolAtmosphere';
+import { FAROL_FEATURES, FAROL_ROAD, roadBankY, roadGradeY, roadToWorld, worldToRoad } from './world/FarolRoad';
+import {
+  createFarolDownhillRace,
+  farolRaceFinishText,
+  FarolDownhillRaceHandle,
+} from './world/FarolDownhillRace';
+import { createFarolWaveBurst, FarolWaveBurstHandle } from './world/FarolWaveBurst';
 import { createFarolEventsAndQuest, FarolEventsHandle } from './world/FarolEventsAndQuest';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
@@ -79,11 +86,14 @@ class SurfskateMunichGame {
   private farolPlazaLife: FarolPlazaLifeHandle | null = null;
   public farolAtmosphere: FarolAtmosphereHandle | null = null;
   public farolEvents: FarolEventsHandle | null = null;
+  public farolRace: FarolDownhillRaceHandle | null = null;
+  public farolWaveBurst: FarolWaveBurstHandle | null = null;
   private farolSkyDeckCooldown = 0;
   private farolRescueGapCooldown = 0;
   private farolRescueTakeoffArmed = false;
   private farolRescueGapPassedOver = false;
   private farolCabRoofCooldown = 0;
+  private readonly farolRoadCoord = { s: 0, d: 0 };
   public scooterRider: ScooterRiderNPC;
   public hotSpotZone: HotSpotZone;
   public parkCrew: ParkCrewEncounters;
@@ -438,8 +448,9 @@ class SurfskateMunichGame {
     } else if (parkId === 'dogtown_pool') {
       this.controller.setSpawn(12.6, -7.2, 2.35);
     } else if (parkId === 'nazare_farol') {
-      // High top of extended Estrada do Farol (y ≈ +16.56m) facing straight downhill (+Z, heading = Math.PI) toward Forte de São Miguel Arcanjo
-      this.controller.setSpawn(0.0, -106.0, Math.PI);
+      // Village street at the top of Estrada do Farol, facing down the road
+      const top = roadToWorld(FAROL_ROAD.sSpawn, 0);
+      this.controller.setSpawn(top.x, top.z, top.heading);
     } else {
       this.controller.setSpawn(15.2, 4.2, 1.38);
     }
@@ -913,6 +924,10 @@ class SurfskateMunichGame {
           this.farolEvents.dispose();
           this.farolEvents = null;
         }
+        this.farolRace?.dispose();
+        this.farolRace = null;
+        this.farolWaveBurst?.dispose();
+        this.farolWaveBurst = null;
       }
 
       if (!this.farolPlazaLife) {
@@ -926,29 +941,36 @@ class SurfskateMunichGame {
       }
 
       if (!this.farolAtmosphere) {
+        const { speedTrap } = FAROL_FEATURES;
+        const trapScreen = roadToWorld(speedTrap.s - 0.2, speedTrap.d);
         this.farolAtmosphere = createFarolAtmosphere({
           scene: this.scene,
           renderer: this.renderer,
           sampleGroundY,
           lighthousePos: new THREE.Vector3(-3.40, 12.15, 79.50),
           speedTrapPos: {
-            x: 6.15,
-            y: 8.644,
-            z: -27.70,
-            triggerZ: -27.5,
+            x: trapScreen.x,
+            y:
+              roadGradeY(speedTrap.s) + roadBankY(speedTrap.s, speedTrap.d) + speedTrap.screenAboveRoad,
+            z: trapScreen.z,
+            yaw: trapScreen.heading,
+            triggerS: speedTrap.s,
             width: 1.06,
             height: 0.62,
           },
-          flagPositions: [
-            { x: -6.30, z: -98.0, style: 'contest' },
-            { x: 6.30, z: -80.0, style: 'warning' },
-            { x: -6.30, z: -66.8, style: 'contest' },
-            { x: 6.30, z: -46.0, style: 'warning' },
-            { x: -6.30, z: -26.5, style: 'contest' },
-            { x: 6.30, z: -6.5, style: 'warning' },
-            { x: -6.30, z: 9.5, style: 'contest' },
-            { x: 6.30, z: 23.0, style: 'warning' },
-          ],
+          // [d, s] road coordinates, alternating sides of the road
+          flagPositions: (
+            [
+              [-6.3, -98.0, 'contest'],
+              [6.3, -80.0, 'warning'],
+              [-6.3, -69.5, 'contest'],
+              [6.3, -46.0, 'warning'],
+              [-6.3, -26.5, 'contest'],
+              [6.3, -6.5, 'warning'],
+              [-6.3, 9.5, 'contest'],
+              [6.3, 23.0, 'warning'],
+            ] as const
+          ).map(([d, s, style]) => ({ ...roadToWorld(s, d), style })),
           onSpeedTrapTriggered: (kmh, isRecord) => {
             if (!this.isGameplayActive()) return;
             const rounded = Math.round(kmh);
@@ -977,27 +999,11 @@ class SurfskateMunichGame {
           questAnchor: { x: 8.6, z: 45.2 },
           photographerPos: { x: 9.2, z: 46.8 },
           zones: {
-            cabRoof: {
-              x: 2.35,
-              zMin: -44.2,
-              zMax: -40.0,
-              halfWidth: 1.45,
-              minHeightAboveRoad: 1.65,
-              minSpeedKmh: 28,
-            },
             fortPool: {
               centerX: 0.0,
               centerZ: 65.5,
               radiusX: 7.8,
               radiusZ: 6.8,
-            },
-            rescueGap: {
-              x: -2.65,
-              z: -11.75,
-              radiusX: 2.2,
-              radiusZ: 7.8,
-              minAirHeight: 0.40,
-              minAirTimeSec: 0.18,
             },
           },
           onSwellStateChange: (state) => {
@@ -1035,6 +1041,38 @@ class SurfskateMunichGame {
           },
         });
       }
+
+      if (!this.farolRace) {
+        this.farolRace = createFarolDownhillRace({
+          scene: this.scene,
+          sampleGroundY,
+          onStart: () => this.audio.playManeuverChime(),
+          onCheckpoint: () => this.audio.playPretzelPickup(false),
+          onFinish: (result) => {
+            const pts = result.points * (this.farolEvents?.getScoreMultiplier() ?? 1);
+            this.hud.awardBonusPoints(pts, farolRaceFinishText(result, pts), 'trick');
+            this.progression.recordSessionScore(this.hud.totalScore);
+            this.syncProgressionUI();
+            this.audio.playPretzelPickup(result.medal === 'gold' || result.isNewBest);
+          },
+        });
+      }
+
+      if (!this.farolWaveBurst) {
+        this.farolWaveBurst = createFarolWaveBurst({
+          scene: this.scene,
+          sampleGroundY,
+          quality: this.effectiveQuality,
+          onBuildUp: (leadSec, nearness) => this.audio.playWaveBreak(leadSec, nearness),
+          onShower: () => {
+            const pts = 300 * (this.farolEvents?.getScoreMultiplier() ?? 1);
+            this.hud.awardBonusPoints(pts, t('farol.waveShower', { pts: formatNum(pts) }));
+            this.controller.flowMeter = Math.min(100, this.controller.flowMeter + 25);
+            this.progression.recordSessionScore(this.hud.totalScore);
+            this.syncProgressionUI();
+          },
+        });
+      }
     } else {
       if (this.farolPlazaLife) {
         this.farolPlazaLife.dispose();
@@ -1048,6 +1086,10 @@ class SurfskateMunichGame {
         this.farolEvents.dispose();
         this.farolEvents = null;
       }
+      this.farolRace?.dispose();
+      this.farolRace = null;
+      this.farolWaveBurst?.dispose();
+      this.farolWaveBurst = null;
     }
     this.farolSkyDeckCooldown = 0;
     this.farolRescueGapCooldown = 0;
@@ -1434,6 +1476,7 @@ class SurfskateMunichGame {
     this.worldScene.setQuality(q);
     this.pacificaDressing.setQuality(q);
     this.skaterVisuals.setQuality(q);
+    this.farolWaveBurst?.setQuality(q);
     if (this.landingPage) {
       this.landingPage.setQuality(q);
     }
@@ -1464,6 +1507,8 @@ class SurfskateMunichGame {
     this.dogtownNeighbor.resetSession();
     this.farolEvents?.resetSession();
     this.farolAtmosphere?.resetSpeedTrap();
+    this.farolRace?.resetSession();
+    this.farolWaveBurst?.resetSession();
     this.farolSkyDeckCooldown = 0;
     this.farolRescueGapCooldown = 0;
     this.farolRescueTakeoffArmed = false;
@@ -2101,6 +2146,7 @@ class SurfskateMunichGame {
     this.worldScene.update(timeSec);
     this.skaterVisuals.update(dt, this.controller);
     this.pretzels.update(dt, this.controller.position);
+    this.flowLine.quietDropOut = this.farolRace?.isRunning() ?? false;
     this.flowLine.update(dt, timeSec, this.controller);
     this.tutorial.update(realDt, this.controller, input);
     const helpModalEl = document.getElementById('help-modal');
@@ -2392,21 +2438,34 @@ class SurfskateMunichGame {
         this.farolAtmosphere.update(timeSec, dt, skaterPos, speedKmh, farolSwellIntensity);
       }
 
+      const isScoringPlay = isGameplayActive && !isPractice && !isChefBriefingPaused;
+      this.farolRace?.update(timeSec, dt, skaterPos, {
+        isActive: isScoringPlay,
+        isBailing: this.controller.isBailing,
+      });
+      this.nazareBigWaves.setNight(this.worldScene.mode === 'night');
+      this.farolWaveBurst?.update(dt, skaterPos, {
+        isActive: isScoringPlay,
+        isBailing: this.controller.isBailing,
+        isNight: this.worldScene.mode === 'night',
+        swellIntensity: farolSwellIntensity,
+      });
+
       // Nazaré Farol Wave 2 & 3 Bonus Obstacle & Cover Shot Detectors
       if (isGameplayActive && !isPractice) {
         if (this.controller.isBailing) {
           this.farolRescueTakeoffArmed = false;
           this.farolRescueGapPassedOver = false;
         } else {
-          // 1. Rescue Jet-Ski Gap (Takeoff [-19.5..-15.5] -> Trailer Gap [-15.5..-8.0] -> Landing [-8.0..-4.0])
-          if (
-            skaterPos.x >= -4.1 &&
-            skaterPos.x <= -1.2 &&
-            skaterPos.z >= -19.8 &&
-            skaterPos.z <= -14.5
-          ) {
+          const { s, d } = worldToRoad(skaterPos.x, skaterPos.z, this.farolRoadCoord);
+          const aboveRoad = skaterPos.y - roadGradeY(s) - roadBankY(s, d);
+          const { rescueGap, skyDeck, truck } = FAROL_FEATURES;
+
+          // 1. Rescue Jet-Ski Gap: takeoff ramp, over the trailer, land on or after the landing ramp
+          const gapOffset = Math.abs(d - rescueGap.d);
+          if (gapOffset <= 1.45 && s >= rescueGap.takeoffS0 - 0.3 && s <= rescueGap.takeoffS1 + 1.0) {
             this.farolRescueTakeoffArmed = true;
-          } else if (skaterPos.z < -23.0 || skaterPos.z > 0.0 || Math.abs(skaterPos.x + 2.65) > 5.0) {
+          } else if (s < rescueGap.takeoffS0 - 3.5 || s > rescueGap.landingS1 + 12.0 || gapOffset > 5.0) {
             this.farolRescueTakeoffArmed = false;
             this.farolRescueGapPassedOver = false;
           }
@@ -2414,10 +2473,9 @@ class SurfskateMunichGame {
           if (
             this.farolRescueTakeoffArmed &&
             !this.controller.isGrounded &&
-            skaterPos.x >= -4.4 &&
-            skaterPos.x <= -0.9 &&
-            skaterPos.z >= -15.5 &&
-            skaterPos.z <= -7.5
+            gapOffset <= 1.75 &&
+            s >= rescueGap.landingS0 - 2.0 &&
+            s <= rescueGap.landingS0 + 0.5
           ) {
             this.farolRescueGapPassedOver = true;
           }
@@ -2425,10 +2483,7 @@ class SurfskateMunichGame {
           if (
             this.controller.isGrounded &&
             this.farolRescueGapPassedOver &&
-            skaterPos.x >= -4.6 &&
-            skaterPos.x <= -0.7 &&
-            skaterPos.z >= -8.5 &&
-            skaterPos.z <= -1.5 &&
+            s >= rescueGap.landingS0 - 0.5 &&
             this.farolRescueGapCooldown <= 0
           ) {
             const pts = 750 * farolSwellMult;
@@ -2442,39 +2497,34 @@ class SurfskateMunichGame {
             this.farolEvents?.notifyRescueGap();
           }
 
-          // 2. Cliffside Sky-Deck High-Line (x in [-9.8, -6.5], z in [-60.5, -48.0], elevated +1.68m above road)
+          // 2. Cliffside Sky-Deck High-Line (elevated +1.68m above the road)
           if (
             this.farolSkyDeckCooldown <= 0 &&
-            skaterPos.x >= -9.85 &&
-            skaterPos.x <= -6.4 &&
-            skaterPos.z >= -60.5 &&
-            skaterPos.z <= -48.0
+            d >= skyDeck.d0 - 0.25 &&
+            d <= skyDeck.d1 + 0.2 &&
+            s >= skyDeck.deckS0 &&
+            s <= skyDeck.deckS1 &&
+            aboveRoad >= 1.2
           ) {
-            const roadCenterY = this.parkSurface.sample(0.0, skaterPos.z).height;
-            if (skaterPos.y - roadCenterY >= 1.20) {
-              const pts = 1000 * farolSwellMult;
-              this.farolSkyDeckCooldown = 6.0;
-              this.hud.awardBonusPoints(pts, `🌉 SKYLINE TRANSFER! +${formatNum(pts)}`);
-              this.progression.recordSessionScore(this.hud.totalScore);
-              this.syncProgressionUI();
-              this.audio.playManeuverChime();
-            }
+            const pts = 1000 * farolSwellMult;
+            this.farolSkyDeckCooldown = 6.0;
+            this.hud.awardBonusPoints(pts, `🌉 SKYLINE TRANSFER! +${formatNum(pts)}`);
+            this.progression.recordSessionScore(this.hud.totalScore);
+            this.syncProgressionUI();
+            this.audio.playManeuverChime();
           }
 
-          // 3. Pickup Cab Roof Jump Detection (x in [1.1, 3.6], z in [-43.5, -40.5], y_rel >= 1.7m, >= 28 km/h)
+          // 3. Pickup Cab Roof Jump (y_rel >= 1.65m, >= 28 km/h)
           if (
             this.farolCabRoofCooldown <= 0 &&
             speedKmh >= 28 &&
-            skaterPos.x >= 1.1 &&
-            skaterPos.x <= 3.6 &&
-            skaterPos.z >= -43.5 &&
-            skaterPos.z <= -40.5
+            Math.abs(d - truck.d) <= 1.3 &&
+            s >= truck.cabDeckS0 - 0.6 &&
+            s <= truck.cabDeckS1 + 1.2 &&
+            aboveRoad >= 1.65
           ) {
-            const roadLaneY = this.parkSurface.sample(-2.0, skaterPos.z).height;
-            if (skaterPos.y - roadLaneY >= 1.65) {
-              this.farolCabRoofCooldown = 3.0;
-              this.farolEvents?.notifyCabRoofJump(speedKmh);
-            }
+            this.farolCabRoofCooldown = 3.0;
+            this.farolEvents?.notifyCabRoofJump(speedKmh);
           }
 
           // 4. Air landing forward for Farol Cover Shot quest

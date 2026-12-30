@@ -15,6 +15,11 @@ Outputs:
   1. public/models/nazare_farol_game.glb    (Three.js Y-up game asset)
   2. public/models/nazare_farol_lidar.json  (exact matching ParkSurface heightfield)
 
+Road coordinates: everything along the hill is still designed on a straight road (tz = metres along
+the centreline, tx = metres sideways). warp_scene_to_world() bends the finished meshes into the
+S-shaped road at the very end and the LiDAR grid is sampled through the inverse of the same mapping.
+src/world/FarolRoad.ts is the TypeScript twin (check: node scripts/check_farol_road.mjs).
+
 Coordinate Convention:
   - Analytical height function is defined in Three.js world coordinates (tx, tz) -> ty (Y-up),
     with +X = East (Inland cliff), -X = West (Praia do Norte / Atlantic),
@@ -54,6 +59,7 @@ CUSTOM_RED_IRON = os.path.join(ROOT_DIR, "design", "red_iron.jpeg")
 # Park Dimensions & LiDAR Bounds (Three.js World Coordinates, meters)
 # Extended 160m steeper Estrada do Farol downhill corridor (-114m .. +50m)
 # ---------------------------------------------------------------------------
+# (road coordinates; the exported world grid is WORLD_* below)
 LIDAR_MIN_X = -18.0
 LIDAR_MAX_X = 18.0
 LIDAR_MIN_Z = -114.0
@@ -62,6 +68,14 @@ LIDAR_NX = 113  # ~0.321m X step
 LIDAR_NZ = 545  # ~0.353m Z step
 LIDAR_STEP_X = (LIDAR_MAX_X - LIDAR_MIN_X) / (LIDAR_NX - 1)
 LIDAR_STEP_Z = (LIDAR_MAX_Z - LIDAR_MIN_Z) / (LIDAR_NZ - 1)
+
+# World grid of nazare_farol_lidar.json: same cells as the road grid, extended so the bent road fits.
+# Nodes coincide with the road grid for z >= 20, so plaza and fort heights are unchanged.
+WORLD_PAD_WEST = 46   # cells
+WORLD_PAD_EAST = 2
+WORLD_MIN_X = LIDAR_MIN_X - WORLD_PAD_WEST * LIDAR_STEP_X
+WORLD_MAX_X = LIDAR_MAX_X + WORLD_PAD_EAST * LIDAR_STEP_X
+WORLD_NX = LIDAR_NX + WORLD_PAD_WEST + WORLD_PAD_EAST
 
 PLAYABLE_MIN_Z = -112.0
 PLAYABLE_MAX_Z = 75.5
@@ -85,9 +99,9 @@ FORT_POOL_DEPTH = 1.65
 # 7 Crisp Alternating CONCAVE Roadside Quarterpipes along Estrada do Farol
 # (side: +1 = East/Left downhill, -1 = West/Right downhill)
 QUARTERPIPE_SPECS = [
-    {"name": "QP_01_UpperEast",   "side":  1, "z_center": -90.0, "length": 8.2, "h": 1.68},
-    {"name": "QP_02_UpperWest",   "side": -1, "z_center": -72.0, "length": 8.2, "h": 1.72},
-    {"name": "QP_03_MidHighEast", "side":  1, "z_center": -56.5, "length": 8.2, "h": 1.76},
+    {"name": "QP_01_UpperEast",   "side":  1, "z_center": -91.0, "length": 8.2, "h": 1.68},
+    {"name": "QP_02_UpperWest",   "side": -1, "z_center": -77.0, "length": 8.2, "h": 1.72},
+    {"name": "QP_03_MidHighEast", "side":  1, "z_center": -65.0, "length": 8.2, "h": 1.76},
     {"name": "QP_04_MidWest",     "side": -1, "z_center": -36.0, "length": 8.4, "h": 1.76},
     {"name": "QP_05_MidLowEast",  "side":  1, "z_center": -18.0, "length": 8.4, "h": 1.80},
     {"name": "QP_06_LowerWest",   "side": -1, "z_center":   0.0, "length": 8.4, "h": 1.78},
@@ -102,15 +116,15 @@ QP_CONCAVE_EXP = 2.2  # h(u) = H * u^2.2 -> h'(0)=0, h''(u)>0 strictly concave, 
 # wooden ramp planks running up the rear tailgate, across the flatbed, AND up over the Cab Roof (Führerhaus)!
 ROAD_TRUCK_SPEC = {
     "x": 2.35,           # parked cleanly in one lane, leaving the opposite lane wide open to pass
-    "z": -44.0,          # mid-upper downhill straightaway
+    "z": -50.0,          # constant-grade mid slope between the two steep pitches
     "bed_h": 0.96,       # flatbed deck height above road asphalt
     "cab_h": 2.08,       # wooden launch deck right atop the cab roof (Führerhaus)!
     "half_w": 1.12,      # rideable ramp planks & flatbed half-width (2.24m wide!)
-    "plank_z0": -51.35,  # uphill road entry of rear tailgate wooden planks (4.7m -> ~11.5° smooth incline)
-    "plank_z1": -46.65,  # open rear tailgate lip meeting flatbed deck
-    "cab_ramp_z0": -45.65, # start of 2nd plank ramp climbing from flatbed up onto the Führerhaus roof
-    "cab_ramp_z1": -42.75, # top lip meeting cab roof deck (2.9m long -> ~21° smooth launch!)
-    "cab_deck_z1": -41.65, # front launch edge of Führerhaus roof deck!
+    "plank_z0": -57.35,  # uphill road entry of rear tailgate wooden planks (4.7m -> ~11.5° smooth incline)
+    "plank_z1": -52.65,  # open rear tailgate lip meeting flatbed deck
+    "cab_ramp_z0": -51.65, # start of 2nd plank ramp climbing from flatbed up onto the Führerhaus roof
+    "cab_ramp_z1": -48.75, # top lip meeting cab roof deck (2.9m long -> ~21° smooth launch!)
+    "cab_deck_z1": -47.65, # front launch edge of Führerhaus roof deck!
 }
 
 # Wave 2 (#139): Rescue Jet-Ski on 2-Wheel Galvanized Trailer + Wooden Gap Kicker & Landing ("RESCUE GAP!")
@@ -123,7 +137,7 @@ JETSKI_GAP_SPEC = {
     "takeoff_z1": -15.5,
     "takeoff_h": 1.15,
     "landing_z0": -8.0,
-    "landing_z1": -4.0,
+    "landing_z1": -2.0,
     "landing_h": 0.95,
 }
 
@@ -142,15 +156,15 @@ SKYDECK_SPEC = {
 # Wave 2 (#139): Roadside Speed-Trap Radar Gantry Post on the fastest steep downhill straightaway!
 SPEED_TRAP_SPEC = {
     "x": 6.15,
-    "z": -27.5,
+    "z": 7.0,            # bottom of the second steep pitch: the fastest spot of the hill
     "screen_h_above_road": 2.55,
-    "screen_z_face": -27.70,
+    "screen_z_face": 6.80,
 }
 
 # Wave 2 (#139): 3 Weathered Blue-and-White Portuguese Azulejo Tile Stone Markers beside Estrada do Farol
 AZULEJO_MARKERS = [
     (-6.0, -102.5,  0.18),
-    ( 6.2,  -64.0, -0.22),
+    ( 6.3,  -83.0, -0.22),
     ( 6.4,   24.5, -0.25),
 ]
 
@@ -211,6 +225,137 @@ PULLOUT_SPECS = [
 
 
 # ---------------------------------------------------------------------------
+# The road: bends, grades, banking, rollers (mirrored in src/world/FarolRoad.ts)
+# ---------------------------------------------------------------------------
+ROAD_S_TOP = -114.0
+ROAD_S_END = 20.0  # from here on road coordinates == world coordinates
+# (s start, s end, change of direction in rad; + turns towards +X)
+ROAD_BENDS = [(-101.0, -71.0, -0.42), (-70.5, -10.5, 0.84), (-10.5, 19.5, -0.42)]
+ROAD_GRADE_TOP = 0.06
+# (s start, s end, new grade)
+ROAD_GRADES = [
+    (-108.0, -94.0, 0.305),
+    (-67.0, -58.0, 0.20),
+    (-44.0, -37.0, 0.06),
+    (-22.0, -14.0, 0.305),
+    (6.0, 20.0, 0.0855274508),
+]
+ROAD_END_Y = 0.5053159884
+FRENET_LIMIT = 20.0
+BANK_GAIN = 2.9
+BANK_HALF = 7.5
+
+# Pump rollers on the breather: C2 bumps (1 - u^2)^3 across the asphalt
+ROLLER_CENTERS = [-37.5, -31.0, -24.5]
+ROLLER_HALF_LEN = 3.25
+ROLLER_H = 0.42
+
+# Village street at the top: pavement instead of rock wall (side, centre s, half length)
+STREET_SPECS = [(1, -104.5, 8.0), (-1, -103.5, 7.0)]
+
+# Whitewashed houses (road coordinates). d_front = facade line; the house extends away from the road.
+#   s, side, d_front, width along the road, depth, floors, trim colour, ridge along the road?
+HOUSE_SPECS = [
+    (-110.0,  1, 12.7, 6.2, 5.0, 2, "blue",   True),
+    (-103.2,  1, 12.7, 6.0, 5.0, 1, "yellow", True),
+    ( -96.9,  1, 12.7, 5.4, 5.0, 2, "blue",   False),
+    (-103.6, -1, 12.6, 6.4, 5.0, 1, "blue",   True),
+    ( -80.2,  1, 13.0, 6.4, 4.8, 1, "yellow", True),
+    ( -73.6,  1, 13.0, 5.0, 4.8, 2, "blue",   False),
+    (  -6.0,  1, 13.0, 6.4, 4.8, 2, "blue",   True),
+    (   1.6,  1, 13.0, 5.6, 4.8, 1, "yellow", True),
+]
+
+# Natural rock arch over the breather, on the big left bend
+ARCH_SPEC = {"s": -28.0, "half_span": 15.4, "rise": 11.6, "r_leg": 4.0, "r_top": 2.5, "clear_w": 11.5, "clear_h": 8.6}
+
+
+def smooth3(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _smooth3_integral(t):
+    c = np.clip(t, 0.0, 1.0)
+    return c * c * c * (1.0 - 0.5 * c) + np.maximum(np.asarray(t, dtype=np.float64) - 1.0, 0.0)
+
+
+def road_direction(s):
+    s = np.asarray(s, dtype=np.float64)
+    return sum(turn * smooth3((s - a) / (b - a)) for a, b, turn in ROAD_BENDS)
+
+
+def road_curvature(s):
+    s = np.asarray(s, dtype=np.float64)
+    k = np.zeros_like(s)
+    for a, b, turn in ROAD_BENDS:
+        t = np.clip((s - a) / (b - a), 0.0, 1.0)
+        k = k + turn * 6.0 * t * (1.0 - t) / (b - a)
+    return k
+
+
+_ROAD_STEP = 0.05
+_road_n = int(round((ROAD_S_END - ROAD_S_TOP) / _ROAD_STEP))
+_road_s = ROAD_S_END - np.arange(_road_n + 1) * _ROAD_STEP
+_road_mid = road_direction(_road_s[:-1] - 0.5 * _ROAD_STEP)
+_road_th = road_direction(_road_s)
+_road_x = np.concatenate([[0.0], -np.cumsum((np.sin(_road_th[:-1]) + 4 * np.sin(_road_mid) + np.sin(_road_th[1:])) * _ROAD_STEP / 6)])
+_road_z = ROAD_S_END + np.concatenate([[0.0], -np.cumsum((np.cos(_road_th[:-1]) + 4 * np.cos(_road_mid) + np.cos(_road_th[1:])) * _ROAD_STEP / 6)])
+
+
+def _road_centre(s):
+    """Centreline x, z, sin, cos for s <= ROAD_S_END (straight on above ROAD_S_TOP)."""
+    sc = np.maximum(s, ROAD_S_TOP)
+    i = np.clip(np.rint((ROAD_S_END - sc) / _ROAD_STEP).astype(np.int64), 0, _road_n)
+    e = sc - _road_s[i]
+    mid = road_direction(sc - 0.5 * e)
+    th = road_direction(sc)
+    over = np.minimum(s - ROAD_S_TOP, 0.0)
+    return (
+        _road_x[i] + e * np.sin(mid) + over * np.sin(th),
+        _road_z[i] + e * np.cos(mid) + over * np.cos(th),
+        np.sin(th),
+        np.cos(th),
+    )
+
+
+def road_to_world(s, d):
+    s, d = np.broadcast_arrays(np.asarray(s, dtype=np.float64), np.asarray(d, dtype=np.float64))
+    cx, cz, sn, cs = _road_centre(np.minimum(s, ROAD_S_END))
+    dn = np.clip(d, -FRENET_LIMIT, FRENET_LIMIT)
+    bent = s < ROAD_S_END
+    return np.where(bent, cx + dn * cs + (d - dn), d), np.where(bent, cz - dn * sn, s)
+
+
+def world_to_road(x, z):
+    x, z = np.broadcast_arrays(np.asarray(x, dtype=np.float64), np.asarray(z, dtype=np.float64))
+    s = np.minimum(z.copy(), ROAD_S_END)
+    d = np.zeros_like(s)
+    for _ in range(14):
+        cx, cz, sn, cs = _road_centre(s)
+        along = (x - cx) * sn + (z - cz) * cs
+        d = (x - cx) * cs - (z - cz) * sn
+        s = s + along / np.maximum(0.35, 1.0 - road_curvature(s) * d)
+    dn = np.clip(d, -FRENET_LIMIT, FRENET_LIMIT)
+    far = np.abs(d) > FRENET_LIMIT
+    s2 = s.copy()
+    for _ in range(14):
+        cx, cz, sn, cs = _road_centre(s2)
+        s2 = s2 + (z - (cz - dn * sn)) / (cs * np.maximum(0.35, 1.0 - road_curvature(s2) * dn))
+    cx, cz, sn, cs = _road_centre(s2)
+    d2 = dn + (x - cx - dn * cs)
+    straight = z >= ROAD_S_END
+    return np.where(straight, z, np.where(far, s2, s)), np.where(straight, x, np.where(far, d2, d))
+
+
+def road_bank_y(s, d):
+    """Banking (outside of the bend higher), added to every finished vertex and to the heightfield."""
+    s, d = np.broadcast_arrays(np.asarray(s, dtype=np.float64), np.asarray(d, dtype=np.float64))
+    fade = 1.0 - smooth3((np.abs(d) - 20.0) / 25.0)
+    return np.where(s < ROAD_S_END, -BANK_GAIN * road_curvature(s) * BANK_HALF * np.tanh(d / BANK_HALF) * fade, 0.0)
+
+
+# ---------------------------------------------------------------------------
 # C2 Smooth Analytical Math Primitives
 # ---------------------------------------------------------------------------
 def smoothstep5(t):
@@ -220,17 +365,29 @@ def smoothstep5(t):
 
 def evaluate_road_base_y(z):
     """
-    Longer & steeper downhill profile along Estrada do Farol (140m slope run):
-      z = -114 .. -106: high hilltop crest at y ≈ +17.2m -> +16.51m
-      z = -106 .. +22:  exhilarating ~7.35° avg (~8.0° mid-hill) downhill surfskate grade
-      z = +22  .. +26:  smooth transition into y = 0.00m Fortress Turnaround Plaza
-      z >= +26:         flat y = 0.00m plaza
+    Height of the road centreline (z = road coordinate s):
+      flat start -> 17 deg pitch -> 11 deg mid slope -> 3 deg breather (rollers) -> 17 deg pitch -> run-out.
+      z >= 20: the original plaza approach, unchanged (flat y = 0 from z = 26).
     """
     z = np.asarray(z, dtype=np.float64)
     t = np.clip((26.0 - z) / 140.0, 0.0, 1.0)
-    s = smoothstep5(t)
-    profile = 0.68 * t + 0.32 * s
-    return 17.20 * profile
+    plaza = 17.20 * (0.68 * t + 0.32 * smoothstep5(t))
+    g0 = ROAD_GRADE_TOP
+    drop = ROAD_GRADE_TOP * (ROAD_S_END - z)
+    for a, b, g in ROAD_GRADES:
+        ln = b - a
+        drop = drop + (g - g0) * ln * (_smooth3_integral((ROAD_S_END - a) / ln) - _smooth3_integral((z - a) / ln))
+        g0 = g
+    return np.where(z >= ROAD_S_END, plaza, ROAD_END_Y + drop)
+
+
+def evaluate_rollers(x, z):
+    lat = 1.0 - smoothstep5((np.abs(x) - 3.5) / 1.7)  # flush again at the quarterpipe edge (5.2 m)
+    h = np.zeros_like(z)
+    for c in ROLLER_CENTERS:
+        u = np.clip((z - c) / ROLLER_HALF_LEN, -1.0, 1.0)
+        h = h + ROLLER_H * (1.0 - u * u) ** 3
+    return h * lat
 
 
 def evaluate_corridor_half_width(z):
@@ -253,7 +410,7 @@ def evaluate_surface_details(x, z):
 
     road_y = evaluate_road_base_y(z)
     plaza_blend = smoothstep5((z - 22.0) / 7.0)
-    crown = 0.04 * (1.0 - smoothstep5(np.abs(x) / 6.0)) * (1.0 - plaza_blend)
+    crown = 0.04 * (1.0 - smoothstep5(np.abs(x) / 6.0)) * (1.0 - plaza_blend) + evaluate_rollers(x, z)
 
     pullout_west_cut = np.zeros_like(x, dtype=np.float64)
     pullout_east_cut = np.zeros_like(x, dtype=np.float64)
@@ -268,8 +425,15 @@ def evaluate_surface_details(x, z):
     for qp in QUARTERPIPE_SPECS:
         zc = qp["z_center"]
         half_l = 0.5 * qp["length"]
-        mz = 1.0 - smoothstep5((np.abs(z - zc) - (half_l + 1.2)) / 4.2)
+        mz = 1.0 - smoothstep5((np.abs(z - zc) - (half_l + 1.2)) / np.where(z > 16.0, 4.2, 5.2))
         if qp["side"] < 0:
+            pullout_west_cut = np.maximum(pullout_west_cut, mz)
+        else:
+            pullout_east_cut = np.maximum(pullout_east_cut, mz)
+
+    for side, zc, half_l in STREET_SPECS:
+        mz = 1.0 - smoothstep5((np.abs(z - zc) - half_l) / 5.0)
+        if side < 0:
             pullout_west_cut = np.maximum(pullout_west_cut, mz)
         else:
             pullout_east_cut = np.maximum(pullout_east_cut, mz)
@@ -328,7 +492,7 @@ def evaluate_surface_details(x, z):
         prof_x = np.power(u_up, QP_CONCAVE_EXP) * np.where(sx > QP_X_BACK, smoothstep5(u_bk), 1.0)
         dz_abs = np.abs(z - zc)
         # Uniform height across the entire visual quarterpipe span (<= half_l), smooth LiDAR skirt outside
-        prof_z = np.where(dz_abs <= half_l, 1.0, 1.0 - smoothstep5((dz_abs - half_l) / 2.75))
+        prof_z = np.where(dz_abs <= half_l, 1.0, 1.0 - smoothstep5((dz_abs - half_l) / np.where(z > 16.0, 2.75, 4.0)))  # z > 16: plaza side stays as it was
         this_qp = qh * prof_x * prof_z
         qp_y = np.maximum(qp_y, this_qp)
         # Mark terrain mesh cutout inside the exact visual 3D Quarterpipe footprint (so ZERO grey terrain pokes through!)
@@ -359,7 +523,7 @@ def evaluate_surface_details(x, z):
     tr_h_z = np.where((z > cd1) & (z <= exit_z1), tc_h * ((exit_z1 - z) / (exit_z1 - cd1)), tr_h_z)
 
     dx_tr = np.abs(x - tx_c)
-    truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 2.15, 0.0, 1.0))
+    truck_lat = np.where(dx_tr <= th_w, 1.0, np.clip(1.0 - (dx_tr - th_w) / 1.75, 0.0, 1.0))
     truck_ramp_y = tr_h_z * truck_lat
 
     # 2d. Wave 2 (#139): Rescue Jet-Ski Gap Wooden Launch Kicker & Downhill Landing Ramp ("RESCUE GAP!")
@@ -460,7 +624,7 @@ def evaluate_surface_details(x, z):
         "rock": rock_mask,
         "ramp": ramp_mask,
         "qp_hole": qp_hole_mask,
-        "truck_ramp": np.where((z >= pz0) & (z <= exit_z1) & (dx_tr <= th_w + 2.15), 1.0, 0.0),
+        "truck_ramp": np.where((z >= pz0) & (z <= exit_z1) & (dx_tr <= th_w + 1.75), 1.0, 0.0),
         "y_base_terrain": y_base_terrain,
         "bowl": bowl_mask,
         "plaza": plaza_floor_mask,
@@ -1538,6 +1702,9 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                 return True
         if (qx < -5.8) and (SKYDECK_SPEC["entry_z0"] - 1.2 <= qz <= SKYDECK_SPEC["exit_z1"] + 1.2):
             return True
+        for side, zc, half_l in STREET_SPECS:
+            if (qx * side > 5.8) and (abs(qz - zc) <= half_l + 2.4):
+                return True
         return False
 
     # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder/pool concrete, 3 = ramp wood
@@ -1884,7 +2051,16 @@ def build_surf_vans_and_ramp_carpentry(mats):
 
         # Crisp Watertight 3D Skatepark Carpentry Funbox (ZERO convex pillow curve, ZERO grey shoulder bulge!):
         # 4 profile stations along Z: entry (z0), top front lip (z_top0), top rear lip (z_top1), exit (z1)
-        fb_prof = [(z0, y_z0), (z_top0, y_t0 + rh), (z_top1, y_t1 + rh), (z1, y_z1)]
+        # (extra stations in between: the hill is not a straight line under the ramp)
+        fb_z = []
+        for za_f, zb_f in ((z0, z_top0), (z_top0, z_top1), (z_top1, z1)):
+            n_f = max(1, int(math.ceil((zb_f - za_f) / 0.75)))
+            fb_z += [za_f + (zb_f - za_f) * k / n_f for k in range(n_f)]
+        fb_z.append(z1)
+        fb_prof = [
+            (pz, float(evaluate_road_base_y(pz)) + rh * min(1.0, (pz - z0) / (z_top0 - z0), (z1 - pz) / (z1 - z_top1)))
+            for pz in fb_z
+        ]
         l_top = [bm.verts.new(_to_blender(x0, py, pz)) for pz, py in fb_prof]
         r_top = [bm.verts.new(_to_blender(x1, py, pz)) for pz, py in fb_prof]
         l_bot0 = bm.verts.new(_to_blender(x0, y_z0 - 0.08, z0))
@@ -1893,7 +2069,7 @@ def build_surf_vans_and_ramp_carpentry(mats):
         r_bot1 = bm.verts.new(_to_blender(x1, y_z1 - 0.08, z1))
 
         # 3 crisp flat planar riding faces: entry bank wedge, flat top deck, exit bank wedge (birch wood, mat_idx=0)
-        for k in range(3):
+        for k in range(len(fb_prof) - 1):
             f_ride = bm.faces.new((l_top[k], l_top[k + 1], r_top[k + 1], r_top[k]))
             f_ride.material_index = 0
             f_ride.smooth = False
@@ -1902,10 +2078,10 @@ def build_surf_vans_and_ramp_carpentry(mats):
                 loop[uv_layer].uv = (co.x * 0.42, -co.y * 0.28)
 
         # Crisp vertical dark-framed plywood side walls capping BOTH X sides (x0 and x1) cleanly down to flat asphalt!
-        f_side_l = bm.faces.new([l_bot0, l_top[0], l_top[1], l_top[2], l_top[3], l_bot1])
+        f_side_l = bm.faces.new([l_bot0] + l_top + [l_bot1])
         f_side_l.material_index = 1
         f_side_l.smooth = False
-        f_side_r = bm.faces.new([r_bot1, r_top[3], r_top[2], r_top[1], r_top[0], r_bot0])
+        f_side_r = bm.faces.new([r_bot1] + r_top[::-1] + [r_bot0])
         f_side_r.material_index = 1
         f_side_r.smooth = False
 
@@ -2164,10 +2340,6 @@ def build_surf_vans_and_ramp_carpentry(mats):
         z0 = zc - 0.5 * length
         z1 = zc + 0.5 * length
         eff_len = z1 - z0
-        y_z0 = float(evaluate_road_base_y(z0))
-        y_z1 = float(evaluate_road_base_y(z1))
-        y_mid = 0.5 * (y_z0 + y_z1)
-        pitch_qp = math.atan2(y_z0 - y_z1, eff_len)
 
         # Build exact 2D concave profile cross-section at both Z ends (z0 and z1)
         # Profile stations along local outward X: 17 concave ramp points (QP_X_IN -> QP_X_LIP) + rear deck edge (QP_X_BACK)
@@ -2176,66 +2348,56 @@ def build_surf_vans_and_ramp_carpentry(mats):
         prof_x_vals.append(QP_X_BACK)
         prof_h_vals.append(qh)
 
-        # Top riding surface + flat top deck vertices at z0 and z1
-        ring0 = []
-        ring1 = []
-        for sx_v, sh_v in zip(prof_x_vals, prof_h_vals):
-            wx = side * sx_v
-            ring0.append(bm.verts.new(_to_blender(wx, y_z0 + sh_v, z0)))
-            ring1.append(bm.verts.new(_to_blender(wx, y_z1 + sh_v, z1)))
+        # Slices along the hill, so the ramp follows the curved road profile
+        n_sl = 6
+        sl_z = [z0 + eff_len * k / n_sl for k in range(n_sl + 1)]
+        sl_y = [float(evaluate_road_base_y(zz)) for zz in sl_z]
+        rings = [
+            [bm.verts.new(_to_blender(side * sx_v, yy + sh_v, zz)) for sx_v, sh_v in zip(prof_x_vals, prof_h_vals)]
+            for zz, yy in zip(sl_z, sl_y)
+        ]
+        bots = [
+            (bm.verts.new(_to_blender(side * QP_X_IN, yy - 0.12, zz)), bm.verts.new(_to_blender(side * QP_X_BACK, yy - 0.12, zz)))
+            for zz, yy in zip(sl_z, sl_y)
+        ]
 
-        # Bottom grounded corners for crisp vertical side walls & rear wall
-        bot0_in = bm.verts.new(_to_blender(side * QP_X_IN, y_z0 - 0.12, z0))
-        bot0_bk = bm.verts.new(_to_blender(side * QP_X_BACK, y_z0 - 0.12, z0))
-        bot1_in = bm.verts.new(_to_blender(side * QP_X_IN, y_z1 - 0.12, z1))
-        bot1_bk = bm.verts.new(_to_blender(side * QP_X_BACK, y_z1 - 0.12, z1))
+        def _quad(a, b, c, d_v, mat_i, smooth_f):
+            fq = bm.faces.new((a, b, c, d_v) if side > 0 else (a, d_v, c, b))
+            fq.material_index = mat_i
+            fq.smooth = smooth_f
+            return fq
 
-        # Concave wooden riding surface & flat top deck quads (birch plywood, mat_idx=0)
-        # Outward/upward facing CCW winding in Blender Z-up (bx=tx, by=-tz, bz=ty)!
-        for k in range(len(prof_x_vals) - 1):
-            quad = (ring0[k], ring1[k], ring1[k + 1], ring0[k + 1]) if side > 0 else (ring0[k], ring0[k + 1], ring1[k + 1], ring1[k])
-            f = bm.faces.new(quad)
-            f.material_index = 0
-            f.smooth = k < n_curve  # smooth across concave curve, crisp sharp crease at coping lip & deck!
-            for loop in f.loops:
-                co = loop.vert.co
-                loop[uv_layer].uv = (abs(co.x) * 0.42, -co.y * 0.25)
+        for r0, r1, b0, b1 in zip(rings[:-1], rings[1:], bots[:-1], bots[1:]):
+            # Riding surface & flat top deck (birch plywood, mat_idx=0)
+            for k in range(len(prof_x_vals) - 1):
+                f = _quad(r0[k], r1[k], r1[k + 1], r0[k + 1], 0, k < n_curve)
+                for loop in f.loops:
+                    co = loop.vert.co
+                    loop[uv_layer].uv = (abs(co.x) * 0.42, -co.y * 0.25)
+            _quad(r0[-1], r1[-1], b1[1], b0[1], 1, False)  # rear plywood wall
+            _quad(b0[0], b0[1], b1[1], b1[0], 1, False)    # bottom
+            _quad(b0[0], b1[0], r1[0], r0[0], 1, False)    # low front edge
 
-        # Crisp vertical rear plywood wall (dark timber, mat_idx=1)
-        rear_quad = (ring0[-1], ring1[-1], bot1_bk, bot0_bk) if side > 0 else (ring0[-1], bot0_bk, bot1_bk, ring1[-1])
-        f_rear = bm.faces.new(rear_quad)
-        f_rear.material_index = 1
-        f_rear.smooth = False
+        # Vertical side walls capping both ends
+        f_s0 = bm.faces.new([bots[0][0]] + rings[0] + [bots[0][1]])
+        f_s1 = bm.faces.new([bots[-1][1]] + rings[-1][::-1] + [bots[-1][0]])
+        for fs in (f_s0, f_s1):
+            fs.material_index = 1
+            fs.smooth = False
 
-        # Bottom closing quad so every Quarterpipe is a 100% watertight solid manifold!
-        bot_quad = (bot0_in, bot0_bk, bot1_bk, bot1_in) if side > 0 else (bot0_in, bot1_in, bot1_bk, bot0_bk)
-        f_bot_qp = bm.faces.new(bot_quad)
-        f_bot_qp.material_index = 1
-        f_bot_qp.smooth = False
-
-        # Crisp vertical planar side walls capping BOTH Z ends (z0 and z1) — ZERO pillowing!
-        side0_poly = [bot0_in] + ring0 + [bot0_bk]
-        side1_poly = [bot1_in] + ring1 + [bot1_bk]
-        f_s0 = bm.faces.new(side0_poly if side > 0 else list(reversed(side0_poly)))
-        f_s0.material_index = 1
-        f_s0.smooth = False
-        f_s1 = bm.faces.new(list(reversed(side1_poly)) if side > 0 else side1_poly)
-        f_s1.material_index = 1
-        f_s1.smooth = False
-
-        # Steel entry threshold plate flush with asphalt road edge
-        _add_box(bm, (side * (QP_X_IN + 0.14), y_mid + 0.012, zc), (0.30, 0.022, eff_len + 0.04), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
-        # Galvanized steel coping pipe running cleanly along the sharp top lip!
-        p_cop0 = (side * QP_X_LIP, y_z0 + qh + 0.028, z0 - 0.03)
-        p_cop1 = (side * QP_X_LIP, y_z1 + qh + 0.028, z1 + 0.03)
-        _add_cable_segment(bm, p_cop0, p_cop1, radius=0.058, mat_idx=2)
-        # Rear tubular steel safety rail along back of quarterpipe deck
+        for k in range(n_sl):
+            za_s, zb_s, ya_s, yb_s = sl_z[k], sl_z[k + 1], sl_y[k], sl_y[k + 1]
+            zm_s, ym_s, ln_s = 0.5 * (za_s + zb_s), 0.5 * (ya_s + yb_s), math.hypot(zb_s - za_s, yb_s - ya_s)
+            pitch_qp = math.atan2(ya_s - yb_s, zb_s - za_s)
+            # Steel entry threshold plate, coping pipe and rear safety rails
+            _add_box(bm, (side * (QP_X_IN + 0.14), ym_s + 0.012, zm_s), (0.30, 0.022, ln_s + 0.01), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+            _add_cable_segment(bm, (side * QP_X_LIP, ya_s + qh + 0.028, za_s), (side * QP_X_LIP, yb_s + qh + 0.028, zb_s), radius=0.058, mat_idx=2)
+            _add_box(bm, (side * (QP_X_BACK - 0.06), ym_s + qh + 0.94, zm_s), (0.048, 0.048, ln_s), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
+            _add_box(bm, (side * (QP_X_BACK - 0.06), ym_s + qh + 0.50, zm_s), (0.036, 0.036, ln_s), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
         for k_post in range(4):
             zp = z0 + 0.12 + (eff_len - 0.24) * (k_post / 3.0)
             yp = float(evaluate_road_base_y(zp)) + qh
             _add_box(bm, (side * (QP_X_BACK - 0.06), yp + 0.48, zp), (0.045, 0.96, 0.045), mat_idx=2)
-        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.94, zc), (0.048, 0.048, eff_len - 0.16), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
-        _add_box(bm, (side * (QP_X_BACK - 0.06), y_mid + qh + 0.50, zc), (0.036, 0.036, eff_len - 0.16), rot_euler=(pitch_qp, 0.0, 0.0), mat_idx=2)
 
     # ------------------------------------------------------------------
     # Detailed European Surf Pickup / Flatbed Truck Parked RIGHT ON Estrada do Farol
@@ -2465,28 +2627,29 @@ def build_surf_vans_and_ramp_carpentry(mats):
         ya_g = float(evaluate_road_base_y(za))
         yb_g = float(evaluate_road_base_y(zb))
         x_l, x_r = cx - hw, cx + hw
-        p_bl = bm.verts.new(_to_blender(x_l, ya_g - 0.12, za))
-        p_br = bm.verts.new(_to_blender(x_r, ya_g - 0.12, za))
-        p_tl = bm.verts.new(_to_blender(x_l, ya_g + ha, za))
-        p_tr = bm.verts.new(_to_blender(x_r, ya_g + ha, za))
-        q_bl = bm.verts.new(_to_blender(x_l, yb_g - 0.12, zb))
-        q_br = bm.verts.new(_to_blender(x_r, yb_g - 0.12, zb))
-        q_tl = bm.verts.new(_to_blender(x_l, yb_g + hb, zb))
-        q_tr = bm.verts.new(_to_blender(x_r, yb_g + hb, zb))
-        # Riding deck (mat_idx=0 birch)
-        f_top = bm.faces.new((p_tl, q_tl, q_tr, p_tr))
-        f_top.material_index = 0
-        f_top.smooth = False
-        for loop in f_top.loops:
-            co = loop.vert.co
-            loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.30)
-        # Vertical plywood side walls & end walls (mat_idx=1 weathered timber)
-        for quad in [
-            (p_bl, q_bl, q_tl, p_tl),
-            (p_tr, q_tr, q_br, p_br),
-            (p_bl, p_tl, p_tr, p_br),
-            (q_br, q_tr, q_tl, q_bl),
-        ]:
+        n_w = max(1, int(math.ceil((zb - za) / 0.75)))  # follow the curved hill
+        tl, tr_v, bl, br = [], [], [], []
+        for k in range(n_w + 1):
+            u = k / n_w
+            zz = za + (zb - za) * u
+            yy = float(evaluate_road_base_y(zz))
+            hh = ha + (hb - ha) * u
+            tl.append(bm.verts.new(_to_blender(x_l, yy + hh, zz)))
+            tr_v.append(bm.verts.new(_to_blender(x_r, yy + hh, zz)))
+            bl.append(bm.verts.new(_to_blender(x_l, yy - 0.12, zz)))
+            br.append(bm.verts.new(_to_blender(x_r, yy - 0.12, zz)))
+        for k in range(n_w):
+            f_top = bm.faces.new((tl[k], tl[k + 1], tr_v[k + 1], tr_v[k]))  # riding deck (birch)
+            f_top.material_index = 0
+            f_top.smooth = False
+            for loop in f_top.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.x * 0.45, -co.y * 0.30)
+            for quad in [(bl[k], bl[k + 1], tl[k + 1], tl[k]), (tr_v[k], tr_v[k + 1], br[k + 1], br[k])]:
+                fs = bm.faces.new(quad)
+                fs.material_index = 1
+                fs.smooth = False
+        for quad in [(bl[0], tl[0], tr_v[0], br[0]), (br[-1], tr_v[-1], tl[-1], bl[-1])]:
             fs = bm.faces.new(quad)
             fs.material_index = 1
             fs.smooth = False
@@ -2543,6 +2706,12 @@ def build_surf_vans_and_ramp_carpentry(mats):
     sd_hw = 0.5 * (sx1 - sx0)
 
     def _add_skydeck_span(za, ha, zb, hb):
+        n_sp = max(1, int(math.ceil((zb - za) / 1.6)))
+        for k in range(n_sp):
+            u0, u1 = k / n_sp, (k + 1) / n_sp
+            _add_skydeck_piece(za + (zb - za) * u0, ha + (hb - ha) * u0, za + (zb - za) * u1, ha + (hb - ha) * u1)
+
+    def _add_skydeck_piece(za, ha, zb, hb):
         ya = float(evaluate_road_base_y(za)) + ha
         yb = float(evaluate_road_base_y(zb)) + hb
         ym = 0.5 * (ya + yb)
@@ -2584,7 +2753,12 @@ def build_surf_vans_and_ramp_carpentry(mats):
         _add_box(bm, (sd_cx, y_top - 0.35, pz_f), (sd_hw * 1.9, 0.12, 0.12), mat_idx=1)
     # Rusted/weathered tubular steel safety railing along the outer West cliff edge (x = sx0 + 0.06)
     rail_x = sx0 + 0.06
-    for za_r, ha_r, zb_r, hb_r in [(se0 + 1.5, 0.42, sd0, sh), (sd0, sh, sd1, sh), (sd1, sh, se1 - 1.5, 0.42)]:
+    def _deck_h(zz):
+        return sh * max(0.0, min(1.0, (zz - se0) / (sd0 - se0), (se1 - zz) / (se1 - sd1)))
+
+    rail_z = np.linspace(se0 + 1.5, se1 - 1.5, 15)
+    for za_r, zb_r in zip(rail_z[:-1], rail_z[1:]):
+        ha_r, hb_r = _deck_h(za_r), _deck_h(zb_r)
         ya_r = float(evaluate_road_base_y(za_r)) + ha_r
         yb_r = float(evaluate_road_base_y(zb_r)) + hb_r
         seg_lr = math.hypot(zb_r - za_r, yb_r - ya_r)
@@ -3021,6 +3195,9 @@ def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
         np.linspace(-122.0, 96.0, 104, endpoint=False),
         np.linspace(96.0, 125.0, 8),
     ])
+    # Grid lines exactly on the edge of the skateable terrain (and just inside it), so no slit opens there
+    xs = np.unique(np.concatenate([xs, [LIDAR_MIN_X, LIDAR_MIN_X + 0.4, LIDAR_MAX_X - 0.4, LIDAR_MAX_X]]))
+    zs = np.unique(np.concatenate([zs, [LIDAR_MIN_Z, LIDAR_MIN_Z + 0.4]]))
     nx, nz = len(xs), len(zs)
     XX, ZZ = np.meshgrid(xs, zs)
 
@@ -3161,6 +3338,57 @@ def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
     return _create_obj("Nazare_Cliffs_And_Beach", mesh, [cliff_mat, grass_mat, sand_mat])
 
 
+def _add_rock_arch(bm):
+    """Natural limestone arch over the road: a lumpy tube swept over a flat-topped arc, opening kept clear."""
+    s0 = ARCH_SPEC["s"]
+    y0 = float(evaluate_road_base_y(s0))
+    n_len, n_ring = 46, 16
+    rings = []
+    for i in range(n_len + 1):
+        a = math.pi * i / n_len  # 0 = east foot, pi = west foot
+        ca, sa = math.cos(a), math.sin(a)
+        px = ARCH_SPEC["half_span"] * math.copysign(abs(ca) ** 0.62, ca)
+        py = ARCH_SPEC["rise"] * abs(sa) ** 0.72 - 3.0 * (1.0 - sa) ** 4
+        top = smooth3(sa * 1.15)
+        r_in = ARCH_SPEC["r_leg"] * (1.0 - top) + ARCH_SPEC["r_top"] * top
+        r_s = r_in * (1.05 + 0.25 * (1.0 - top))
+        # outward normal of the arc in the (d, y) plane, pointing away from the opening
+        nx, ny = ca, max(0.0, sa) * 1.1
+        nl = math.hypot(nx, ny) or 1.0
+        nx, ny = nx / nl, ny / nl
+        ring = []
+        for j in range(n_ring):
+            b = math.tau * j / n_ring
+            cb, sb = math.cos(b), math.sin(b)
+            lump = (
+                0.86
+                + 0.20 * math.sin(i * 0.71 + j * 1.9)
+                + 0.13 * math.sin(i * 1.63 - j * 2.7 + 1.1)
+                + 0.10 * math.sin((py + cb * r_in) * 3.1)  # horizontal strata
+            )
+            wx = px + nx * cb * r_in * lump
+            wy = py + ny * cb * r_in * lump
+            wz = s0 + sb * r_s * lump + 0.9 * math.sin(i * 0.31)
+            # never inside the opening
+            q = math.hypot(wx / ARCH_SPEC["clear_w"], max(wy, 0.0) / ARCH_SPEC["clear_h"])
+            if q < 1.0:
+                k = 1.0 / max(q, 0.2)
+                wx, wy = wx * k, (wy * k if wy > 0.0 else wy)
+            ring.append(bm.verts.new(_to_blender(wx, y0 + wy, wz)))
+        rings.append(ring)
+    for r0, r1 in zip(rings[:-1], rings[1:]):
+        for j in range(n_ring):
+            jn = (j + 1) % n_ring
+            bm.faces.new((r0[j], r1[j], r1[jn], r0[jn])).smooth = False
+    new_faces = [f for f in bm.faces if any(v in set(rings[n_len // 2]) for v in f.verts)]
+    # outward winding: the highest crown face must look up
+    bm.normal_update()
+    crown = max(new_faces, key=lambda f: f.calc_center_median().z)
+    if crown.normal.z < 0.0:
+        ring_set = {v for r in rings for v in r}
+        bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if all(v in ring_set for v in f.verts)])
+
+
 def build_craggy_rock_outcrops(cliff_mat, grass_mat):
     """
     Step 1b: Sculpted 3D displaced craggy stratified limestone rim ledges & rocky outcrops
@@ -3177,9 +3405,8 @@ def build_craggy_rock_outcrops(cliff_mat, grass_mat):
     # Carefully positioned strictly outside the skateable corridor & surf-van pullouts!
     outcrop_specs = [
         # Upper East (+X, screen-left downhill) stratified limestone cliff ledges along extended hill (-112..-50)
-        (14.0, -108.0, 4.2, 4.0, 5.8, 0.14, -0.40),
-        (15.6, -96.0, 4.6, 4.8, 6.0, -0.10, -0.45),
-        (14.8, -82.0, 4.0, 4.2, 5.4, 0.12, -0.40),
+        (24.0, -109.0, 4.6, 5.2, 6.4, 0.14, -0.40),
+        (15.2, -87.0, 3.6, 4.4, 3.8, 0.12, -0.40),
         (15.8, -68.0, 4.8, 5.2, 6.2, -0.12, -0.45),
         (14.6, -56.0, 4.0, 4.0, 5.2, 0.10, -0.35),
         (23.5, -94.0, 6.5, 7.2, 8.2, 0.16, -0.60),
@@ -3187,10 +3414,10 @@ def build_craggy_rock_outcrops(cliff_mat, grass_mat):
         # Lower/Mid East (+X) stratified limestone cliff ledges & upper ridges
         (13.6, -44.0, 3.8, 3.2, 5.2, 0.12, -0.35),
         (17.8, -35.5, 4.4, 4.4, 5.8, -0.08, -0.45),  # behind MidEast van pullout (van at x=11.0, z=-36)
-        (14.0, -26.0, 3.6, 3.4, 4.8, 0.15, -0.35),
+        (20.5, -27.0, 7.6, 13.5, 8.2, 0.15, -0.60),  # headland the rock arch grows out of
         (14.2, -16.5, 3.8, 3.8, 5.0, -0.10, -0.35),
-        (14.6, -6.5, 4.2, 4.2, 5.4, 0.08, -0.40),
-        (14.8, 4.5, 4.0, 3.8, 5.0, -0.14, -0.40),
+        (21.5, -7.5, 3.0, 5.2, 5.4, 0.08, -0.40),
+        (21.5, 5.0, 3.0, 4.8, 5.0, -0.14, -0.40),
         (14.4, 13.5, 3.8, 3.6, 5.0, 0.10, -0.35),
         (16.8, 22.5, 4.6, 4.0, 5.4, -0.18, -0.40),
         (20.5, 33.0, 5.2, 4.5, 6.2, -0.22, -0.45),
@@ -3198,7 +3425,8 @@ def build_craggy_rock_outcrops(cliff_mat, grass_mat):
         (24.0, -10.0, 6.5, 7.2, 8.0, -0.12, -0.60),
         (23.0, 12.0, 5.8, 6.0, 7.2, 0.14, -0.55),
         # Upper West (-X, screen-right seaward cliffside) fractured limestone ledges along extended hill (-112..-50)
-        (-15.0, -106.0, 3.8, 3.4, 5.2, -0.10, -0.60),
+        (-15.6, -113.0, 3.8, 3.4, 3.4, -0.10, -0.60),
+        (-16.0, -95.0, 3.4, 3.2, 3.8, -0.10, -0.60),
         (-18.0, -86.0, 4.2, 3.6, 5.6, 0.12, -0.80),  # outside UpperWest van pullout (van at x=-11.0, z=-86)
         (-15.2, -72.0, 3.8, 3.2, 5.0, -0.14, -0.65),
         (-14.8, -58.0, 3.6, 3.1, 4.8, 0.10, -0.60),
@@ -3263,6 +3491,8 @@ def build_craggy_rock_outcrops(cliff_mat, grass_mat):
             if all(v in vset for v in f.verts):
                 # Crisp faceted shading on fractured limestone blocks for dramatic raking shadows!
                 f.smooth = False
+
+    _add_rock_arch(bm)
 
     _apply_triplanar_and_slope_blend(
         bm,
@@ -3590,6 +3820,11 @@ def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
         # Strictly exclude playable road, rock halfpipes, 7 Quarterpipes, 3 surf-van pullouts, plaza & Fort bastion!
         if tz < 23.0 and abs(tx) < 12.2:
             continue
+        if any(
+            0.0 < tx * h_side < h_front + h_depth + 1.2 and abs(tz - h_s) < 0.5 * h_w + 1.2
+            for h_s, h_side, h_front, h_w, h_depth, *_ in HOUSE_SPECS
+        ):
+            continue
         if 23.0 <= tz <= 50.0 and math.hypot(tx / 1.15, tz - PLAZA_CENTER_Z) < 16.0:
             continue
         if 49.0 <= tz <= 86.0 and abs(tx) < 17.5:
@@ -3720,16 +3955,16 @@ def build_coastal_greenery_and_props(mats):
         (-11.8, -108.0),
         (-11.8, -79.0),
         (-11.8, -52.0),
-        (-11.8, -24.0),
+        (-11.8, -21.0),
         (-12.2, 7.5),
         (-14.6, 29.0),
         (-11.2, 47.5),
     ]
     east_poles = [
-        (12.0, -104.0),
-        (12.0, -76.0),
+        (11.3, -106.6),
+        (11.6, -84.5),
         (12.0, -48.0),
-        (12.2, -10.0),
+        (12.2, -14.0),
         (12.6, 23.0),
         (14.8, 36.5),
     ]
@@ -3763,9 +3998,17 @@ def build_coastal_greenery_and_props(mats):
             for k in range(n_segs):
                 _add_cable_segment(bm, pts[k], pts[k + 1], radius=0.022, mat_idx=4)
 
+    # No wires through the rock arch
+    def _spans_arch(a, b):
+        return a[2] < ARCH_SPEC["s"] < b[2]
+
     for i in range(len(west_tops) - 1):
+        if _spans_arch(west_tops[i], west_tops[i + 1]):
+            continue
         _string_catenary_wires(west_tops[i], west_tops[i + 1], sag=0.62, n_segs=10)
     for i in range(len(east_tops) - 1):
+        if _spans_arch(east_tops[i], east_tops[i + 1]):
+            continue
         _string_catenary_wires(east_tops[i], east_tops[i + 1], sag=0.62, n_segs=10)
     # Iconic diagonal power lines crossing from West pole to Fort entrance corner (Photo 3!)
     _string_catenary_wires(west_tops[-1], (-8.8, 5.8, 52.2), sag=0.45, n_segs=8)
@@ -3778,8 +4021,8 @@ def build_coastal_greenery_and_props(mats):
     #    mats: [0:scrub, 1:timber, 2:curb, 3:pole_wood, 4:cable, 5:galv_metal, 6:parapet_stone]
     # ------------------------------------------------------------------
     # Seaward (-X) low dark-stone parapet wall + galvanized double-bar pipe railing (z = -110 .. +25.5)
-    # Cleanly skips the West van pullouts (-86, +15.5) and West Quarterpipes (-72, -36, 0)
-    seaward_runs = [(-110.0, -92.5), (-65.0, -43.5), (-28.5, -7.5), (7.5, 10.5), (20.5, 25.5)]
+    # Skips the west house, van pullouts (-86, +15.5), quarterpipes (-77, -36, 0) and the rock arch (-28)
+    seaward_runs = [(-94.0, -92.0), (-69.0, -43.5), (-22.5, -7.5), (7.5, 10.5), (20.5, 25.5)]
     for z_start, z_end in seaward_runs:
         n_segs = max(2, int(round((z_end - z_start) / 2.4)))
         for k in range(n_segs):
@@ -3902,8 +4145,8 @@ def build_coastal_greenery_and_props(mats):
 
     # Irregular stratified rock slabs & low scrub clusters along cliff-to-road seam (outside all playable footprints!)
     seam_spots = [
-        (6.7, -104.0), (6.8, -79.5), (6.7, -65.5), (6.8, -46.5), (6.7, -25.0), (6.8, -7.5), (6.9, 6.5),
-        (-6.7, -97.5), (-6.8, -79.0), (-6.7, -26.5), (-6.8, -11.5), (-6.9, 7.2),
+        (6.8, -79.5), (6.7, -56.0), (6.8, -46.5), (6.7, -25.0), (6.8, -7.5),
+        (-6.7, -96.5), (-6.8, -70.8), (-6.7, -26.5), (-6.8, -11.5), (-6.9, 7.2),
     ]
     for si, (rx, rz) in enumerate(seam_spots):
         ry = float(evaluate_surface_height(rx, rz))
@@ -3938,44 +4181,425 @@ def build_coastal_greenery_and_props(mats):
 
 
 # ---------------------------------------------------------------------------
+# 6b. Village: whitewashed houses, bunting, laundry, fishing boat, bend signs, road paint
+#     One vertex-coloured limewash material (+ window glass), so it costs two draw calls.
+# ---------------------------------------------------------------------------
+C_WHITE = (0.97, 0.96, 0.93)
+C_BLUE = (0.10, 0.30, 0.66)
+C_YELLOW = (0.93, 0.66, 0.13)
+C_STONE = (0.56, 0.51, 0.44)
+C_WOOD = (0.33, 0.21, 0.13)
+C_RED = (0.74, 0.09, 0.07)
+C_GREEN = (0.12, 0.33, 0.24)
+C_DARK = (0.10, 0.11, 0.13)
+C_ROPE = (0.42, 0.38, 0.32)
+
+
+class _PaintMesh:
+    """Collects coloured quads / triangles in road coordinates (tx, ty, tz)."""
+
+    def __init__(self):
+        self.verts, self.faces, self.cols, self.mats = [], [], [], []
+
+    def face(self, pts, col, mat=0, away_from=None):
+        pts = [Vector(p) for p in pts]
+        if away_from is not None:
+            nrm = (pts[1] - pts[0]).cross(pts[2] - pts[0])
+            mid = sum(pts, Vector((0, 0, 0))) / len(pts)
+            if nrm.dot(mid - Vector(away_from)) < 0.0:
+                pts.reverse()
+        i0 = len(self.verts)
+        self.verts += [_to_blender(*p) for p in pts]
+        self.faces.append(tuple(range(i0, i0 + len(pts))))
+        self.cols.append(col)
+        self.mats.append(mat)
+
+    def both(self, pts, col):
+        self.face(pts, col)
+        self.face(pts[::-1], col)
+
+    def box(self, c, size, col, mat=0, yaw=0.0, roll=0.0, skip_bottom=True):
+        """Box around c, size (x, y, z); yaw about y, then roll about the road axis z."""
+        rot = Matrix.Rotation(yaw, 3, "Y") @ Matrix.Rotation(roll, 3, "Z")
+        c = Vector(c)
+        hx, hy, hz = 0.5 * size[0], 0.5 * size[1], 0.5 * size[2]
+        p = {
+            (i, j, k): c + rot @ Vector((i * hx, j * hy, k * hz))
+            for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)
+        }
+        for ax in range(3):
+            for sg in (-1, 1):
+                if skip_bottom and ax == 1 and sg == -1:
+                    continue
+                o1, o2 = [a for a in range(3) if a != ax]
+                quad = []
+                for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    key = [0, 0, 0]
+                    key[ax], key[o1], key[o2] = sg, u, v
+                    quad.append(p[tuple(key)])
+                self.face(quad, col, mat, away_from=c)
+
+    def beam(self, a, b, r, col):
+        """Thin square bar between two points."""
+        a, b = Vector(a), Vector(b)
+        dr = (b - a).normalized()
+        up = Vector((0, 1, 0)) if abs(dr.y) < 0.9 else Vector((1, 0, 0))
+        e1 = dr.cross(up).normalized() * r
+        e2 = dr.cross(e1).normalized() * r
+        mid = 0.5 * (a + b)
+        cs = [e1 + e2, e1 - e2, -e1 - e2, -e1 + e2]
+        for k in range(4):
+            self.face([a + cs[k], b + cs[k], b + cs[(k + 1) % 4], a + cs[(k + 1) % 4]], col, away_from=mid)
+
+    def build(self, name, mats):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(self.verts, [], self.faces)
+        me.update()
+        uv = me.uv_layers.new(name="UVMap")
+        col = me.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+        for poly, c, m in zip(me.polygons, self.cols, self.mats):
+            poly.material_index = m
+            n = poly.normal
+            for li in poly.loop_indices:
+                co = me.vertices[me.loops[li].vertex_index].co
+                if abs(n.z) > 0.7:
+                    uvc = (co.x, co.y)
+                elif abs(n.x) > abs(n.y):
+                    uvc = (co.y, co.z)
+                else:
+                    uvc = (co.x, co.z)
+                uv.data[li].uv = (uvc[0] * 0.22, uvc[1] * 0.22)
+                col.data[li].color = (*c, 1.0)
+        return _create_obj(name, me, mats)
+
+
+def _add_house(pm, s, side, d_front, width, depth, floors, trim_name, ridge_along, idx):
+    trim = C_BLUE if trim_name == "blue" else C_YELLOW
+    y0 = float(evaluate_surface_height(side * (d_front - 0.5), s)) + 0.14
+    wall_h = 2.75 * floors + 0.25
+    dc = side * (d_front + 0.5 * depth)
+
+    def P(u, o, y):  # u along the road, o away from the road, y above the floor
+        return (side * (d_front + o), y0 + y, s + u)
+
+    # Stone plinth (reaches into the sloping ground), walls, painted base band and corner strips
+    pm.box((dc, y0 - 1.55, s), (depth + 0.12, 3.1, width + 0.12), C_STONE)
+    pm.box((dc, y0 + 0.5 * wall_h, s), (depth, wall_h, width), C_WHITE)
+    pm.box((dc, y0 + 0.30, s), (depth + 0.07, 0.60, width + 0.07), trim)
+    for cu in (-1, 1):
+        for co in (0.0, depth):
+            pm.box(P(cu * 0.5 * width, co, 0.5 * wall_h), (0.30, wall_h - 0.02, 0.30), trim)
+
+    # Openings on the facade (o = 0) and on both gable walls
+    def opening(u, y, w, h, kind, on="front"):
+        glass = C_DARK
+        if on == "front":
+            pm.box(P(u, 0.0, y), (0.10, h + 0.28, w + 0.28), trim)
+            pm.box(P(u, -0.03, y), (0.10, h, w), C_WOOD if kind == "door" else glass, 0 if kind == "door" else 1)
+            if kind == "window":
+                pm.box(P(u, -0.05, y), (0.10, h, 0.06), C_WHITE)
+                pm.box(P(u, -0.05, y + 0.1 * h), (0.10, 0.06, w), C_WHITE)
+                sh = C_GREEN if idx % 2 else trim
+                for q in (-1, 1):
+                    pm.box(P(u + q * (0.5 * w + 0.36), -0.04, y), (0.07, h + 0.05, 0.44), sh)
+                pm.box(P(u, -0.13, y - 0.5 * h - 0.14), (0.30, 0.08, w + 0.4), C_WHITE)
+                # flower box
+                pm.box(P(u, -0.20, y - 0.5 * h - 0.02), (0.20, 0.18, w), (0.55, 0.24, 0.12))
+                for q in range(4):
+                    fc = [(0.86, 0.12, 0.20), (0.95, 0.42, 0.55), (0.18, 0.36, 0.12), (0.92, 0.20, 0.14)][(q + idx) % 4]
+                    pm.box(P(u + (q - 1.5) * w * 0.25, -0.20, y - 0.5 * h + 0.14), (0.20, 0.20, 0.20), fc, yaw=0.6 * q)
+        else:
+            pm.box(P(on * 0.5 * width, u, y), (w + 0.26, h + 0.26, 0.10), trim)
+            pm.box(P(on * (0.5 * width + 0.03), u, y), (w, h, 0.10), glass, 1)
+
+    door_u = (0.0, -0.28 * width, 0.28 * width)[idx % 3]
+    opening(door_u, 1.05, 0.95, 2.1, "door")
+    pm.box(P(door_u, -0.40, -0.07), (0.8, 0.14, 1.5), C_STONE)
+    for wu in (-0.28 * width, 0.0, 0.28 * width):
+        if abs(wu - door_u) > 0.9:
+            opening(wu, 1.55, 0.85, 1.05, "window")
+        if floors > 1:
+            opening(wu, 4.35, 0.85, 1.15, "window")
+    for g in (-1, 1):
+        opening(0.5 * depth, 1.6 if floors == 1 else 4.35, 0.8, 1.0, "window", on=g)
+
+    # Gable roof: corrugated terracotta tiles
+    eave, pitch = 0.38, 0.50
+    ln, sp = (width, depth) if ridge_along else (depth, width)
+    half = 0.5 * sp + eave
+    ridge_y = wall_h + pitch * 0.5 * sp
+
+    def R(a, b, y):  # a along the ridge, b across it, both centred
+        return P(a, 0.5 * depth + b, y) if ridge_along else P(b, 0.5 * depth + a, y)
+
+    n_cor = int(round((ln + 0.5) / 0.15))
+    n_row = 5
+    rng = np.random.RandomState(100 + idx)
+    under = R(0.0, 0.0, wall_h - 40.0)
+    for sg in (-1, 1):
+        for i in range(n_cor):
+            a0 = -0.5 * ln - 0.25 + (ln + 0.5) * i / n_cor
+            a1 = -0.5 * ln - 0.25 + (ln + 0.5) * (i + 1) / n_cor
+            h0, h1 = 0.075 * (i % 2), 0.075 * ((i + 1) % 2)
+            for r in range(n_row):
+                b0, b1 = half * r / n_row, half * (r + 1) / n_row
+                lift = 0.045  # each course overlaps the one below
+                yb0 = ridge_y + 0.10 - pitch * b0
+                yb1 = ridge_y + 0.10 - pitch * b1 + lift
+                v = 0.80 + 0.28 * rng.rand()
+                tile = (min(1.0, 0.80 * v), 0.335 * v, 0.175 * v)
+                pm.face([R(a0, sg * b0, yb0 + h0), R(a1, sg * b0, yb0 + h1), R(a1, sg * b1, yb1 + h1), R(a0, sg * b1, yb1 + h0)], tile, away_from=under)
+        # white soffit edge under the tiles
+        pm.face([R(-0.5 * ln - 0.25, 0.0, ridge_y), R(0.5 * ln + 0.25, 0.0, ridge_y), R(0.5 * ln + 0.25, sg * half, ridge_y - pitch * half), R(-0.5 * ln - 0.25, sg * half, ridge_y - pitch * half)], (0.78, 0.76, 0.72), away_from=R(0.0, 0.0, wall_h + 40.0))
+        # gable triangles
+        pm.face([R(sg * 0.5 * ln, -0.5 * sp, wall_h), R(sg * 0.5 * ln, 0.5 * sp, wall_h), R(sg * 0.5 * ln, 0.0, ridge_y)], C_WHITE, away_from=R(0.0, 0.0, wall_h))
+    pm.beam(R(-0.5 * ln - 0.27, 0.0, ridge_y + 0.15), R(0.5 * ln + 0.27, 0.0, ridge_y + 0.15), 0.10, (0.72, 0.27, 0.13))
+    # Chimney
+    ch = R(0.27 * ln, 0.22 * sp, ridge_y + 0.15)
+    pm.box(ch, (0.60, 1.5, 0.60), C_WHITE)
+    pm.box((ch[0], ch[1] + 0.80, ch[2]), (0.76, 0.12, 0.76), trim)
+    pm.box((ch[0], ch[1] + 0.94, ch[2]), (0.40, 0.22, 0.40), (0.72, 0.30, 0.16))
+
+
+def _add_fishing_boat(pm, s, d, yaw, cols):
+    """Painted Nazare fishing boat on wooden props, high pointed bow."""
+    y0 = float(evaluate_surface_height(d, s)) + 0.35
+    cy, sy = math.cos(yaw), math.sin(yaw)
+
+    def W(l, w, y):  # l along the hull, w across
+        return (d + w * cy + l * sy, y0 + y, s - w * sy + l * cy)
+
+    n = 14
+    rows = []
+    for i in range(n + 1):
+        u = i / n
+        l = -2.9 + 5.8 * u
+        hw = 1.0 * math.sin(math.pi * min(1.0, 0.16 + 0.84 * (1.0 - u))) ** 0.55 if u > 0.0 else 0.72
+        hw = 0.03 if i == n else max(0.05, min(1.0, hw))
+        top = 0.95 + 0.95 * u ** 3.2 + 0.12 * (1 - u) ** 2
+        keel = 0.55 * u ** 5
+        prof = [(0.0, keel), (0.55 * hw, keel + 0.12), (0.88 * hw, keel + 0.42 * (top - keel)), (0.97 * hw, keel + 0.68 * (top - keel)), (1.03 * hw, keel + 0.90 * (top - keel)), (1.05 * hw, top)]
+        rows.append([(l, w, y) for w, y in prof])
+    band = [cols[0], cols[0], cols[1], cols[2], C_WHITE]
+    for i in range(n):
+        for sg in (-1, 1):
+            for j in range(5):
+                q = [rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]]
+                pts = [W(l, sg * w, y) for l, w, y in q]
+                pm.face(pts, band[j], away_from=W(0.5 * (q[0][0] + q[1][0]), 0.0, 0.9))
+            # inside
+            q = [rows[i][5], rows[i + 1][5], rows[i + 1][1], rows[i][1]]
+            pts = [W(l, sg * w * 0.93, y + (0.0 if k < 2 else 0.18)) for k, (l, w, y) in enumerate(q)]
+            pm.face(pts, C_WOOD, away_from=W(0.5 * (q[0][0] + q[1][0]), sg * 5.0, 0.9))
+        pm.face([W(rows[i][1][0], -0.5, 0.35 + 0.5 * (i / n) ** 4), W(rows[i + 1][1][0], -0.5, 0.35), W(rows[i + 1][1][0], 0.5, 0.35), W(rows[i][1][0], 0.5, 0.35)], C_WOOD, away_from=W(0, 0, -20))
+    st = rows[0]
+    pm.face([W(l, w, y) for l, w, y in st] + [W(l, -w, y) for l, w, y in st[::-1]], cols[1], away_from=W(0, 0, 0.6))
+    for l in (-1.6, 0.0):
+        pm.box(W(l, 0.0, 0.85), (1.7, 0.06, 0.28), C_WOOD, yaw=yaw)
+    for l in (-1.9, 1.2):
+        for sg in (-1, 1):
+            pm.beam(W(l, sg * 1.25, -0.40), W(l, sg * 0.72, 0.45), 0.05, C_WOOD)
+    # painted eye on the bow
+    for sg in (-1, 1):
+        for sz, c, off in ((0.17, C_WHITE, 0.0), (0.08, C_DARK, 0.02)):
+            pm.box(W(1.95, sg * (0.66 + off), 1.28), (0.06, sz, sz), c, yaw=yaw)
+
+
+def _ground(d, s):
+    return float(evaluate_surface_height(d, s))
+
+
+def build_village(mats):
+    """mats: [0: vertex-coloured limewash paint, 1: window glass]"""
+    pm = _PaintMesh()
+    for idx, spec in enumerate(HOUSE_SPECS):
+        i0 = len(pm.verts)
+        _add_house(pm, *spec, idx)
+        # Houses stay rigid: the warp would bend the small window parts but not the big wall quads
+        s0, d0 = spec[0], spec[1] * (spec[2] + 0.5 * spec[4])
+        cx, cz = (float(v) for v in road_to_world(s0, d0)[:2])
+        th = float(road_direction(s0))
+        for i in range(i0, len(pm.verts)):
+            vx, vy, vz = pm.verts[i]
+            along, across = -vy - s0, vx - d0
+            s_r, d_r = world_to_road(
+                cx + across * math.cos(th) + along * math.sin(th), cz - across * math.sin(th) + along * math.cos(th)
+            )
+            pm.verts[i] = (float(d_r), -float(s_r), vz)
+
+    # Festival bunting across the street, well above the chase camera
+    flag_cols = [C_BLUE, C_WHITE, C_RED, C_YELLOW, C_GREEN, (0.93, 0.45, 0.60)]
+    for b_i, (sa, sb) in enumerate([(-111.0, -109.0), (-107.6, -101.0), (-98.0, -101.6), (-98.0, -94.6)]):
+        a = Vector((-12.5, _ground(0.0, sa) + 5.6, sa))
+        b = Vector((12.6, _ground(0.0, sb) + 5.7, sb))
+        n = 34
+        pts = []
+        for i in range(n + 1):
+            u = i / n
+            p = a.lerp(b, u)
+            p.y -= 1.1 * 4 * u * (1 - u) * 0.8
+            pts.append(p)
+        for i in range(n):
+            pm.beam(pts[i], pts[i + 1], 0.012, C_ROPE)
+            m0, m1 = pts[i].lerp(pts[i + 1], 0.12), pts[i].lerp(pts[i + 1], 0.88)
+            tip = 0.5 * (m0 + m1) + Vector((0.0, -0.48, 0.10 * math.sin(i * 1.7)))
+            pm.both([m0, m1, tip], flag_cols[(i + b_i * 2) % len(flag_cols)])
+        # poles carrying the seaward end
+        pm.box((a.x, a.y - 2.9, a.z), (0.11, 6.4, 0.11), C_WHITE)
+
+    # Laundry in front of the ocean, between the west house and a post
+    l0, l1 = Vector((-13.6, 0, -106.8)), Vector((-13.6, 0, -111.6))
+    ly = _ground(-13.0, -109.0) + 2.15
+    pm.beam((l0.x, ly, l0.z), (l1.x, ly, l1.z), 0.012, C_ROPE)
+    pm.box((l1.x, ly - 1.3, l1.z), (0.10, 2.8, 0.10), C_WOOD)
+    cloths = [(0.9, 1.15, C_WHITE), (0.55, 0.75, C_RED), (0.6, 0.9, (0.55, 0.72, 0.86)), (0.9, 1.0, C_YELLOW), (0.45, 0.6, C_BLUE)]
+    z = l0.z - 0.35
+    for w_c, h_c, col in cloths:
+        g = 4
+        for k in range(g):  # hanging cloth, blown inland by the wind
+            def C(zz, v):
+                return (l0.x + 0.55 * h_c * v * v + 0.05 * math.sin(zz * 9.0) * v, ly - h_c * v * (1 - 0.18 * v), zz)
+            v0, v1 = k / g, (k + 1) / g
+            for q in range(3):
+                za, zb = z - w_c * q / 3, z - w_c * (q + 1) / 3
+                pm.both([C(za, v0), C(zb, v0), C(zb, v1), C(za, v1)], col)
+        z -= w_c + 0.14
+
+    # Low whitewashed garden walls with a blue cap
+    for side, d_w, s_a, s_b in [(-1, 11.6, -113.0, -107.4), (-1, 11.6, -99.8, -94.4), (1, 12.2, -84.6, -83.6), (1, 12.4, -76.9, -76.2), (1, 12.4, -2.6, -1.4), (1, 12.4, 4.6, 10.0)]:
+        n = max(1, int(round((s_b - s_a) / 1.2)))
+        for k in range(n):
+            za, zb = s_a + (s_b - s_a) * k / n, s_a + (s_b - s_a) * (k + 1) / n
+            g = _ground(side * d_w, 0.5 * (za + zb))
+            pm.box((side * d_w, g + 0.18, 0.5 * (za + zb)), (0.34, 1.5, zb - za + 0.01), C_WHITE)
+            pm.box((side * d_w, g + 0.97, 0.5 * (za + zb)), (0.44, 0.10, zb - za + 0.01), C_BLUE)
+
+    _add_fishing_boat(pm, -96.9, -13.0, 0.25, [C_RED, C_YELLOW, C_BLUE])
+    _add_fishing_boat(pm, 8.4, 14.6, -0.5, [C_GREEN, C_WHITE, C_RED])
+
+    # Bend signs on the outside of the bends: white board, red chevron pointing into the turn
+    signs = [(s_c, 11.3, -1) for s_c in (-86.6, -71.4)]
+    signs += [(s_c, -11.6, 1) for s_c in (-62.0, -55.0, -48.0, -41.8, -36.0)]
+    signs += [(s_c, 11.3, -1) for s_c in (-10.5, 4.4, 9.6)]
+    for s_c, d_c, turn in signs:
+        g = _ground(d_c, s_c)
+        yaw = -0.42 if d_c < 0 else 0.42  # face the rider coming down
+        ex = Vector((math.cos(yaw), 0.0, -math.sin(yaw)))
+        nz = Vector((-math.sin(yaw), 0.0, -math.cos(yaw)))
+        c = Vector((d_c, g + 1.62, s_c))
+        pm.box((d_c, g + 0.55, s_c + 0.06), (0.09, 2.3, 0.09), (0.55, 0.57, 0.60))
+        pm.box(c, (1.30, 1.10, 0.05), C_WHITE, yaw=yaw)
+        up = Vector((0, 1, 0))
+        for sh in (-0.30, 0.18):
+            tip = c + nz * 0.04 + ex * (turn * (sh + 0.36))
+            for v_s in (-1, 1):
+                back = c + nz * 0.04 + ex * (turn * (sh - 0.10)) + up * (0.48 * v_s)
+                w = ex * (-turn * 0.27)
+                pm.face([tip, back, back + w, tip + w], C_RED, away_from=c - nz)
+
+    # Road paint, draped 1.5 cm over the asphalt
+    def decal(poly_fn, s0, s1, d0, d1, col, n_s=6, n_d=1):
+        for i in range(n_s):
+            for j in range(n_d):
+                q = []
+                for u, v in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)):
+                    zz = s0 + (s1 - s0) * u / n_s
+                    xx = d0 + (d1 - d0) * v / n_d
+                    if poly_fn:
+                        xx = poly_fn(xx, (u / n_s))
+                    q.append((xx, _ground(xx, zz) + 0.015, zz))
+                pm.face(q, col, away_from=(q[0][0], q[0][1] - 50.0, q[0][2]))
+
+    worn = (0.86, 0.85, 0.80)
+    for c in ROLLER_CENTERS:  # shark teeth up every roller, yellow line on the crest
+        for k in range(7):
+            m = -3.0 + k * 1.0
+            decal(lambda xx, u, m=m: m + (xx - m) * (1.0 - u) + 1e-4 * (xx - m), c - 2.4, c - 0.5, m - 0.36, m + 0.36, worn)
+        decal(None, c - 0.16, c + 0.16, -3.6, 3.6, C_YELLOW, n_s=2, n_d=8)
+    for k in range(9):  # zebra crossing in the village
+        decal(None, -100.6, -98.0, -4.9 + k * 1.15, -4.9 + k * 1.15 + 0.58, worn)
+
+    return pm.build("Nazare_Village", mats)
+
+
+# ---------------------------------------------------------------------------
 # 7. Export & Verify LiDAR JSON + GLB Exactness (< 1 mm)
 # ---------------------------------------------------------------------------
+def warp_scene_to_world():
+    """Bend every finished mesh (designed on the straight road) into the S-shaped, banked road."""
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or obj.name == "Nazare_Ocean_Water":
+            continue
+        me = obj.data
+        co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3).astype(np.float64)
+        s, d = -co[:, 1], co[:, 0]
+        wx, wz = road_to_world(s, d)
+        co[:, 2] += road_bank_y(s, d)
+        co[:, 0], co[:, 1] = wx, -wz
+        me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+        me.update()
+
+
+def _world_grid():
+    """World x / z node positions; z nodes match the road grid so everything at z >= 20 is unchanged."""
+    cx, cz = road_to_world(np.array([ROAD_S_TOP, ROAD_S_TOP]), np.array([LIDAR_MIN_X, LIDAR_MAX_X]))
+    nz = int(math.ceil((LIDAR_MAX_Z - float(np.min(cz))) / LIDAR_STEP_Z)) + 1
+    xs = WORLD_MIN_X + np.arange(WORLD_NX) * LIDAR_STEP_X
+    zs = LIDAR_MAX_Z - np.arange(nz)[::-1] * LIDAR_STEP_Z
+    return xs, zs
+
+
+def evaluate_world_height(x, z):
+    s, d = world_to_road(x, z)
+    return evaluate_surface_height(d, s) + road_bank_y(s, d)
+
+
 def export_and_verify_lidar_json():
-    xs = np.linspace(LIDAR_MIN_X, LIDAR_MAX_X, LIDAR_NX)
-    zs = np.linspace(LIDAR_MIN_Z, LIDAR_MAX_Z, LIDAR_NZ)
+    xs, zs = _world_grid()
     XX, ZZ = np.meshgrid(xs, zs)
-    YY = evaluate_surface_height(XX, ZZ)
+    SS, DD = world_to_road(XX, ZZ)
+    YY = evaluate_world_height(XX, ZZ)
+
+    # Bends must fit into the grid
+    ex, ez = road_to_world(np.linspace(LIDAR_MIN_Z, ROAD_S_END, 400)[:, None], np.array([[-15.0, 15.0]]))
+    assert ex.min() > xs[0] and ex.max() < xs[-1] and ez.min() >= zs[0], "world grid too small for the road"
+    # The Python mapping must invert itself
+    ts, td = np.meshgrid(np.linspace(-150.0, 30.0, 200), np.linspace(-60.0, 60.0, 121))
+    bs, bd = world_to_road(*road_to_world(ts, td))
+    map_err = float(max(np.abs(bs - ts).max(), np.abs(bd - td).max()))
+    print(f"  Road mapping round trip error: {map_err * 1000:.5f} mm, min radius {1 / np.abs(road_curvature(_road_s)).max():.1f} m, "
+          f"centreline x {_road_x.min():.2f} .. {_road_x.max():.2f}")
+    assert map_err < 1e-4
 
     dz_h, dx_h = np.gradient(YY, LIDAR_STEP_Z, LIDAR_STEP_X)
     slope = np.hypot(dx_h, dz_h)
-    half_w = evaluate_corridor_half_width(ZZ)
-    playable_mask = (np.abs(XX) <= half_w - 0.5) & (ZZ >= PLAYABLE_MIN_Z) & (ZZ <= PLAYABLE_MAX_Z)
+    half_w = evaluate_corridor_half_width(SS)
+    playable_mask = (np.abs(DD) <= half_w - 0.5) & (SS >= PLAYABLE_MIN_Z) & (SS <= PLAYABLE_MAX_Z)
     max_playable_slope = float(np.max(slope[playable_mask]))
-    spawn_y = float(evaluate_surface_height(PLAYER_SPAWN[0], PLAYER_SPAWN[1]))
-    spawn_slope_z = float(
-        (evaluate_surface_height(PLAYER_SPAWN[0], PLAYER_SPAWN[1] + 0.25) - evaluate_surface_height(PLAYER_SPAWN[0], PLAYER_SPAWN[1] - 0.25))
-        / 0.5
-    )
+    k = np.argmax(np.where(playable_mask, slope, 0.0))
+    print(f"  Steepest playable spot: s={SS.flat[k]:.2f} d={DD.flat[k]:.2f}")
+    spawn_y = float(evaluate_road_base_y(PLAYER_SPAWN[1]))
 
-    grid_2d = [[round(float(YY[iz, ix]), 4) for ix in range(LIDAR_NX)] for iz in range(LIDAR_NZ)]
     payload = {
         "parkId": "nazare_farol",
-        "xMin": LIDAR_MIN_X,
-        "xMax": LIDAR_MAX_X,
-        "zMin": LIDAR_MIN_Z,
-        "zMax": LIDAR_MAX_Z,
-        "nx": LIDAR_NX,
-        "nz": LIDAR_NZ,
-        "grid": grid_2d,
+        "xMin": float(xs[0]),
+        "xMax": float(xs[-1]),
+        "zMin": float(zs[0]),
+        "zMax": float(zs[-1]),
+        "nx": len(xs),
+        "nz": len(zs),
+        "grid": [[round(float(v), 4) for v in row] for row in YY],
     }
     os.makedirs(os.path.dirname(OUTPUT_LIDAR), exist_ok=True)
     with open(OUTPUT_LIDAR, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
 
     lidar_kb = os.path.getsize(OUTPUT_LIDAR) / 1024.0
-    print(f"Exported LiDAR -> {OUTPUT_LIDAR} ({lidar_kb:.1f} KB, {LIDAR_NX}x{LIDAR_NZ})")
+    print(f"Exported LiDAR -> {OUTPUT_LIDAR} ({lidar_kb:.1f} KB, {len(xs)}x{len(zs)})")
     print(f"  Max playable slope: {max_playable_slope:.4f} (limit <= 1.45)")
-    print(f"  PlayerSpawn ({PLAYER_SPAWN[0]}, {PLAYER_SPAWN[1]}): y = {spawn_y:.4f}m, slopeZ = {spawn_slope_z:.4f}")
+    print(f"  Road height at the spawn (s = {PLAYER_SPAWN[1]}): {spawn_y:.2f} m")
     assert max_playable_slope <= 1.45, f"Playable slope {max_playable_slope:.4f} exceeds 1.45!"
 
 
@@ -4005,8 +4629,9 @@ def verify_glb_against_lidar():
             start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
             count = acc["count"]
             coords = np.frombuffer(bin_data, dtype=np.float32, count=count * 3, offset=start).reshape(-1, 3)
-            _, det = evaluate_surface_details(coords[:, 0], coords[:, 2])
-            pred_y = det["y_base_terrain"]
+            vs, vd = world_to_road(coords[:, 0], coords[:, 2])
+            _, det = evaluate_surface_details(vd, vs)
+            pred_y = det["y_base_terrain"] + road_bank_y(vs, vd)
             err_mm = float(np.max(np.abs(coords[:, 1] - pred_y)) * 1000.0)
             max_err_mm = max(max_err_mm, err_mm)
             checked_verts += count
@@ -4250,6 +4875,17 @@ def main():
     cable_black_mat = make_pbr_mat("Nazare_PowerCable_Mat", base_color=(0.06, 0.06, 0.07, 1.0), roughness=0.65)
     galv_metal_mat = make_pbr_mat("Nazare_GalvMetal_Mat", base_color=(0.58, 0.61, 0.64, 1.0), roughness=0.38, metallic=0.80)
 
+    village_mat = make_pbr_mat(
+        "Nazare_VillagePaint_Mat",
+        albedo_img=tex["limewash"][0],
+        normal_img=tex["limewash"][1],
+        normal_strength=0.55,
+        roughness=0.88,
+        use_vertex_color=True,
+    )
+    # Lamp light behind the panes is switched on at night in ImGefildeScene.ts
+    window_mat = make_pbr_mat("Nazare_VillageWindow_Mat", base_color=(0.05, 0.07, 0.10, 1.0), roughness=0.14, emission_color=(1.0, 0.72, 0.36, 1.0), emission_strength=1.0)
+
     print("2/4 Building 3D meshes (Estrada do Farol, 3D displaced craggy cliffs, Poly Haven slope-blended PBR, Geometry Nodes scatter, surf vans & Forte de São Miguel)...")
     build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat)
     build_surf_vans_and_ramp_carpentry([
@@ -4270,6 +4906,9 @@ def main():
         foliage_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
         cliff_mat, azulejo_blue_mat, fort_parapet_mat,
     ])
+
+    build_village([village_mat, window_mat])
+    warp_scene_to_world()
 
     print("3/4 Exporting & verifying nazare_farol_lidar.json...")
     export_and_verify_lidar_json()

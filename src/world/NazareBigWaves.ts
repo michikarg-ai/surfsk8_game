@@ -79,6 +79,9 @@ export class NazareBigWaves {
   // Video backdrop resources
   private readonly videoElement: HTMLVideoElement;
   private readonly videoTexture: THREE.VideoTexture;
+  /** 0 until the video has delivered a picture, then fades in. Without a video the arcs stay invisible. */
+  private readonly readyUniform = { value: 0 };
+  private readonly nightUniform = { value: 0 };
   private gestureUnlockBound: (() => void) | null = null;
 
   // Back-to-Top Loop Pad at Fort Plaza
@@ -120,7 +123,7 @@ export class NazareBigWaves {
     videoTex.wrapT = THREE.ClampToEdgeWrapping;
     this.videoTexture = videoTex;
 
-    // 2. Mount VideoTexture on curved panoramic cinema arcs with 4-edge alpha feathering
+    // 2. Mount VideoTexture on curved panoramic cinema arcs, video sky keyed out
     for (let i = 0; i < NazareBigWaves.VIDEO_ARC_SPECS.length; i++) {
       const spec = NazareBigWaves.VIDEO_ARC_SPECS[i];
       const arcMesh = this.buildVideoWaveArc(spec, i);
@@ -153,6 +156,10 @@ export class NazareBigWaves {
     }
   }
 
+  public setNight(isNight: boolean): void {
+    this.nightUniform.value = isNight ? 1 : 0;
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -183,6 +190,9 @@ export class NazareBigWaves {
 
     if (this.videoElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       this.videoTexture.needsUpdate = true;
+      this.readyUniform.value = Math.min(1, this.readyUniform.value + clampedDt / 1.5);
+    } else if (this.videoElement.error) {
+      this.readyUniform.value = 0;
     }
 
     this.updateLoopPadVisuals(clampedDt);
@@ -280,7 +290,8 @@ export class NazareBigWaves {
 
   /**
    * Builds a gently curved open-ended cylindrical cinema arc displaying the looping
-   * Nazaré monster wave video with smooth 4-edge alpha feathering and skybox color matching.
+   * Nazaré monster wave video. Only the water is shown: the video's sky is keyed out per pixel, so no
+   * straight edge remains wherever the camera is and whatever the sky behind looks like.
    */
   private buildVideoWaveArc(spec: VideoArcSpec, index: number): THREE.Mesh {
     const geo = this.trackGeo(
@@ -308,6 +319,8 @@ export class NazareBigWaves {
           uOpacity: { value: spec.opacity },
           uFlipU: { value: spec.flipU ? 1.0 : 0.0 },
           uUOffset: { value: spec.uOffset },
+          uReady: this.readyUniform,
+          uNight: this.nightUniform,
         },
         vertexShader: /* glsl */ `
           varying vec2 vUv;
@@ -321,32 +334,39 @@ export class NazareBigWaves {
           uniform float uOpacity;
           uniform float uFlipU;
           uniform float uUOffset;
+          uniform float uReady;
+          uniform float uNight;
           varying vec2 vUv;
 
           void main() {
-            // Ultra-smooth 4-edge alpha feathering — blends invisibly into the 360° storm skybox & Atlantic Ocean!
-            float edgeX = smoothstep(0.0, 0.26, vUv.x) * smoothstep(1.0, 0.74, vUv.x);
-            float edgeTop = smoothstep(0.94, 0.50, vUv.y);
-            float edgeBottom = smoothstep(0.0, 0.28, vUv.y);
-            float alpha = edgeX * edgeTop * edgeBottom * uOpacity;
-            if (alpha < 0.008) discard;
+            // The swell sinks away towards both ends of the arc, so its silhouette is a hill of water
+            float e = abs(vUv.x - 0.5) * 2.0;
+            float v = vUv.y + 0.46 * e * e;
+            float sampleU = clamp(mix(vUv.x, 1.0 - vUv.x, uFlipU) + uUOffset, 0.0, 1.0);
+            vec3 col = texture2D(uVideoTex, vec2(sampleU, min(v, 0.995))).rgb;
+            // three.js leaves video textures sRGB encoded in custom shaders: key on that, then decode
+            float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = pow(col, vec3(2.2));
 
-            float sampleU = mix(vUv.x, 1.0 - vUv.x, uFlipU);
-            sampleU = clamp(sampleU + uUOffset, 0.0, 1.0);
-            vec3 col = texture2D(uVideoTex, vec2(sampleU, vUv.y)).rgb;
+            // Cut the video's own sky out. It is a flat mid grey: foam is brighter, the wave face below
+            // the crest is darker. What is neither stays invisible.
+            float below = 1.0 - smoothstep(0.44, 0.56, v);
+            float deep = 1.0 - smoothstep(0.20, 0.42, v);
+            float foam = smoothstep(mix(0.700, 0.610, deep), mix(0.785, 0.740, deep), luma);
+            foam *= 1.0 - smoothstep(0.70, 0.80, v);
+            float face = below * (1.0 - smoothstep(0.52, 0.66, luma)) * 0.72;
 
-            // Rich stormy Atlantic contrast & sky-matched cool grade so there is ZERO halo against the 360° skybox
-            col = pow(max(col, vec3(0.0)), vec3(1.26));
-            vec3 waveGrade = vec3(0.84, 0.92, 0.96);
-            vec3 skyGrade = vec3(0.72, 0.79, 0.86);
-            col *= mix(waveGrade, skyGrade, smoothstep(0.40, 0.82, vUv.y));
+            float ends = 1.0 - smoothstep(0.45, 0.96, e);
+            float foot = smoothstep(0.02, 0.30, vUv.y) * smoothstep(0.06, 0.34, v);
+            float alpha = max(foam, face) * ends * foot * uOpacity * uReady;
+            if (alpha < 0.006) discard;
 
-            // Softly blend outer feathered margins into stormy Atlantic marine mist to eliminate any seam line
-            vec3 stormMist = vec3(0.22, 0.28, 0.33);
-            float outerFeather = 1.0 - edgeX * edgeTop * smoothstep(0.0, 0.34, vUv.y);
-            col = mix(col, stormMist, outerFeather * 0.45);
-
-            gl_FragColor = vec4(col, alpha);
+            // Day: cool Atlantic grade with some haze. Night: the same moonlit tint as the sky dome,
+            // foam a touch brighter than the clouds behind it.
+            vec3 day = col * mix(vec3(0.80, 0.92, 0.98), vec3(1.20, 1.18, 1.14), foam);
+            day = mix(day, vec3(0.16, 0.21, 0.25), 0.15);
+            vec3 night = day * mix(vec3(0.10, 0.19, 0.32), vec3(0.15, 0.22, 0.34), foam);
+            gl_FragColor = vec4(mix(day, night, uNight), alpha);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }

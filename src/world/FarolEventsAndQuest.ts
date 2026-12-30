@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FAROL_FEATURES, roadBankY, roadGradeY, roadToWorld, worldToRoad } from './FarolRoad';
 import type { ManeuverEvent } from '../physics/SurfskateController';
 import type { TacoQuestHUDState, TacoQuestPhase } from './PacificTacoChefQuest';
 
@@ -25,11 +26,12 @@ export type FarolCoverChallengeId =
 
 export type FarolQuestPhase = TacoQuestPhase;
 
+/** cabRoof and rescueGap are in road coordinates (see FarolRoad.ts), the fort pool in world x / z. */
 export interface FarolQuestZones {
   cabRoof?: {
-    x: number;
-    zMin: number;
-    zMax: number;
+    d: number;
+    sMin: number;
+    sMax: number;
     halfWidth: number;
     minHeightAboveRoad: number;
     minSpeedKmh: number;
@@ -41,10 +43,10 @@ export interface FarolQuestZones {
     radiusZ: number;
   };
   rescueGap?: {
-    x: number;
-    z: number;
-    radiusX: number;
-    radiusZ: number;
+    d: number;
+    s: number;
+    radiusD: number;
+    radiusS: number;
     minAirHeight?: number;
     minAirTimeSec?: number;
   };
@@ -191,9 +193,9 @@ const DEFAULT_RUSH_SEC = 12.0;
 const SWELL_FADE_OUT_SEC = 2.2;
 
 const DEFAULT_CAB_ROOF_ZONE = {
-  x: 2.35,
-  zMin: -44.2,
-  zMax: -40.0,
+  d: FAROL_FEATURES.truck.d,
+  sMin: FAROL_FEATURES.truck.cabDeckS0 - 0.6,
+  sMax: FAROL_FEATURES.truck.exitS + 0.8,
   halfWidth: 1.45,
   minHeightAboveRoad: 1.65,
   minSpeedKmh: 28,
@@ -207,10 +209,10 @@ const DEFAULT_FORT_POOL_ZONE = {
 };
 
 const DEFAULT_RESCUE_GAP_ZONE = {
-  x: -2.65,
-  z: -11.75,
-  radiusX: 2.2,
-  radiusZ: 7.8,
+  d: FAROL_FEATURES.rescueGap.d,
+  s: -10.0,
+  radiusD: 2.4,
+  radiusS: 9.0,
   minAirHeight: 0.42,
   minAirTimeSec: 0.20,
 };
@@ -492,6 +494,16 @@ function buildSeaSpraySystem(tracker: ResourceTracker): {
   };
   const randRange = (min: number, max: number): number => min + rand() * (max - min);
 
+  /** Heights are above the road, which climbs and bends for z < 20. */
+  const placeOnHill = (out: THREE.Vector3, x: number, y: number, z: number): void => {
+    if (z >= 20) {
+      out.set(x, y, z);
+      return;
+    }
+    const p = roadToWorld(z, x);
+    out.set(p.x, y + roadGradeY(z), p.z);
+  };
+
   const respawnParticle = (p: SpraySpriteParticle, initialFraction = 0): void => {
     if (p.layer === 'cliff') {
       // Launch dramatic Atlantic spray plumes over the western Praia do Norte cliff rim & seaward Fort promontory
@@ -500,7 +512,7 @@ function buildSeaSpraySystem(tracker: ResourceTracker): {
       const sz = behindFort ? randRange(50.0, 84.0) : randRange(-16.0, 72.0);
       const sy = randRange(-2.0, 2.2);
 
-      p.sprite.position.set(sx, sy, sz);
+      placeOnHill(p.sprite.position, sx, sy, sz);
       p.vx = behindFort ? randRange(-2.0, 2.4) : randRange(4.8, 9.2);
       p.vy = randRange(4.2, 7.6);
       p.vz = behindFort ? randRange(-6.6, -2.8) : randRange(-1.4, 2.2);
@@ -514,7 +526,7 @@ function buildSeaSpraySystem(tracker: ResourceTracker): {
       const sz = randRange(-18.0, 76.0);
       const sy = randRange(0.8, 5.4);
 
-      p.sprite.position.set(sx, sy, sz);
+      placeOnHill(p.sprite.position, sx, sy, sz);
       p.vx = randRange(5.0, 9.6);
       p.vy = randRange(0.55, 1.9);
       p.vz = randRange(-1.8, 1.8);
@@ -1516,6 +1528,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
   }
 
   // --- Helper Geometry Checks ---
+  const roadCoord = { s: 0, d: 0 };
   const isInsideFortPool = (pos: THREE.Vector3): boolean => {
     const nx = (pos.x - fortPoolZone.centerX) / Math.max(0.5, fortPoolZone.radiusX);
     const nz = (pos.z - fortPoolZone.centerZ) / Math.max(0.5, fortPoolZone.radiusZ);
@@ -1523,15 +1536,16 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
   };
 
   const isInsideRescueGapXZ = (pos: THREE.Vector3): boolean => {
-    const nx = (pos.x - rescueGapZone.x) / Math.max(0.5, rescueGapZone.radiusX);
-    const nz = (pos.z - rescueGapZone.z) / Math.max(0.5, rescueGapZone.radiusZ);
+    const { s, d } = worldToRoad(pos.x, pos.z, roadCoord);
+    const nx = (d - rescueGapZone.d) / Math.max(0.5, rescueGapZone.radiusD);
+    const nz = (s - rescueGapZone.s) / Math.max(0.5, rescueGapZone.radiusS);
     return nx * nx + nz * nz <= 1.0;
   };
 
-  const isInsideCabRoofEnvelope = (pos: THREE.Vector3): boolean =>
-    Math.abs(pos.x - cabRoofZone.x) <= cabRoofZone.halfWidth &&
-    pos.z >= cabRoofZone.zMin &&
-    pos.z <= cabRoofZone.zMax;
+  const isInsideCabRoofEnvelope = (pos: THREE.Vector3): boolean => {
+    const { s, d } = worldToRoad(pos.x, pos.z, roadCoord);
+    return Math.abs(d - cabRoofZone.d) <= cabRoofZone.halfWidth && s >= cabRoofZone.sMin && s <= cabRoofZone.sMax;
+  };
 
   // --- Swell Phase Transition Helper ---
   const setSwellPhase = (nextPhase: FarolSwellPhase): void => {
@@ -1785,9 +1799,8 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
         if (!isBailing) {
           if (def.id === 'CAB_ROOF_JUMP') {
             if (skaterSpeedKmh >= cabRoofZone.minSpeedKmh && isInsideCabRoofEnvelope(skaterPos)) {
-              const roadBaseY = sampleGroundY(cabRoofZone.x - 3.6, skaterPos.z);
-              const safeRoadY = Number.isFinite(roadBaseY) ? roadBaseY : 0;
-              const aboveRoad = skaterPos.y - safeRoadY;
+              const { s, d } = worldToRoad(skaterPos.x, skaterPos.z, roadCoord);
+              const aboveRoad = skaterPos.y - roadGradeY(s) - roadBankY(s, d);
               if (aboveRoad >= cabRoofZone.minHeightAboveRoad || opts?.isAirborne) {
                 completeActiveChallenge();
               }
