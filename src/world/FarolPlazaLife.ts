@@ -824,8 +824,8 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     if (car.steeringWheel) farHidden.push(car.steeringWheel);
     if (car.driverHead) farHidden.push(car.driverHead);
   };
-  const updateFarCar = (skaterPos: THREE.Vector3): void => {
-    const metres = Math.hypot(skaterPos.x - car.worldX, skaterPos.z - car.worldZ);
+  const updateFarCar = (eye: THREE.Vector3): void => {
+    const metres = Math.hypot(eye.x - car.worldX, eye.z - car.worldZ);
     const far = metres > (carIsFar ? 66 : 70);
     if (far === carIsFar || farParts.length === 0) return;
     carIsFar = far;
@@ -989,7 +989,7 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
 
     // 2. Drive the vintage wagon
     updateCar(elapsed, Math.min(dt, 0.1), skaterPos);
-    if (IS_PHONE && skaterPos) updateFarCar(skaterPos);
+    if (IS_PHONE) updateFarCar(camera.position);
   };
 
   const resolveCarCollision = (pos: THREE.Vector3): void => {
