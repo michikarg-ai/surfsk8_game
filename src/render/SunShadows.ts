@@ -118,13 +118,21 @@ export class SunShadows {
     scene.traverseVisible((o) => {
       if ((o as THREE.Mesh).isMesh && o.castShadow) this.drawList.push(o as THREE.Mesh);
     });
-    // All casters share one depth material, and three only looks at its `side` again when something else about the
-    // object differs. So each kind also follows a rigged and an unrigged one here.
+    // All casters share one depth material, and three only looks at its `side` and `map` again when something else about
+    // the object differs. So each kind also follows a rigged and an unrigged one here.
     const isRigged = (mesh: THREE.Mesh): boolean => Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh);
     const kinds = new Map<string, THREE.Mesh>();
     for (const mesh of this.drawList) {
-      const { side, alphaTest } = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      kinds.set(`${isRigged(mesh)}/${Boolean((mesh as THREE.InstancedMesh).isInstancedMesh)}/${side}/${alphaTest > 0}/${Boolean(mesh.customDepthMaterial)}`, mesh);
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const kind = [
+        isRigged(mesh),
+        Boolean((mesh as THREE.InstancedMesh).isInstancedMesh),
+        material.side,
+        material.alphaTest > 0,
+        Boolean(material.map),
+        Boolean(mesh.customDepthMaterial),
+      ];
+      kinds.set(kind.join(), mesh);
     }
     for (const mesh of kinds.values()) {
       const other = this.drawList.find((m) => isRigged(m) !== isRigged(mesh));
@@ -252,7 +260,8 @@ export class SunShadows {
     } finally {
       shadow.map = sampled;
       renderer.clear = clear;
-      for (let i = 0; i < drawList.length; i++) drawList[i].children = savedChildren[i];
+      // Backwards: a mesh can be on the list twice, and only its first entry has the real children
+      for (let i = drawList.length - 1; i >= 0; i--) drawList[i].children = savedChildren[i];
       savedChildren.length = 0;
     }
   }
