@@ -1359,6 +1359,8 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
   let questPhase: FarolQuestPhase = 'available';
   let challengeIdx = 0;
   let questTimeRemaining = QUEST_DURATION_SEC;
+  /** The rider starts from a standstill: the clock waits for the first push. */
+  let questClockRunning = false;
   let questPhaseTimer = 0;
   let questProgress = 0;
   let objectiveFlashTimer = 0;
@@ -1464,6 +1466,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
   const startActiveChallenge = (): void => {
     const def = getCurrentChallenge();
     questPhase = 'active';
+    questClockRunning = false;
     questTimeRemaining = QUEST_DURATION_SEC;
     questPhaseTimer = 0;
     questProgress = 0;
@@ -1792,7 +1795,8 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
           questTimeRemaining = QUEST_DURATION_SEC;
         }
       } else if (questPhase === 'active') {
-        questTimeRemaining = Math.max(0, questTimeRemaining - dt);
+        if (skaterSpeedKmh > 1.5) questClockRunning = true;
+        if (questClockRunning) questTimeRemaining = Math.max(0, questTimeRemaining - dt);
         const def = getCurrentChallenge();
 
         // Spatial challenge detection for CAB_ROOF_JUMP & RESCUE_GAP
