@@ -75,6 +75,10 @@ const FAROL_LAUNCH_MIN_SPEED = 7.0;
 const FAROL_OLLIE_SLOPE_KEEP = 0.85;
 /** Farol road: turn rate in the air after such a launch (rad/s); the board follows the flight path. */
 const FAROL_AIR_STEER = 0.9;
+/** Farol road: flights at least this long (s) are real jumps, not a roller float, and may be spun. */
+const FAROL_SPIN_MIN_FLIGHT = 0.8;
+/** Steering has to be held this long in the air to start a spin; a short correction does not. */
+const FAROL_SPIN_HOLD = 0.12;
 /** Below this speed the skater counts as standing still (pumping requires speed). */
 const STANDSTILL_SPEED = 0.4;
 /** Single standstill kick-push total animation duration (real seconds). */
@@ -319,6 +323,14 @@ export class SurfskateController {
   private airLaunchedFromWall = false;
   /** Airborne off a lip on the Farol road without an ollie: steering bends the flight, no spinning. */
   private airFromRoadLip = false;
+  /** Spin rate (rad/s) at which holding the steering for the whole flight gives a 360; 0 = too short to spin. */
+  private airSpinSpeed = 0;
+  private airSpinning = false;
+  private airSpinHold = 0;
+  /** Turned so far in this spin (rad, signed). */
+  private airSpinTurned = 0;
+  /** Direction steered at take-off: only a new press counts as a spin. */
+  private airTakeoffSteer = 0;
   private readonly roadCoord = { s: 0, d: 0 };
   private readonly roadPoint = { x: 0, z: 0, heading: 0 };
   private airLaunchHeight = 0;
@@ -1176,7 +1188,7 @@ export class SurfskateController {
         this.kickPushElapsed = 0;
         this.kickPushSoundFired = false;
         this.cancelGroundTricks();
-        this.airFromRoadLip = false;
+        this.airFromRoadLip = this.airSpinning = false;
         this.airLaunchedFromWall = isOnWall;
         this.airLaunchHeight = h0;
         this.airLaunchSpeed = this.speed;
@@ -1263,7 +1275,7 @@ export class SurfskateController {
         this.position.y = this.currentSurface.height;
         this.pitchAngle = Math.atan(grade) * 0.72;
 
-        if (onFarolHill && !isCrouching && !isBraking) this.tryFarolLipLaunch();
+        if (onFarolHill && !isCrouching && !isBraking) this.tryFarolLipLaunch(rawSteer);
 
         // Controlled mini-air crest pop if hitting a sharp pumptrack roller crest uncompressed at top speed
         // (holding Down/Compress keeps wheels 100% glued and pumping!)
@@ -1281,7 +1293,7 @@ export class SurfskateController {
           this.airTime = 0;
           this.airRotation = 0;
           this.maxAirHeight = 0;
-          this.airFromRoadLip = false;
+          this.airFromRoadLip = this.airSpinning = false;
           this.airLaunchedFromWall = false;
           this.airLaunchHeight = this.position.y;
           this.airLaunchSpeed = this.speed;
@@ -1314,9 +1326,19 @@ export class SurfskateController {
       this.position.addScaledVector(this.velocity, simDt);
       this.constrainToParkBounds(clampedDt);
 
-      const airSpinRate = -rawSteer * (this.airFromRoadLip ? FAROL_AIR_STEER : 4.1);
+      if (this.airFromRoadLip && !this.airSpinning) this.detectRoadAirSpin(rawSteer, input.jumpOllie, clampedDt);
+      const airSpinRate =
+        -rawSteer * (!this.airFromRoadLip ? 4.1 : this.airSpinning ? this.airSpinSpeed : FAROL_AIR_STEER);
       this.heading += airSpinRate * clampedDt;
-      if (this.airFromRoadLip) {
+      if (this.airSpinning) {
+        this.airSpinTurned += airSpinRate * clampedDt;
+        if (Math.abs(rawSteer) < 0.2) this.straightenForLanding(clampedDt);
+        if (Math.abs(this.airSpinTurned) >= Math.PI * 2 - 0.03) {
+          // The 360 is round: holding on does not turn it into a crash
+          this.airSpinning = false;
+          this.airSpinSpeed = 0;
+        }
+      } else if (this.airFromRoadLip) {
         const vHoriz = Math.hypot(this.velocity.x, this.velocity.z);
         this.velocity.x = -Math.sin(this.heading) * vHoriz;
         this.velocity.z = -Math.cos(this.heading) * vHoriz;
@@ -1481,7 +1503,7 @@ export class SurfskateController {
    * Farol road: leave the ground when the surface drops away faster than the skater can fall
    * (ramp lips, cab roof, roller crests at speed). Crouching keeps the wheels down.
    */
-  private tryFarolLipLaunch(): void {
+  private tryFarolLipLaunch(rawSteer: number): void {
     if (this.speed < FAROL_LAUNCH_MIN_SPEED || this.ollieCooldown > 0) return;
     if (this.snapActive || this.bertSlideActive || this.laybackActive || this.reverseActive) return;
     const { s, d } = worldToRoad(this.position.x, this.position.z, this.roadCoord);
@@ -1499,6 +1521,13 @@ export class SurfskateController {
 
     this.isGrounded = false;
     this.airFromRoadLip = true;
+    let flight = 0.24;
+    while (flight < 2 && airGap(flight) > 0) flight += 0.04;
+    this.airSpinSpeed =
+      flight < FAROL_SPIN_MIN_FLIGHT ? 0 : THREE.MathUtils.clamp((Math.PI * 2) / (flight / TIME_SCALE - 0.2), 4.1, 7);
+    this.airSpinning = false;
+    this.airSpinHold = this.airSpinTurned = 0;
+    this.airTakeoffSteer = Math.abs(rawSteer) > 0.35 ? Math.sign(rawSteer) : 0;
     this.airLaunchedFromWall = true; // real air: Indy grabs allowed
     this.airTime = 0;
     this.airRotation = 0;
@@ -1511,6 +1540,23 @@ export class SurfskateController {
     this.indyGrabAmount = 0;
     this.indyGrabReady = false;
     this.velocity.set(fx * vHoriz, vy, fz * vHoriz);
+  }
+
+  /** A big road jump spins like an ollie once the player asks for it: jump button, or steering pressed anew. */
+  private detectRoadAirSpin(rawSteer: number, jump: boolean, dt: number): void {
+    if (this.airSpinSpeed === 0) return;
+    const dir = Math.abs(rawSteer) > 0.35 ? Math.sign(rawSteer) : 0;
+    if (dir !== this.airTakeoffSteer) this.airTakeoffSteer = 0;
+    const wanted = dir !== 0 && (jump || this.airTakeoffSteer === 0);
+    this.airSpinHold = wanted ? this.airSpinHold + dt : 0;
+    if (wanted && (jump || this.airSpinHold >= FAROL_SPIN_HOLD)) this.airSpinning = true;
+  }
+
+  /** Steering released near the direction of flight: the board comes round the rest of the way. */
+  private straightenForLanding(dt: number): void {
+    const off = Math.atan2(-this.velocity.x, -this.velocity.z) - this.heading;
+    const diff = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.abs(diff) < 1.2) this.heading += THREE.MathUtils.clamp(diff, -4 * dt, 4 * dt);
   }
 
   /** Signed grade (dh/ds) along the current heading, sampled from the raw heightfield. */

@@ -33,9 +33,15 @@ const HITCH_MS = 120;
 const SLOW_MS = (1000 / 60) * 1.35;
 const BAD_MEAN_MS = 18.2;
 /** So slow that even a quality change, which costs a visible hitch, is worth it in the middle of a ride. */
-const UNPLAYABLE_MEAN_MS = 26;
-const TARGET_MEAN_MS = 15;
-const MAX_STEPS_PER_RIDE = 3;
+const UNPLAYABLE_MEAN_MS = 40;
+const TARGET_MEAN_MS = 14;
+/** Bad windows in a row before anything changes; many more for a quality level. */
+const PATIENCE = 4;
+const PATIENCE_QUALITY = 10;
+/** At most one change in this time, so one at the most on the way down the Farol road. */
+const MIN_GAP_MS = 60000;
+/** After a step down, this many good rides in a row are needed to try the better picture again. */
+const RIDES_TO_CLIMB_AGAIN = 3;
 const GOOD_RIDE_MS = 20000;
 /** Bad again sooner than this after a step down: the step is what is being judged, not a new load. */
 const JUDGE_WITHIN_MS = 9000;
@@ -51,8 +57,8 @@ type Store = Partial<Pick<Storage, 'getItem' | 'setItem'>>;
  * Keeps the game at 60 frames per second by choosing a rung of a ladder. Pure logic (no DOM, no three.js).
  *
  * Every change makes the browser reallocate the picture, which is a visible hitch on a phone. So during a ride it only
- * ever goes down, straight to the resolution that should fit, and at most three times. It goes up in `quietMoment`
- * only (start of a ride), one rung after a good ride. A rung that turned out too slow is never tried again, so a
+ * ever goes down, straight to the resolution that should fit, and at most once a minute. What is still missing then,
+ * and everything upwards, waits for `quietMoment` (start of a ride): one rung after a good ride. A rung that turned out too slow is never tried again, so a
  * device settles after a few rides and nothing changes any more.
  */
 export class AutoQualityGovernor {
@@ -70,14 +76,17 @@ export class AutoQualityGovernor {
   private settle = SETTLE_FRAMES;
   private badWindows = 0;
 
-  private stepsLeft = MAX_STEPS_PER_RIDE;
+  /** Good rides still needed before the next step up. */
+  private ridesToClimb = 1;
+  /** Still too slow after the last step down: goes on at the next quiet moment. */
+  private stillSlow = 0;
   private goodMs = 0;
   private rideMs = 0;
   /** The present rung is a step up nobody knows to be safe yet. */
   private onTrial = false;
   /** Rung and frame time before the last step down in resolution, to see whether it helped. */
   private before: { index: number; mean: number } | null = null;
-  private sinceStep = 0;
+  private sinceStep = Infinity;
   /** Frame time at which fewer pixels did not help (30 Hz battery saver, slow processor): leave the picture alone. */
   private notThePixels = 0;
   private wantsLowerQuality = false;
@@ -106,6 +115,7 @@ export class AutoQualityGovernor {
     this.ladder = this.buildLadder();
     this.recall();
     this.notThePixels = 0;
+    this.ridesToClimb = 1;
     this.startRide();
   }
 
@@ -113,12 +123,17 @@ export class AutoQualityGovernor {
   public quietMoment(): boolean {
     const was = this.index;
     const wentWell = this.goodMs >= GOOD_RIDE_MS && this.goodMs > this.rideMs * 0.9;
+    if (this.rideMs >= GOOD_RIDE_MS) this.ridesToClimb = wentWell ? this.ridesToClimb - 1 : Math.max(this.ridesToClimb, 1);
     if (this.wantsLowerQuality) {
       this.index = this.ceiling = this.nextQuality();
     } else if (this.notThePixels && this.before) {
       this.index = this.before.index;
-    } else if (wentWell && this.index > this.ceiling) {
+    } else if (this.stillSlow) {
+      this.index = this.fittingRung(this.stillSlow) ?? this.nextQuality();
+      this.ridesToClimb = RIDES_TO_CLIMB_AGAIN;
+    } else if (wentWell && this.ridesToClimb <= 0 && this.index > this.ceiling) {
       this.index--;
+      this.ridesToClimb = 1;
     }
     this.startRide();
     this.onTrial = this.index < was;
@@ -158,32 +173,31 @@ export class AutoQualityGovernor {
     if (slowShare < 0.04 && mean < 17.6) this.goodMs += mean * WINDOW;
     const bad = slowShare > 0.2 || (mean > BAD_MEAN_MS && slowShare > 0.1);
     this.badWindows = bad ? this.badWindows + 1 : 0;
-    // The first step comes quickly, later ones only if it stays bad
-    if (this.badWindows < (this.stepsLeft < MAX_STEPS_PER_RIDE ? 4 : 2)) return false;
-    this.badWindows = 0;
+    if (this.badWindows < PATIENCE) return false;
     return this.stepDown(mean);
   }
 
   private stepDown(mean: number): boolean {
-    if (this.stepsLeft === 0 || mean < this.notThePixels * 1.12) return false;
+    if (mean < this.notThePixels * 1.12) return false;
     if (this.before && this.sinceStep < JUDGE_WITHIN_MS && mean > this.before.mean * 0.93) {
       this.notThePixels = mean;
       return false;
     }
-    const { quality, ratio } = this.current;
-    let next = this.index + 1;
-    if (this.ladder[next]?.quality !== quality) {
-      if (next >= this.ladder.length) return false;
+    if (this.sinceStep < MIN_GAP_MS) {
+      this.stillSlow = mean;
+      return false;
+    }
+    let next = this.fittingRung(mean);
+    if (next === null) {
+      if (this.index === this.ladder.length - 1) return false;
       this.wantsLowerQuality = true;
-      if (mean < UNPLAYABLE_MEAN_MS) return false;
-    } else {
-      const fitting = ratio * Math.sqrt(TARGET_MEAN_MS / mean);
-      while (this.ladder[next].ratio > fitting && this.ladder[next + 1]?.quality === quality) next++;
+      if (mean < UNPLAYABLE_MEAN_MS || this.badWindows < PATIENCE_QUALITY) return false;
+      next = this.nextQuality();
     }
     this.before = this.wantsLowerQuality ? null : { index: this.index, mean };
-    this.sinceStep = this.notThePixels = 0;
+    this.sinceStep = this.notThePixels = this.stillSlow = 0;
     this.index = next;
-    this.stepsLeft--;
+    this.ridesToClimb = RIDES_TO_CLIMB_AGAIN;
     if (this.wantsLowerQuality) this.ceiling = next;
     else if (this.onTrial) this.ceiling = Math.max(this.ceiling, next);
     this.wantsLowerQuality = this.onTrial = false;
@@ -193,11 +207,21 @@ export class AutoQualityGovernor {
   }
 
   private startRide(): void {
-    this.stepsLeft = MAX_STEPS_PER_RIDE;
-    this.goodMs = this.rideMs = 0;
+    this.goodMs = this.rideMs = this.stillSlow = 0;
+    this.sinceStep = Infinity;
     this.before = null;
     this.wantsLowerQuality = this.onTrial = false;
     this.reset();
+  }
+
+  /** The rung of the present quality level whose resolution should reach 60 fps; null if there is none below. */
+  private fittingRung(mean: number): number | null {
+    const { quality, ratio } = this.current;
+    let next = this.index + 1;
+    if (this.ladder[next]?.quality !== quality) return null;
+    const fitting = ratio * Math.sqrt(TARGET_MEAN_MS / mean);
+    while (this.ladder[next].ratio > fitting && this.ladder[next + 1]?.quality === quality) next++;
+    return next;
   }
 
   private nextQuality(): number {
