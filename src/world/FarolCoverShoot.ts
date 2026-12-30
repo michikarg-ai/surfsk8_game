@@ -190,6 +190,9 @@ export class FarolCoverShoot {
   public complete(challenge: FarolCoverChallengeId, rewardPts: number): void {
     if (this.phase !== 'shooting' || challenge !== this.challenge) return;
     this.phase = 'finishing';
+    // A photo from an earlier attempt must not stand in for the jump that counted
+    const rolling = this.deps.controller.isGrounded && this.sinceLanding > 0.3;
+    if (challenge === 'CAB_ROOF_JUMP' && (rolling || this.best?.air !== this.airCount)) this.best = null;
     this.sincePhase = 0;
     this.sinceFlash = 0;
     this.rewardPts = rewardPts;
@@ -203,8 +206,7 @@ export class FarolCoverShoot {
 
   public notifyManeuver(ev: ManeuverEvent): void {
     if (this.phase !== 'shooting' && this.phase !== 'finishing') return;
-    if (this.challenge === 'FORT_POOL_TRICKS' && !this.inZone()) return;
-    if (ev.points <= 0) return;
+    if (!this.inZone() || ev.points <= 0) return;
     const name = printableTrick(ev);
     if (!name) return;
     const ep = this.episode;
@@ -220,7 +222,7 @@ export class FarolCoverShoot {
       if (ep.shot) this.confirm(name);
     } else if (kind) {
       this.announced = { kind, name };
-    } else if (!kind && !this.best && !this.scratch) {
+    } else if (!kind && !this.best && !this.scratch && this.challenge === 'FORT_POOL_TRICKS') {
       this.wantsShot = name;
     }
   }
