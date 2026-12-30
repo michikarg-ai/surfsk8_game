@@ -147,7 +147,7 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     id: 'dogtown_pool',
     name: 'DOGTOWN BACKYARD',
     subtitle: 'DOGTOWN BACKYARD',
-    thumbUrl: 'textures/dogtown_pool_thumb.png?v=1',
+    thumbUrl: 'textures/dogtown_pool_thumb.png?v=2',
     modelUrl: 'models/dogtown_pool_game.glb',
     lidarUrl: 'models/dogtown_pool_lidar.json',
   },

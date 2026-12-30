@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { DogtownYardLife } from './DogtownYardLife';
 import { ParkSurfaceDetail } from './ParkSurfaceDetail';
 import { PacificaConcrete } from './PacificaConcrete';
 import { SunLensFlare } from './SunLensFlare';
@@ -528,6 +529,8 @@ export class ImGefildeScene {
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
   private readonly parkSurfaceDetail = new ParkSurfaceDetail();
   private readonly farolHeadland = new FarolHeadland();
+  /** Moving things, people, painted fence art and night glow of Dogtown Backyard */
+  public readonly dogtownYardLife = new DogtownYardLife();
   private readonly pacificaConcrete = new PacificaConcrete();
 
   private sunLight: THREE.DirectionalLight;
@@ -1800,6 +1803,7 @@ export class ImGefildeScene {
     this.parkSurfaceDetail.clear();
     this.pacificaConcrete.clear();
     this.farolHeadland.clear();
+    this.dogtownYardLife.clear();
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
     this.pacificaRimSand = [];
@@ -1975,7 +1979,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [dogtownGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/dogtown_pool_game.glb?v=1')),
+        loader.loadAsync(resolveAssetUrl('models/dogtown_pool_game.glb?v=2')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1991,7 +1995,7 @@ export class ImGefildeScene {
       dogtownGltf.scene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
-          mesh.castShadow = mesh.name !== 'Dogtown_Pool_Tiles';
+          mesh.castShadow = DogtownYardLife.castsShadow(mesh);
           mesh.receiveShadow = true;
 
           const collectDogtownMat = (mat: THREE.Material) => {
@@ -2003,9 +2007,11 @@ export class ImGefildeScene {
                   kind = 'palm_fronds';
                 } else if (
                   std.name === 'Dogtown_Pool_Tiles_Mat' ||
-                  std.name === 'Dogtown_DivingBoard_Mat' ||
-                  std.name === 'Dogtown_Chrome_Mat' ||
-                  std.name === 'Dogtown_Surfboard_Mat'
+                  std.name === 'Dogtown_PoolPlaster_Mat' ||
+                  std.name === 'Dogtown_Gloss_Mat' ||
+                  std.name === 'Dogtown_Metal_Mat' ||
+                  std.name === 'Dogtown_Window_Mat' ||
+                  std.name === 'Dogtown_Glass_Mat'
                 ) {
                   kind = 'glossy';
                 }
@@ -2247,6 +2253,9 @@ export class ImGefildeScene {
       this.pacificaConcrete.attach(loadedParkScene, this.currentQuality, maxAniso, this.isIOSOrMobile());
       this.collectPacificaRimSand(loadedParkScene);
     }
+    if (parkId === 'dogtown_pool') {
+      this.dogtownYardLife.attach(this.activeParkGroup, this.currentQuality, maxAniso, this.pacificaSunDirUniform);
+    }
 
     const isGolden =
       parkId === 'airport_skatepark' ||
@@ -2315,6 +2324,7 @@ export class ImGefildeScene {
 
     this.skyUniforms.uTime.value = timeSec;
     this.pacificaTimeUniform.value = timeSec;
+    this.dogtownYardLife.update(timeSec);
     this.pacificaSkyUniforms.uTime.value = timeSec;
     if (this.pacificaOceanMat) {
       this.pacificaOceanMat.uniforms.uTime.value = timeSec;
@@ -2328,6 +2338,7 @@ export class ImGefildeScene {
     timeSec: number,
     parkSurface?: ParkSurface
   ): void {
+    this.dogtownYardLife.setCamera(camera);
     this.sunLensFlare.update(camera, dt, timeSec, parkSurface);
   }
 
@@ -2376,6 +2387,7 @@ export class ImGefildeScene {
 
   private applyParkMaterialMood(isGolden: boolean): void {
     this.applyPacificaRimSandMood(!isGolden && this.currentParkId === 'pacifica_bowl');
+    this.dogtownYardLife.setNight(!isGolden);
     for (const mat of this.activeParkMaterials) {
       if (isGolden) {
         mat.color.setHex(0xf4ebe2);
@@ -2484,6 +2496,8 @@ export class ImGefildeScene {
       });
     }
 
+    this.floodLights.forEach((spot) => spot.color.setHex(isDogtown ? 0xffd07a : 0xffe8cc));
+
     if (isGolden && isNazare) {
       // Dramatic backlit silver-gold cloudbreak piercing through dark Atlantic storm clouds
       this.sunLight.intensity *= 0.84;
@@ -2491,13 +2505,15 @@ export class ImGefildeScene {
       this.fillLight.intensity *= 0.62;
     } else if (isGolden && usesCalSky) {
       // Cinematic 1975 SoCal Golden Hour contrast: deeper pool shadows + punchy warm sunset key
-      this.sunLight.intensity *= isDogtown ? 1.12 : 1.08;
-      this.hemiLight.intensity *= isDogtown ? 0.80 : 0.72;
-      this.fillLight.intensity *= isDogtown ? 0.75 : 0.68;
+      this.sunLight.intensity *= isDogtown ? 1.22 : 1.08;
+      this.hemiLight.intensity *= isDogtown ? 1.55 : 0.72;
+      this.fillLight.intensity *= isDogtown ? 1.5 : 0.68;
     } else if (!isGolden && usesCalSky) {
       // Keep distant moonlight key gentle while floodlights illuminate the pool
       this.sunLight.intensity *= 0.42;
       this.hemiLight.intensity *= 0.70;
+      // String lights, not stadium lights
+      if (isDogtown) this.floodLights.forEach((spot) => (spot.intensity *= 1.05));
     }
   }
 
@@ -2560,7 +2576,7 @@ export class ImGefildeScene {
             : isPacifica
               ? 0.95
               : isDogtown
-                ? 1.04
+                ? 0.96
                 : 1.14;
       this.skyUniforms.uMode.value = 0.0;
       this.pacificaSkyUniforms.uNightFactor.value = 0.0;
@@ -2570,24 +2586,25 @@ export class ImGefildeScene {
         usesCalSky && this.pacificaGoldenEnvRT
           ? this.pacificaGoldenEnvRT.texture
           : this.goldenEnvMap;
-      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 0.88 : 1.0;
+      this.scene.environmentIntensity = isPacifica ? 0.85 : isDogtown ? 1.0 : 1.0;
       // Warm sunset horizon haze blending with Golden Hour sky & lens flare
       this.scene.fog = usesCalSky
-        ? new THREE.FogExp2(0xb4704c, isDogtown ? 0.0024 : 0.0032)
+        ? new THREE.FogExp2(isDogtown ? 0xc99a78 : 0xb4704c, isDogtown ? 0.0036 : 0.0032)
         : new THREE.FogExp2(0xb87648, 0.0022);
       // Deep cool dusk sky/ground shadow fill for rich pool transition contrast
-      this.hemiLight.color.setHex(usesCalSky ? 0x2e416a : 0x3a4d78);
-      this.hemiLight.groundColor.setHex(usesCalSky ? 0x13192c : 0x1d2236);
+      // (the walled-in Dogtown yard gets a clearer blue sky and light thrown back by its pale concrete)
+      this.hemiLight.color.setHex(isDogtown ? 0x8c9dbe : usesCalSky ? 0x2e416a : 0x3a4d78);
+      this.hemiLight.groundColor.setHex(isDogtown ? 0x5a4a42 : usesCalSky ? 0x13192c : 0x1d2236);
       // Warm low-angle sunset key light aligned with Golden Hour sun azimuth
-      this.sunLight.color.setHex(usesCalSky ? 0xff9442 : 0xff9c4a);
+      this.sunLight.color.setHex(isDogtown ? 0xffbe84 : usesCalSky ? 0xff9442 : 0xff9c4a);
       if (isPacifica) {
         this.sunLight.position.set(-18.2, 11.4, 48.3);
       } else if (isDogtown) {
-        this.sunLight.position.set(-20.0, 13.5, 40.0);
+        this.sunLight.position.set(-20.0, 17.5, 40.0);
       } else {
         this.sunLight.position.set(-11.5, 9.2, 30.5);
       }
-      this.fillLight.color.setHex(usesCalSky ? 0x202c48 : 0x2a3552);
+      this.fillLight.color.setHex(isDogtown ? 0x3c4a6c : usesCalSky ? 0x202c48 : 0x2a3552);
       this.fillLight.position.set(12, 8, -22);
       if (this.pacificaOceanMat) {
         const u = this.pacificaOceanMat.uniforms;
@@ -2600,6 +2617,8 @@ export class ImGefildeScene {
       }
       this.nightCityBackdrop.visible = false;
       this.sunLensFlare.setEnabled(true);
+      // No lens ghosts drifting over the yard: only the sun itself (first four elements) glares
+      this.sunLensFlare.group.children.forEach((el, i) => el.layers.set(isDogtown && i > 3 ? 31 : 0));
       this.applyParkMaterialMood(true);
       this.applyLightingForCurrentState();
       return;
@@ -2667,6 +2686,7 @@ export class ImGefildeScene {
     this.parkSurfaceDetail.setQuality(quality);
     this.pacificaConcrete.setQuality(quality);
     this.farolHeadland.setQuality(quality);
+    this.dogtownYardLife.setQuality(quality);
     this.applyLightingForCurrentState();
   }
 }

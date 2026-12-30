@@ -205,6 +205,9 @@ export class DogtownNeighborEvent {
   private headYawCurrent = 0;
   private defeatBlend = 0;
   private angerBoost = 0;
+  private angryTimer = 0;
+  /** Something else is going on in the yard: no new challenge now */
+  private blocked = false;
 
   private readonly beaconSprite: THREE.Sprite;
   private readonly beaconTexAvailable: THREE.CanvasTexture;
@@ -1053,6 +1056,19 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.beaconSprite.visible = true;
   }
 
+  public setBlocked(blocked: boolean): void {
+    this.blocked = blocked;
+  }
+
+  /** Briefing open, challenge running or its result still shown */
+  public isBusy(): boolean {
+    return this.enabled && this.phase !== 'available' && this.phase !== 'cooldown';
+  }
+
+  public getAngry(seconds: number): void {
+    this.angryTimer = seconds;
+  }
+
   public isBriefingActive(): boolean {
     return this.enabled && this.phase === 'briefing';
   }
@@ -1241,7 +1257,7 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     }
 
     if (isGameplayActive) {
-      if (this.phase === 'available' && !isBailing) {
+      if (this.phase === 'available' && !isBailing && !this.blocked) {
         const dx = skaterPos.x - this.triggerWorldPos.x;
         const dz = skaterPos.z - this.triggerWorldPos.z;
         const distXZ = Math.hypot(dx, dz);
@@ -1328,7 +1344,8 @@ diffuseColor.rgb = mix(finalFabric, finalSkin, skinMask);
     this.defeatBlend += ((isDefeated ? 1 : 0) - this.defeatBlend) * Math.min(1, dt * 7.0);
     const defeat = this.defeatBlend;
 
-    const wantsExtraAnger = !isDefeated && (dist < 15 || this.phase === 'briefing' || this.phase === 'active');
+    this.angryTimer = Math.max(0, this.angryTimer - dt);
+    const wantsExtraAnger = !isDefeated && (dist < 15 || this.angryTimer > 0 || this.phase === 'briefing' || this.phase === 'active');
     this.angerBoost += ((wantsExtraAnger ? 1 : 0) - this.angerBoost) * Math.min(1, dt * 6.0);
     const anger = this.angerBoost;
 
