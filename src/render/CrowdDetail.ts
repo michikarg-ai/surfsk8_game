@@ -62,13 +62,13 @@ export class CrowdDetail {
     this.frame = 0;
   }
 
-  public update(camera: THREE.PerspectiveCamera, bufferHeight: number, focus: THREE.Vector3, shadowReach: number): void {
+  public update(camera: THREE.PerspectiveCamera, bufferHeight: number, focus: THREE.Vector3, shadowReach: number, isPhoto = false): void {
     if (this.frame % SCAN_EVERY === 0) this.scan();
     this.frame++;
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
     this.frustum.setFromProjectionMatrix(this.matrix);
     const scale = pixelScale(camera, bufferHeight);
-    this.people.forEach((p, n) => this.updatePerson(p, n, camera, scale, focus, shadowReach));
+    this.people.forEach((p, n) => this.updatePerson(p, n, camera, scale, focus, shadowReach, isPhoto));
   }
 
   private updatePerson(
@@ -77,12 +77,13 @@ export class CrowdDetail {
     camera: THREE.PerspectiveCamera,
     scale: number,
     focus: THREE.Vector3,
-    shadowReach: number
+    shadowReach: number,
+    isPhoto: boolean
   ): void {
     const { sphere } = this;
     if (p.isPlayer) {
       // Always in the picture and always close
-      if (IS_PHONE) this.setLevel(p, 1);
+      if (IS_PHONE) this.setLevel(p, isPhoto ? 0 : 1);
       return;
     }
     if (!isInScene(p.root, this.scene)) {

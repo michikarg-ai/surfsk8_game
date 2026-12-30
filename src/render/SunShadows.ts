@@ -74,6 +74,7 @@ export class SunShadows {
     renderer.shadowMap.type = THREE.BasicShadowMap; // hardware filtered, see shaderPatches.ts
     const drawShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
     renderer.shadowMap.render = (lights, scene, camera) => {
+      if (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate) return; // a photo reuses the map
       if (lights.includes(this.light)) this.update(drawShadows, scene as THREE.Scene, camera);
     };
   }
@@ -85,6 +86,8 @@ export class SunShadows {
     this.light.shadow.mapSize.set(size, size);
     this.kept = this.createMap(size, false);
     this.live = this.createMap(size, true);
+    // Something may be drawn before the first update (shader warm-up): the sampler needs a depth texture by then
+    (this.renderer as unknown as RendererInternals).initRenderTarget(this.live);
     const texture = this.live.depthTexture!;
     // three binds `map.texture` as the shadow sampler; here that is the depth texture itself
     this.light.shadow.map = { texture, dispose() {} } as unknown as THREE.WebGLRenderTarget;

@@ -7,6 +7,8 @@ import { SHADOW_ONLY_LAYER } from './SunShadows';
 /** A coarser level may deviate from the full one by this many pixels. */
 const PIXEL_ERROR = IS_PHONE ? 3 : 1;
 
+export const CHUNK_NAME = 'DetailChunk';
+
 interface Chunk {
   mesh: THREE.Mesh;
   /** World space. */
@@ -94,6 +96,7 @@ export class ParkDetail {
         errors.push(level.error);
       });
       const chunk = new THREE.Mesh(geometries[0], mesh.material);
+      chunk.name = CHUNK_NAME;
       chunk.matrixAutoUpdate = false;
       chunk.receiveShadow = mesh.receiveShadow;
       chunk.renderOrder = mesh.renderOrder;

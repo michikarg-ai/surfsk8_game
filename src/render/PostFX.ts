@@ -112,8 +112,9 @@ export class PostFX {
   /** Clears alpha between the opaque and the transparent objects, so alpha ends up as coverage. */
   private readonly coverageReset = new THREE.Group();
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    this.supported = !IS_PHONE && this.probeFloatTargets();
+  /** `offscreen`: for pictures, which need the full post stage on phones too. */
+  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, offscreen = false) {
+    this.supported = (offscreen || !IS_PHONE) && this.probeFloatTargets();
 
     this.upMat.blending = THREE.CustomBlending;
     this.upMat.blendSrc = THREE.OneFactor;
@@ -240,7 +241,7 @@ export class PostFX {
   }
 
   private usesAO(): boolean {
-    return this.quality === 'high' && this.toggles.ao;
+    return this.quality === 'high' && this.toggles.ao && !IS_PHONE;
   }
 
   private usesBloom(): boolean {

@@ -2641,8 +2641,6 @@ export class ImGefildeScene {
       }
       this.nightCityBackdrop.visible = false;
       this.sunLensFlare.setEnabled(true);
-      // No lens ghosts drifting over the yard: only the sun itself (first four elements) glares
-      this.sunLensFlare.group.children.forEach((el, i) => el.layers.set(isDogtown && i > 3 ? 31 : 0));
       this.applyParkMaterialMood(true);
       this.applyLightingForCurrentState();
       return;

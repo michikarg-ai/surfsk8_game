@@ -134,6 +134,7 @@ export class NazareBigWaves {
     const padSetup = this.buildLoopPad();
     this.loopPadOuterRing = padSetup.outerRing;
     this.loopPadSignMesh = padSetup.signMesh;
+    this.loopPadGroup.name = 'Farol_LoopPad';
     this.rootGroup.add(this.loopPadGroup);
   }
 
