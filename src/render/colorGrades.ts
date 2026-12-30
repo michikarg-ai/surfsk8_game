@@ -88,25 +88,25 @@ const GRADES: Record<string, Record<Mood, ColorGrade>> = {
       bloom: 1.2,
     },
   },
-  // Faded 1975 film stock: a little less colour, warm shadows
+  // 1975 slide film: warm lights, cooler shadows, full colour
   dogtown_pool: {
     golden_hour: {
-      exposure: 1.03,
-      contrast: 0.12,
-      saturation: 0.95,
-      shadowTint: [1.03, 1.0, 0.96],
-      highlightTint: [1.03, 1.0, 0.95],
-      vignette: 0.2,
+      exposure: 1.04,
+      contrast: 0.13,
+      saturation: 1.06,
+      shadowTint: [0.96, 1.0, 1.05],
+      highlightTint: [1.02, 1.0, 0.97],
+      vignette: 0.14,
       bloom: 1,
     },
     night: {
-      exposure: 1.05,
-      contrast: 0.08,
-      saturation: 0.97,
-      shadowTint: [0.97, 1.0, 1.04],
+      exposure: 1.06,
+      contrast: 0.1,
+      saturation: 1.05,
+      shadowTint: [0.95, 1.0, 1.06],
       highlightTint: [1.03, 1.0, 0.95],
-      vignette: 0.22,
-      bloom: 1.1,
+      vignette: 0.18,
+      bloom: 1.25,
     },
   },
   // Atlantic storm: cool, contrasty; bright cloud sky, so less bloom

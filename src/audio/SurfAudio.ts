@@ -2030,4 +2030,255 @@ export class SurfAudio {
     chimeOsc.start(chimeT0);
     chimeOsc.stop(chimeT0 + 0.54);
   }
+
+  // --- Dogtown Backyard: garden things and surprises ---------------------------------------------------------
+
+  private dogtownLoops: Partial<Record<'saucer' | 'sprinkler', { gain: GainNode; stop: () => void }>> = {};
+
+  /** One filtered burst of noise */
+  private noiseHit(at: number, dur: number, freq: number, q: number, amp: number, type: BiquadFilterType = 'bandpass'): void {
+    if (!this.ctx || !this.masterGain || !this.whiteNoise) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoise;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = freq;
+    filter.Q.value = q;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), at + Math.min(0.012, dur * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(filter).connect(gain).connect(this.masterGain);
+    src.start(at, Math.random() * 1.5);
+    src.stop(at + dur + 0.02);
+  }
+
+  private ringHit(at: number, freq: number, dur: number, amp: number, type: OscillatorType = 'sine', to = freq): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, at);
+    if (to !== freq) osc.frequency.exponentialRampToValueAtTime(to, at + dur);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), at + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(gain).connect(this.masterGain);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+
+  private dogtownReady(): number | null {
+    if (!this.ctx || !this.masterGain || this.isMuted || this.isPaused || this.ctx.state !== 'running') return null;
+    this.ensureNoiseBuffers(this.ctx);
+    return this.ctx.currentTime;
+  }
+
+  /** Something in the garden is hit: clay, metal bin, thin tin, plastic or fence boards. */
+  public playDogtownKnock(kind: 'clay' | 'metal' | 'plastic' | 'tin' | 'wood', strength: number): void {
+    const now = this.dogtownReady();
+    if (now === null) return;
+    const a = Math.min(1, Math.max(0.1, strength));
+    const d = 0.92 + Math.random() * 0.16;
+    if (kind === 'clay') {
+      this.noiseHit(now, 0.05, 1500 * d, 1.2, 0.3 * a);
+      this.ringHit(now, 610 * d, 0.11, 0.13 * a);
+      this.ringHit(now, 1130 * d, 0.07, 0.08 * a);
+    } else if (kind === 'metal') {
+      this.noiseHit(now, 0.12, 900 * d, 0.8, 0.32 * a);
+      for (const [f, len, g] of [[214, 0.5, 0.15], [391, 0.42, 0.11], [687, 0.34, 0.08], [1210, 0.24, 0.05], [2130, 0.16, 0.03]]) {
+        this.ringHit(now, f * d, len, g * a, 'triangle');
+      }
+    } else if (kind === 'tin') {
+      this.noiseHit(now, 0.05, 2600 * d, 1.4, 0.22 * a);
+      for (const [f, len, g] of [[720, 0.24, 0.1], [1490, 0.18, 0.07], [2570, 0.12, 0.04]]) this.ringHit(now, f * d, len, g * a);
+    } else if (kind === 'plastic') {
+      this.noiseHit(now, 0.045, 1900 * d, 2, 0.24 * a);
+      this.ringHit(now, 340 * d, 0.09, 0.15 * a, 'triangle', 250 * d);
+    } else {
+      const n = a > 0.7 ? 7 : 4;
+      for (let i = 0; i < n; i++) {
+        const at = now + i * (0.03 + Math.random() * 0.035);
+        const k = a * (1 - i / (n + 2));
+        this.noiseHit(at, 0.06, 620 * (0.7 + Math.random() * 0.8), 2.2, 0.5 * k);
+        this.ringHit(at, 170 * (0.8 + Math.random() * 0.5), 0.08, 0.2 * k, 'triangle', 110);
+      }
+    }
+  }
+
+  /** Two short woofs of a middle-sized dog */
+  public playDogBark(pitch = 1, level = 0.8): void {
+    const now = this.dogtownReady();
+    if (now === null || !this.ctx || !this.masterGain) return;
+    const count = Math.random() < 0.5 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const at = now + i * 0.23;
+      const dur = 0.15;
+      const f = 330 * pitch * (0.95 + Math.random() * 0.1);
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * 0.8, at);
+      osc.frequency.linearRampToValueAtTime(f * 1.5, at + 0.035);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.62, at + dur);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.5 * level, at + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      // Two formants of an opening and closing muzzle
+      for (const [freq, q, g] of [[760, 3.2, 1], [1650, 4.5, 0.55]]) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = q;
+        bp.frequency.setValueAtTime(freq * 0.7 * pitch, at);
+        bp.frequency.linearRampToValueAtTime(freq * 1.2 * pitch, at + 0.04);
+        bp.frequency.exponentialRampToValueAtTime(freq * 0.6 * pitch, at + dur);
+        const w = this.ctx.createGain();
+        w.gain.value = g;
+        osc.connect(bp).connect(w).connect(gain);
+      }
+      gain.connect(this.masterGain);
+      osc.start(at);
+      osc.stop(at + dur + 0.02);
+      this.noiseHit(at, 0.11, 1200 * pitch, 1, 0.14 * level);
+    }
+  }
+
+  /** Bell for a pool spot; every step sits higher on a pentatonic scale. */
+  public playDogtownSpot(step: number, level = 1): void {
+    const now = this.dogtownReady();
+    if (now === null) return;
+    const scale = [0, 3, 5, 7, 10, 12, 15, 17];
+    const f = 523.25 * Math.pow(2, scale[Math.max(0, Math.min(7, Math.round(step)))] / 12);
+    this.ringHit(now, f, 0.7, 0.16 * level);
+    this.ringHit(now, f * 2, 0.45, 0.07 * level);
+    this.ringHit(now + 0.07, f * 1.5, 0.6, 0.09 * level);
+  }
+
+  public playQuakeRumble(seconds: number): void {
+    const now = this.dogtownReady();
+    if (now === null || !this.ctx || !this.masterGain || !this.brownNoise) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.brownNoise;
+    src.loop = true;
+    const low = this.ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 95;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.85, now + 2);
+    gain.gain.setValueAtTime(0.85, now + seconds - 3);
+    gain.gain.linearRampToValueAtTime(0.0001, now + seconds);
+    src.connect(low).connect(gain).connect(this.masterGain);
+    src.start(now);
+    src.stop(now + seconds + 0.05);
+    this.quakeStop?.();
+    this.quakeStop = () => {
+      gain.gain.cancelScheduledValues(0);
+      gain.gain.value = 0;
+      try {
+        src.stop();
+      } catch {
+        // Already over
+      }
+      this.quakeStop = null;
+    };
+    src.onended = () => gain.disconnect();
+  }
+
+  private quakeStop: (() => void) | null = null;
+
+  /** The swell that runs through the pool */
+  public playQuakeWave(): void {
+    const now = this.dogtownReady();
+    if (now === null) return;
+    this.ringHit(now, 62, 1.2, 0.4, 'sine', 38);
+    this.noiseHit(now, 1.5, 420, 0.6, 0.14, 'lowpass');
+  }
+
+  public playSaucerZip(): void {
+    const now = this.dogtownReady();
+    if (now === null) return;
+    this.ringHit(now + 0.55, 260, 0.55, 0.14, 'sine', 3400);
+    this.ringHit(now + 0.55, 390, 0.5, 0.06, 'triangle', 5100);
+    this.noiseHit(now + 0.75, 0.4, 3000, 0.7, 0.12, 'highpass');
+  }
+
+  public playSplash(): void {
+    const now = this.dogtownReady();
+    if (now === null) return;
+    this.noiseHit(now, 0.35, 2400, 0.7, 0.3);
+    this.noiseHit(now + 0.05, 0.5, 5200, 0.8, 0.16);
+  }
+
+  /** Running sounds of an encounter; level 0 ends one. */
+  public setDogtownLoop(kind: 'saucer' | 'sprinkler', level: number): void {
+    const running = this.dogtownLoops[kind];
+    if (level <= 0.001) {
+      if (running) {
+        running.stop();
+        delete this.dogtownLoops[kind];
+      }
+      return;
+    }
+    const now = this.dogtownReady();
+    if (now === null || !this.ctx || !this.masterGain) return;
+    if (running) {
+      running.gain.gain.setTargetAtTime(level * (kind === 'saucer' ? 0.11 : 0.1), now, 0.12);
+      return;
+    }
+    const ctx = this.ctx;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.masterGain);
+    const sources: AudioScheduledSourceNode[] = [];
+    if (kind === 'saucer') {
+      // Theremin over a soft hum
+      for (const [f, type, g, rate, depth] of [[88, 'sine', 1, 0.35, 3], [132.5, 'triangle', 0.35, 0.5, 2], [587, 'sine', 0.16, 5.2, 14]] as const) {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = f;
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = rate;
+        const d = ctx.createGain();
+        d.gain.value = depth;
+        lfo.connect(d).connect(osc.frequency);
+        const w = ctx.createGain();
+        w.gain.value = g;
+        osc.connect(w).connect(gain);
+        sources.push(osc, lfo);
+      }
+    } else if (this.whiteNoise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.whiteNoise;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 4200;
+      bp.Q.value = 0.7;
+      const chop = ctx.createGain();
+      chop.gain.value = 0.7;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'square';
+      lfo.frequency.value = 6.5;
+      const d = ctx.createGain();
+      d.gain.value = 0.3;
+      lfo.connect(d).connect(chop.gain);
+      src.connect(bp).connect(chop).connect(gain);
+      sources.push(src, lfo);
+    }
+    for (const s of sources) s.start();
+    this.dogtownLoops[kind] = {
+      gain,
+      stop: () => {
+        for (const s of sources) s.stop();
+        gain.disconnect();
+      },
+    };
+  }
+
+  public stopDogtownLoops(): void {
+    this.setDogtownLoop('saucer', 0);
+    this.setDogtownLoop('sprinkler', 0);
+    this.quakeStop?.();
+  }
 }

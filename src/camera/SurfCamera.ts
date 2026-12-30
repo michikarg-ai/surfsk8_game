@@ -28,6 +28,10 @@ export class SurfCamera {
   private bailShakeDuration = 0;
   private bailShakeIntensity = 0;
 
+  /** Steady soft trembling (earthquake), 0..1 */
+  private rumble = 0;
+  private rumbleTime = 0;
+
   /** Indy Grab cinematic side-orbit camera state */
   private indyOrbitBlend = 0;
   private indyOrbitAngle = 0;
@@ -66,6 +70,11 @@ export class SurfCamera {
     this.bailShakeDuration = duration;
     this.bailShakeTimer = duration;
     this.bailShakeIntensity = intensity;
+  }
+
+  /** Soft trembling of the ground; stays still for people who prefer reduced motion. */
+  public setRumble(level: number): void {
+    this.rumble = level > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.min(1, level) : 0;
   }
 
   public setAspectRatio(width: number, height: number): void {
@@ -139,6 +148,7 @@ export class SurfCamera {
     this.snapZoom = 0;
     this.snapZoomTimer = 0;
     this.bailShakeTimer = 0;
+    this.rumble = 0;
     this.indyOrbitBlend = 0;
     this.indyOrbitAngle = 0;
     this.indyOrbitTimer = 0;
@@ -382,6 +392,15 @@ export class SurfCamera {
       : ctrl.currentSurface.height;
     this.camera.position.y = Math.max(this.camera.position.y, finalGroundY + 0.45);
     this.camera.lookAt(this.currentLookAt);
+    if (this.rumble > 0) {
+      // Turns and lifts the finished view only, so the camera never drifts away
+      this.rumbleTime += clampedDt;
+      const rt = this.rumbleTime;
+      const a = this.rumble;
+      this.camera.position.y += Math.max(0, 0.012 + 0.012 * Math.sin(rt * 47)) * a;
+      this.camera.rotateX((Math.sin(rt * 53) + 0.6 * Math.sin(rt * 31 + 1)) * 0.0022 * a);
+      this.camera.rotateZ((Math.sin(rt * 41 + 2) + 0.6 * Math.sin(rt * 23)) * 0.0026 * a);
+    }
 
     // Dynamic FOV boost with speed & Surf-Zone Overdrive (+6° to +8°) / Perfect Pump Kick
     const baseFov = this.cameraStyle === 'filmer' ? 76 : this.aspectMode === '9:16' ? 70 : 60;

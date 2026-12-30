@@ -20,6 +20,7 @@ import { PacificaDressing } from './world/PacificaDressing';
 import { PacificSwellEvent, PacificSwellFrameState } from './world/PacificSwellEvent';
 import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
+import { DogtownPlay } from './world/DogtownPlay';
 import { NazareBigWaves } from './world/NazareBigWaves';
 import { createFarolPlazaLife, FarolPlazaLifeHandle } from './world/FarolPlazaLife';
 import { createFarolWaveWatchers, FarolWaveWatchersHandle } from './world/FarolWaveWatchers';
@@ -83,6 +84,8 @@ class SurfskateMunichGame {
   public pacificSwellEvent: PacificSwellEvent;
   public tacoChefQuest: PacificTacoChefQuest;
   public dogtownNeighbor: DogtownNeighborEvent;
+  /** Pool spots, garden things and surprise encounters; exists only in Dogtown Backyard */
+  public dogtownPlay: DogtownPlay | null = null;
   public nazareBigWaves: NazareBigWaves;
   private farolPlazaLife: FarolPlazaLifeHandle | null = null;
   public farolWaveWatchers: FarolWaveWatchersHandle | null = null;
@@ -433,6 +436,7 @@ class SurfskateMunichGame {
     this.syncHUDButtons();
     applyDomTranslations(document);
     onLangChange(() => {
+      this.dogtownPlay?.refreshLanguage();
       this.progression.refreshMissionTexts();
       this.syncProgressionUI();
       this.syncHUDButtons();
@@ -465,6 +469,7 @@ class SurfskateMunichGame {
     this.dogtownNeighbor.setEnabled(parkId === 'dogtown_pool');
     this.nazareBigWaves.setEnabled(parkId === 'nazare_farol');
     this.syncFarolPlazaLife(parkId, true);
+    this.syncDogtownPlay(parkId);
     this.hud.updateTacoQuestStatus(
       parkId === 'dogtown_pool'
         ? this.dogtownNeighbor.getHUDState()
@@ -911,6 +916,27 @@ class SurfskateMunichGame {
     document.body.classList.toggle('reel-mode', this.surfCamera.aspectMode === '9:16');
     this.handleResize();
     this.syncHUDButtons();
+  }
+
+  private syncDogtownPlay(parkId: string): void {
+    this.dogtownPlay?.dispose();
+    this.dogtownPlay = null;
+    if (parkId !== 'dogtown_pool') return;
+    this.dogtownPlay = new DogtownPlay({
+      scene: this.scene,
+      camera: this.surfCamera,
+      controller: this.controller,
+      hud: this.hud,
+      audio: this.audio,
+      neighbor: this.dogtownNeighbor,
+      sampleGroundY: (x, z) => this.parkSurface.evaluateHeight(x, z),
+      onScored: () => {
+        this.progression.recordSessionScore(this.hud.totalScore);
+        this.syncProgressionUI();
+      },
+      cheer: () => this.worldScene.dogtownYardLife.cheer(),
+    });
+    this.dogtownPlay.resetSession(this.gameMode === 'zen');
   }
 
   private syncFarolPlazaLife(parkId: string, forceRebuild = false): void {
@@ -1418,6 +1444,7 @@ class SurfskateMunichGame {
       this.dogtownNeighbor.resetSession();
       this.hud.updateTacoQuestStatus(this.dogtownNeighbor.getHUDState());
     }
+    this.dogtownPlay?.abortEncounter();
     if (this.farolEvents?.isBriefingActive()) {
       this.farolEvents.dismissBriefing();
     }
@@ -1518,6 +1545,7 @@ class SurfskateMunichGame {
     this.afterHoursWanted.resetSession();
     this.tacoChefQuest.resetSession();
     this.dogtownNeighbor.resetSession();
+    this.dogtownPlay?.resetSession(isZen);
     this.farolEvents?.resetSession();
     this.farolAtmosphere?.resetSpeedTrap();
     this.farolRace?.resetSession();
@@ -2293,6 +2321,7 @@ class SurfskateMunichGame {
         prevAirTime >= 0.24
       ) {
         this.dogtownNeighbor.notifyAirLanding(prevAirTime);
+        if (prevAirTime >= 0.75) this.worldScene.dogtownYardLife.cheer();
       }
       if (
         this.parkSurface.getParkId() !== 'dogtown_pool' &&
@@ -2630,10 +2659,19 @@ class SurfskateMunichGame {
       this.progression.recordSessionScore(this.hud.totalScore);
       this.syncProgressionUI();
       this.audio.playDogtownVictoryHorn();
+      this.worldScene.dogtownYardLife.cheer(3);
     }
     if (neighborEvents.justExpired) {
       this.hud.showMissionToast('🤬 COPS CALLED — ROLL BY THE FENCE TO TRY AGAIN!');
     }
+
+    this.dogtownPlay?.update(dt, {
+      isActive: isGameplayActive && !isChefBriefingPaused && !this.hud.sessionEnded,
+      isPractice,
+      isNight: this.worldScene.mode === 'night',
+      isZen: this.hud.endlessMode,
+      timeLeft: this.hud.sessionTimeRemaining,
+    });
 
     this.hud.updateTacoQuestStatus(
       activeParkId === 'dogtown_pool'
