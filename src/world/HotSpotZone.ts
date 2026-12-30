@@ -78,9 +78,9 @@ export class HotSpotZone {
   private innerRingMat: THREE.MeshBasicMaterial;
   private cylinderMat: THREE.ShaderMaterial;
   private spriteMat: THREE.SpriteMaterial;
-  private labelCanvas: HTMLCanvasElement;
-  private labelCtx: CanvasRenderingContext2D;
-  private labelTexture: THREE.CanvasTexture;
+  /** One finished label per spot of the park: drawing and uploading one in mid-ride is a hitch on phones. */
+  private labels: THREE.CanvasTexture[] = [];
+  private labelsOf = '';
 
   public onHotSpotActivated?: (spot: HotSpotDefinition, durationSec: number) => void;
   public onHotSpotEnded?: () => void;
@@ -153,14 +153,9 @@ export class HotSpotZone {
     this.group.add(this.cylinderMesh);
 
     // 3. Floating 3D Sprite ("🔥 2X HOT SPOT!")
-    this.labelCanvas = document.createElement('canvas');
-    this.labelCanvas.width = 512;
-    this.labelCanvas.height = 160;
-    this.labelCtx = this.labelCanvas.getContext('2d')!;
-    this.labelTexture = new THREE.CanvasTexture(this.labelCanvas);
-    this.labelTexture.minFilter = THREE.LinearFilter;
+    this.prepareLabels();
     this.spriteMat = new THREE.SpriteMaterial({
-      map: this.labelTexture,
+      map: this.labels[0],
       transparent: true,
       opacity: 0.65,
       depthTest: false,
@@ -170,7 +165,6 @@ export class HotSpotZone {
     this.labelSprite.scale.set(4.4, 1.37, 1);
     this.group.add(this.labelSprite);
 
-    this.renderSpriteText('🔥 2X HOT SPOT!', 'DOUBLE TRICK POINTS');
     this.scene.add(this.group);
   }
 
@@ -183,9 +177,27 @@ export class HotSpotZone {
 
   public setPark(parkId: string): void {
     this.parkId = parkId;
+    this.prepareLabels();
     if (this.activeSpot) {
       this.confromGeometryToSurface(this.activeSpot);
     }
+  }
+
+  /** For the warm-up: these are not in the scene until their spot is active. */
+  public get textures(): readonly THREE.Texture[] {
+    return this.labels;
+  }
+
+  private get spots(): HotSpotDefinition[] {
+    return HOT_SPOTS_BY_PARK[this.parkId] || HOT_SPOTS_BY_PARK.im_gefilde;
+  }
+
+  private prepareLabels(): void {
+    if (this.labelsOf === this.parkId) return;
+    this.labelsOf = this.parkId;
+    for (const label of this.labels) label.dispose();
+    this.labels = this.spots.map((spot) => createLabel('🔥 2X HOT SPOT!', spot.name));
+    if (this.spriteMat) this.spriteMat.map = this.labels[0];
   }
 
   public reset(): void {
@@ -271,7 +283,8 @@ export class HotSpotZone {
   }
 
   private spawnRandomHotSpot(): void {
-    const spots = HOT_SPOTS_BY_PARK[this.parkId] || HOT_SPOTS_BY_PARK.im_gefilde;
+    this.prepareLabels();
+    const { spots } = this;
     if (!spots || spots.length === 0) return;
 
     let idx = Math.floor(Math.random() * spots.length);
@@ -285,7 +298,7 @@ export class HotSpotZone {
     this.group.visible = true;
 
     this.confromGeometryToSurface(this.activeSpot);
-    this.renderSpriteText('🔥 2X HOT SPOT!', this.activeSpot.name);
+    this.spriteMat.map = this.labels[idx];
     this.onHotSpotActivated?.(this.activeSpot, this.activeDuration);
   }
 
@@ -303,9 +316,7 @@ export class HotSpotZone {
         const wy = this.parkSurface.evaluateHeight(wx, wz) + yOffset;
         pos.setXYZ(i, wx, wy, wz);
       }
-      pos.needsUpdate = true;
-      mesh.geometry.dispose();
-      mesh.geometry = geo;
+      replaceVertices(mesh, geo);
       mesh.position.set(0, 0, 0);
     };
 
@@ -325,47 +336,57 @@ export class HotSpotZone {
       const isTop = ly > 0;
       cPos.setXYZ(i, wx, groundY + (isTop ? 2.5 : 0.05), wz);
     }
-    cPos.needsUpdate = true;
-    this.cylinderMesh.geometry.dispose();
-    this.cylinderMesh.geometry = cylGeo;
+    replaceVertices(this.cylinderMesh, cylGeo);
     this.cylinderMesh.position.set(0, 0, 0);
   }
+}
 
-  private renderSpriteText(headline: string, subline: string): void {
-    const ctx = this.labelCtx;
-    const w = this.labelCanvas.width;
-    const h = this.labelCanvas.height;
-    ctx.clearRect(0, 0, w, h);
+/** Same topology, new positions: keeps the buffers that are already on the graphics chip. */
+function replaceVertices(mesh: THREE.Mesh, from: THREE.BufferGeometry): void {
+  const target = mesh.geometry.attributes.position as THREE.BufferAttribute;
+  (target.array as Float32Array).set(from.attributes.position.array as Float32Array);
+  target.needsUpdate = true;
+  mesh.geometry.computeBoundingSphere();
+}
 
-    // Skewed dark badge background with fiery orange-gold border
-    ctx.save();
-    ctx.transform(1, 0, -0.18, 1, 24, 0);
+function createLabel(headline: string, subline: string): THREE.CanvasTexture {
+  const w = 512;
+  const h = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
 
-    const grad = ctx.createLinearGradient(0, 16, 0, h - 16);
-    grad.addColorStop(0, 'rgba(24, 18, 14, 0.78)');
-    grad.addColorStop(1, 'rgba(45, 22, 10, 0.78)');
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.82)';
-    ctx.lineWidth = 3.5;
+  // Skewed dark badge background with fiery orange-gold border
+  ctx.save();
+  ctx.transform(1, 0, -0.18, 1, 24, 0);
 
-    ctx.beginPath();
-    ctx.roundRect(24, 18, w - 76, h - 36, 10);
-    ctx.fill();
-    ctx.stroke();
+  const grad = ctx.createLinearGradient(0, 16, 0, h - 16);
+  grad.addColorStop(0, 'rgba(24, 18, 14, 0.78)');
+  grad.addColorStop(1, 'rgba(45, 22, 10, 0.78)');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.82)';
+  ctx.lineWidth = 3.5;
 
-    ctx.font = 'italic 900 44px "Barlow Condensed", Impact, sans-serif';
-    ctx.fillStyle = '#fbbf24';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(242, 116, 31, 0.85)';
-    ctx.shadowBlur = 12;
-    ctx.fillText(headline, (w - 28) / 2, 76);
+  ctx.beginPath();
+  ctx.roundRect(24, 18, w - 76, h - 36, 10);
+  ctx.fill();
+  ctx.stroke();
 
-    ctx.font = '800 26px "Barlow Condensed", Impact, sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowBlur = 4;
-    ctx.fillText(subline, (w - 28) / 2, 116);
+  ctx.font = 'italic 900 44px "Barlow Condensed", Impact, sans-serif';
+  ctx.fillStyle = '#fbbf24';
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(242, 116, 31, 0.85)';
+  ctx.shadowBlur = 12;
+  ctx.fillText(headline, (w - 28) / 2, 76);
 
-    ctx.restore();
-    this.labelTexture.needsUpdate = true;
-  }
+  ctx.font = '800 26px "Barlow Condensed", Impact, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowBlur = 4;
+  ctx.fillText(subline, (w - 28) / 2, 116);
+
+  ctx.restore();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  return texture;
 }

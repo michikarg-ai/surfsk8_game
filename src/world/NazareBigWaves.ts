@@ -190,7 +190,8 @@ export class NazareBigWaves {
     this.elapsed += clampedDt;
 
     if (this.videoElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-      this.videoTexture.needsUpdate = true;
+      // Upload each of the 24 pictures per second once, not one per drawn frame
+      // VideoTexture uploads by itself, once per picture of the video
       this.readyUniform.value = Math.min(1, this.readyUniform.value + clampedDt / 1.5);
     } else if (this.videoElement.error) {
       this.readyUniform.value = 0;

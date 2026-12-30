@@ -17,6 +17,8 @@ export interface FarolCoverShootDeps {
   overlayParent: HTMLElement;
   getFlashLight: () => THREE.PointLight | null;
   getMood: () => 'golden_hour' | 'night';
+  /** Detail levels and visible people for the photo camera (see TrickPhotoDeps). */
+  adaptDetail: (camera: THREE.PerspectiveCamera, height: number) => void;
   getQuality: () => 'high' | 'medium' | 'low';
   getRiderName: () => string;
   isSwellRush: () => boolean;
@@ -148,6 +150,7 @@ export class FarolCoverShoot {
         liveCamera: deps.liveCamera,
         groundAt: deps.groundAt,
         hiddenGroups: HIDDEN_GROUPS,
+        adaptDetail: deps.adaptDetail,
         getFlashLight: deps.getFlashLight,
       },
       phone ? { width: 960, height: 1280 } : { width: 1500, height: 2000 }

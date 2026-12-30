@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { SkaterVisuals } from '../entities/SkaterVisuals';
+import { CHUNK_NAME } from './ParkDetail';
 import { PostFX } from './PostFX';
 
 /** A finished picture. RGB is the graded photo, alpha is the skater's cut-out mask; rows run bottom to top. */
@@ -30,6 +31,8 @@ export interface TrickPhotoDeps {
   groundAt: (x: number, z: number) => number;
   /** Name of scene groups that belong to the game, not to the world (rings, arrows, markers). */
   hiddenGroups: readonly string[];
+  /** Chooses detail levels, visible people and plants for this camera instead of the game's. */
+  adaptDetail: (camera: THREE.PerspectiveCamera, height: number) => void;
   /** An existing point light that is always in the scene, borrowed as the photographer's flash. */
   getFlashLight: () => THREE.PointLight | null;
 }
@@ -91,7 +94,9 @@ class SpotVoxels {
     const collect = (o: THREE.Object3D): void => {
       if (!o.visible || skip.has(o)) return;
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(mesh);
+      // Split meshes count once and in full detail; parts joined into another mesh are on no layer
+      const isCopy = mesh.name === CHUNK_NAME || mesh.layers.mask === 0;
+      if (mesh.isMesh && !isCopy && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(mesh);
       for (const c of o.children) collect(c);
     };
     collect(scene);
@@ -248,7 +253,10 @@ export class TrickPhoto {
       this.maskRT.texture.internalFormat = 'RGBA8';
       (this.maskRT as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     }
-    this.fx ??= new PostFX(renderer, scene);
+    if (!this.fx) {
+      this.fx = new PostFX(renderer, scene, true);
+      this.warmUp();
+    }
     const skip = new Set<THREE.Object3D>([this.deps.rider.root]);
     for (const name of this.deps.hiddenGroups) {
       const o = scene.getObjectByName(name);
@@ -262,6 +270,29 @@ export class TrickPhoto {
     };
     findPeople(scene);
     this.voxels.start(spot, scene, skip);
+  }
+
+  /** Compiles the post stage with an empty picture, not in the middle of the trick: phones never use it in play. */
+  private warmUp(): void {
+    const { renderer } = this.deps;
+    const target = renderer.getRenderTarget();
+    const getSize = renderer.getDrawingBufferSize;
+    const shadowAuto = renderer.shadowMap.autoUpdate;
+    try {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.getDrawingBufferSize = (out: THREE.Vector2) => out.set(this.width, this.height);
+      this.fx!.setLook('nazare_farol', 'golden_hour');
+      renderer.setRenderTarget(this.photoRT);
+      this.fx!.render(new THREE.Scene(), this.camera);
+      this.packMat.uniforms.tPhoto.value = this.packMat.uniforms.tMask.value = this.photoRT!.texture;
+      this.quad.material = this.packMat;
+      renderer.setRenderTarget(this.scratchRT);
+      this.quad.render(renderer);
+    } finally {
+      renderer.getDrawingBufferSize = getSize;
+      renderer.shadowMap.autoUpdate = shadowAuto;
+      renderer.setRenderTarget(target);
+    }
   }
 
   /** Reads a slice of the surroundings; call once per frame. True once all of it is known. */
@@ -287,6 +318,7 @@ export class TrickPhoto {
       if (p.distanceToSquared(this.body) < 64) this.passers.push(p);
     }
     this.placeCamera(shot);
+    this.deps.adaptDetail(this.camera, this.height);
 
     const masks: Array<[THREE.Object3D, number]> = [];
     const setMask = (o: THREE.Object3D, mask: number): void => {
@@ -335,6 +367,8 @@ export class TrickPhoto {
       renderer.shadowMap.needsUpdate = false;
       renderer.getDrawingBufferSize = (out: THREE.Vector2) => out.set(this.width, this.height);
 
+      // three poses each skeleton once per frame number: a new number, or the pose of the last picture is used
+      renderer.info.render.frame++;
       this.fx.setQuality(look.quality === 'high' ? 'high' : 'medium');
       this.fx.setLook(look.parkId, look.mood);
       renderer.setRenderTarget(this.photoRT);

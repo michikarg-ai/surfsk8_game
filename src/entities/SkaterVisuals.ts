@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { IS_PHONE } from '../utils/device';
+import { mergeRigid } from '../render/mergeRigid';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SurfskateController } from '../physics/SurfskateController';
@@ -190,7 +192,6 @@ export class SkaterVisuals {
     this.currentQuality = quality;
     this.trailMesh.visible = quality !== 'low' && this.trailSegmentCount >= 2;
     this.surfaceDetail.setEnabled(quality !== 'low');
-    this.contactShadow.setRealtimeShadows(quality !== 'low');
   }
 
   /**
@@ -2473,7 +2474,8 @@ export class SkaterVisuals {
       }
       const mesh = new THREE.Mesh(merged, material);
       mesh.name = name;
-      mesh.castShadow = true;
+      // The rest is too small or too deep under the deck to be seen in its shadow
+      mesh.castShadow = material === matAlu;
       mesh.receiveShadow = true;
       parent.add(mesh);
       return mesh;
@@ -2636,5 +2638,14 @@ export class SkaterVisuals {
       transformGeo(new THREE.CylinderGeometry(0.008, 0.008, 0.0015, 12), [0.116, -0.025, 0], [0, 0, Math.PI * 0.5]),
     ];
     createMergedMesh(rearPolishedGeos, matPolishedSteel, 'RealisticTruck_RearPolished', this.rearTruckPivot);
+
+    if (IS_PHONE) {
+      // Eleven parts of a few pixels each become three; the metal grain is not visible at that size
+      for (const parent of [this.deckMesh, this.frontTruckPivot, this.rearTruckPivot]) {
+        mergeRigid(parent, [], (mesh) => !mesh.name.startsWith('RealisticTruck_'));
+        const merged = parent.children.find((c) => c.name === 'Merged');
+        if (merged) merged.name = 'RealisticTruck_Merged';
+      }
+    }
   }
 }

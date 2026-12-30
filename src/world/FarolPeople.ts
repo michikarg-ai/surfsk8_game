@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { registerDetailLevels } from '../render/prewarm';
+import { IS_PHONE } from '../utils/device';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
@@ -95,8 +97,10 @@ const ANKLE_H = 0.076;
 const BALL_LEN = 0.131;
 const HEEL_LEN = 0.05;
 
-const NEAR_LOD = 13;
-const MID_LOD = 32;
+const NEAR_LOD = IS_PHONE ? 6 : 13;
+const MID_LOD = IS_PHONE ? 20 : 32;
+/** One more step on phones: a person is less than 25 pixels high there */
+const FAR_LOD = IS_PHONE ? 50 : Infinity;
 /** Clothes of people further away than this cast no shadow-map shadow (the contact shadow stays) */
 const SHADOW_DISTANCE = 45;
 
@@ -410,26 +414,27 @@ function shareAttributes(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return geo;
 }
 
-/** Full mesh plus two coarser index buffers over the same vertices. */
+/** Full mesh plus coarser index buffers over the same vertices. */
 function levels(
   geo: THREE.BufferGeometry,
   own: <T extends THREE.BufferGeometry>(g: T) => T
 ): THREE.BufferGeometry[] {
-  return [geo, own(clusterVertices(geo, 0.016)), own(clusterVertices(geo, 0.034))];
+  return [geo, own(clusterVertices(geo, 0.016)), own(clusterVertices(geo, 0.034)), ...(IS_PHONE ? [own(clusterVertices(geo, 0.06))] : [])];
 }
 
-/** Collapses all vertices of a grid cell (same part, same bone) onto one of them. */
-function clusterVertices(source: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+/** Collapses all vertices of a grid cell (same part, same bone, same paint) onto one of them. */
+export function clusterVertices(source: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
   const geo = shareAttributes(source);
   const pos = source.attributes.position;
   const part = source.attributes.aPart;
   const skin = source.attributes.skinIndex;
+  const paint = skin ? undefined : source.attributes.color;
   const chosen = new Map<string, number>();
   const target = new Uint32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const key = `${Math.round(pos.getX(i) / cell)},${Math.round(pos.getY(i) / cell)},${Math.round(pos.getZ(i) / cell)},${
       part ? part.getX(i) : 0
-    },${skin.getX(i)}`;
+    },${skin ? skin.getX(i) : paint ? `${paint.getX(i).toFixed(1)}${paint.getY(i).toFixed(1)}` : 0}`;
     let rep = chosen.get(key);
     if (rep === undefined) {
       rep = i;
@@ -516,7 +521,7 @@ function wearGeometry(model: PersonModel, hat: FarolPersonHat, hood: boolean): T
   };
   // The hats are modelled very finely; 5 mm is enough even close up
   const fine = own(clusterVertices(geo, 0.0048));
-  const result = [fine, own(clusterVertices(geo, 0.02)), own(clusterVertices(geo, 0.04))];
+  const result = [fine, own(clusterVertices(geo, 0.02)), own(clusterVertices(geo, 0.04)), ...(IS_PHONE ? [own(clusterVertices(geo, 0.07))] : [])];
   model.wear.set(key, result);
   return result;
 }
@@ -1094,6 +1099,8 @@ export class FarolPerson {
     this.wearLevels = wearGeometry(model, look.hat, look.hood ?? false);
     this.wearMesh = addMesh(this.wearLevels[0], own(wearMaterial(model, look)));
     if (model.hair) addMesh(model.hair[0], own(hairMaterial(model, look)));
+    registerDetailLevels(this.skinMesh, model.skin);
+    registerDetailLevels(this.wearMesh, this.wearLevels);
     for (const f of model.face) this.faceMeshes.push(addMesh(f.geometry, f.material));
 
     if (look.prop !== 'none' || look.backpack !== undefined) {
@@ -1200,7 +1207,9 @@ export class FarolPerson {
   /** Chooses mesh detail and shadow by the distance to the camera. */
   setDistance(metres: number, shadows: boolean): void {
     const slack = this.lod === 0 ? 1.5 : 0;
-    this.setLod(metres < NEAR_LOD + slack ? 0 : metres < MID_LOD + (this.lod === 1 ? 2 : 0) ? 1 : 2);
+    this.setLod(
+      metres < NEAR_LOD + slack ? 0 : metres < MID_LOD + (this.lod === 1 ? 2 : 0) ? 1 : metres < FAR_LOD + (this.lod === 2 ? 3 : 0) ? 2 : 3
+    );
     this.wearMesh.castShadow = shadows && metres < SHADOW_DISTANCE;
   }
 
