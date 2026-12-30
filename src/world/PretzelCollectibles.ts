@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeRigid } from '../render/mergeRigid';
 import { SurfHUD } from '../ui/SurfHUD';
 import { SurfAudio } from '../audio/SurfAudio';
 import { ParkSurface } from '../physics/ParkSurface';
@@ -257,6 +258,30 @@ export class PretzelCollectibles {
     const geo = new THREE.TubeGeometry(curve, 96, 0.058, 12, true);
     geo.computeVertexNormals();
     return geo;
+  }
+
+  /** One joined model per theme; the pick-ups are clones that share its geometry and materials. */
+  private readonly models = new Map<CollectibleTheme, THREE.Object3D>();
+
+  private modelOf(theme: CollectibleTheme): THREE.Object3D {
+    let model = this.models.get(theme);
+    if (!model) {
+      const parts =
+        theme === 'taco'
+          ? this.buildTacoMesh()
+          : theme === 'tape'
+            ? this.buildCassetteMesh()
+            : theme === 'fin'
+              ? this.buildSurfFinMesh()
+              : this.buildPretzelMesh();
+      model = new THREE.Group();
+      model.scale.copy(parts.scale);
+      parts.scale.setScalar(1);
+      model.add(parts);
+      mergeRigid(model);
+      this.models.set(theme, model);
+    }
+    return model.clone();
   }
 
   private buildPretzelMesh(): THREE.Mesh {
@@ -883,7 +908,7 @@ export class PretzelCollectibles {
       container.position.copy(cfg.position);
 
       // 1. Pretzel Mesh (compact, authentic Bavarian size)
-      const mesh = this.buildPretzelMesh();
+      const mesh = this.modelOf('pretzel');
       container.add(mesh);
 
       // 2. Glowing Pickup Halo / Ring sized to the pretzel (NO PointLight!)
@@ -1107,14 +1132,7 @@ export class PretzelCollectibles {
       this.collectibleTheme = nextTheme;
       for (const item of this.items) {
         item.container.remove(item.mesh);
-        const replacement =
-          nextTheme === 'taco'
-            ? this.buildTacoMesh()
-            : nextTheme === 'tape'
-              ? this.buildCassetteMesh()
-              : nextTheme === 'fin'
-                ? this.buildSurfFinMesh()
-                : this.buildPretzelMesh();
+        const replacement = this.modelOf(nextTheme);
         item.container.add(replacement);
         item.mesh = replacement;
       }

@@ -7723,6 +7723,12 @@
           padding: 0 5px;
         }
       }
+      /* Phones: every blur over the running game makes the browser copy and filter the whole picture each frame.
+         The cards behind it are at least 80 % opaque, so nothing is lost. */
+      html.is-phone body *:not(.landing-settings-popover) {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
     </style>
   </head>
   <body>

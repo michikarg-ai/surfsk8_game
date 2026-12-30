@@ -6,6 +6,11 @@ import { DogtownYardLife } from './DogtownYardLife';
 import { ParkSurfaceDetail } from './ParkSurfaceDetail';
 import { PacificaConcrete } from './PacificaConcrete';
 import { SunLensFlare } from './SunLensFlare';
+import { SunShadows } from '../render/SunShadows';
+import { ParkDetail } from '../render/ParkDetail';
+import { mergeRigid } from '../render/mergeRigid';
+import { IS_PHONE } from '../utils/device';
+import { bakeSkyGlow, createSkyGlow } from '../render/skyGlow';
 
 export type AtmosphereMode = 'night' | 'golden_hour';
 
@@ -100,7 +105,8 @@ const PLANT_VARIANTS = 3;
  */
 class FarolHeadland {
   private materials: THREE.MeshStandardMaterial[] = [];
-  private plants: { mesh: THREE.InstancedMesh; count: number }[] = [];
+  private plants: { mesh: THREE.InstancedMesh; count: number; centre: THREE.Vector3 }[] = [];
+  private plantShare = 1;
 
   attach(root: THREE.Object3D, quality: 'high' | 'medium' | 'low', maxAniso: number, isMobile: boolean): void {
     const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -133,8 +139,18 @@ class FarolHeadland {
       if (quality !== 'low') defines.HEADLAND_NORMALS = '';
       mat.needsUpdate = true;
     }
-    const share = quality === 'high' ? 1 : quality === 'medium' ? 0.75 : 0.4;
-    for (const p of this.plants) p.mesh.count = Math.ceil(p.count * share);
+    this.plantShare = quality === 'high' ? 1 : quality === 'medium' ? 0.75 : 0.4;
+    for (const p of this.plants) p.mesh.count = Math.ceil(p.count * this.plantShare);
+  }
+
+  /** Far away a third of the plants gives the same green; their order is random, so the slope thins out evenly. */
+  updatePlants(camera: THREE.Vector3): void {
+    const [near, far] = IS_PHONE ? [15, 55] : [45, 150];
+    for (const p of this.plants) {
+      const distance = Math.max(0, camera.distanceTo(p.centre) - p.mesh.boundingSphere!.radius);
+      const share = this.plantShare * (1 - 0.67 * THREE.MathUtils.smoothstep(distance, near, far));
+      p.mesh.count = Math.ceil(p.count * share);
+    }
   }
 
   clear(): void {
@@ -251,7 +267,9 @@ class FarolHeadland {
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       parent.add(mesh);
-      this.plants.push({ mesh, count: list.length });
+      parent.updateWorldMatrix(true, false);
+      const centre = mesh.boundingSphere!.center.clone().applyMatrix4(parent.matrixWorld);
+      this.plants.push({ mesh, count: list.length, centre });
     }
     shape.dispose();
   }
@@ -525,7 +543,7 @@ export class ImGefildeScene {
   private pacificaRimSand: Array<{ attr: THREE.BufferAttribute; index: Uint32Array; day: Float32Array }> = [];
   private pacificaRimSandAtNight = false;
   private activeOuterGroundMat: THREE.MeshStandardMaterial | null = null;
-  private currentParkId: string = 'im_gefilde';
+  public currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
   private readonly parkSurfaceDetail = new ParkSurfaceDetail();
   private readonly farolHeadland = new FarolHeadland();
@@ -534,6 +552,8 @@ export class ImGefildeScene {
   private readonly pacificaConcrete = new PacificaConcrete();
 
   private sunLight: THREE.DirectionalLight;
+  public readonly sunShadows: SunShadows;
+  public readonly parkDetail = new ParkDetail();
   private fillLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private floodLights: THREE.SpotLight[] = [];
@@ -594,8 +614,6 @@ export class ImGefildeScene {
     this.sunLight = new THREE.DirectionalLight(0xeef6ff, 1.75);
     this.sunLight.position.set(14, 22, -10);
     this.sunLight.castShadow = true;
-    const initialShadowSize = onIOS ? 1024 : 2048;
-    this.sunLight.shadow.mapSize.set(initialShadowSize, initialShadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 85;
     const d = 26;
@@ -606,6 +624,9 @@ export class ImGefildeScene {
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.015;
     this.scene.add(this.sunLight);
+    this.sunShadows = new SunShadows(renderer, this.sunLight);
+    this.sunShadows.setSize(2048);
+    this.sunShadows.reach = IS_PHONE ? 32 : 55;
 
     // Subtle cool night bounce fill from opposite azimuth so shadows have realistic ambient detail
     this.fillLight = new THREE.DirectionalLight(0x5278b8, 0.32);
@@ -623,7 +644,10 @@ export class ImGefildeScene {
     nightSkyTex.minFilter = THREE.LinearFilter;
     nightSkyTex.magFilter = THREE.LinearFilter;
 
-    const goldenSkyTex = texLoader.load(resolveAssetUrl('textures/airport_golden_hour_bg.jpg?v=1'));
+    const skyGlow = IS_PHONE ? createSkyGlow() : null;
+    const goldenSkyTex = texLoader.load(resolveAssetUrl('textures/airport_golden_hour_bg.jpg?v=1'), (tex) => {
+      if (skyGlow) bakeSkyGlow(skyGlow, tex.image);
+    });
     goldenSkyTex.colorSpace = THREE.SRGBColorSpace;
     goldenSkyTex.wrapS = THREE.RepeatWrapping;
     goldenSkyTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -646,7 +670,9 @@ export class ImGefildeScene {
         ...this.skyUniforms,
         uSkyTex: { value: nightSkyTex },
         uGoldenSkyTex: { value: goldenSkyTex },
+        uSkyGlow: { value: skyGlow },
       },
+      defines: IS_PHONE ? { SKY_GLOW: '0.7' } : {},
       vertexShader: /* glsl */ `
         varying vec3 vWorldPos;
         varying vec2 vUv;
@@ -661,6 +687,7 @@ export class ImGefildeScene {
         uniform float uMode;
         uniform sampler2D uSkyTex;
         uniform sampler2D uGoldenSkyTex;
+        uniform sampler2D uSkyGlow;
         varying vec3 vWorldPos;
         varying vec2 vUv;
 
@@ -673,6 +700,9 @@ export class ImGefildeScene {
             float elevNorm = clamp(asin(clamp(dir.y, -0.02, 1.0)) / (0.5 * 3.14159265), 0.0, 1.0);
             vec2 skyUv = vec2(az, clamp(0.015 + elevNorm * 0.98, 0.005, 0.995));
             vec3 texCol = texture2D(uGoldenSkyTex, skyUv).rgb;
+            #ifdef SKY_GLOW
+              texCol = 1.0 - (1.0 - texCol) * (1.0 - texture2D(uSkyGlow, skyUv).rgb * SKY_GLOW);
+            #endif
             vec3 goldenGround = vec3(0.055, 0.042, 0.036);
             float horizonBlend = smoothstep(-0.04, 0.02, dir.y);
             vec3 col = mix(goldenGround, texCol, horizonBlend);
@@ -908,14 +938,7 @@ export class ImGefildeScene {
   }
 
   private isIOSOrMobile(): boolean {
-    if (this.isIOS()) return true;
-    if (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')) {
-      return true;
-    }
-    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
-      return true;
-    }
-    return this.renderer.capabilities.maxTextureSize < 8192;
+    return IS_PHONE || this.renderer.capabilities.maxTextureSize < 8192;
   }
 
   private withPMREM<T>(fn: (pmrem: THREE.PMREMGenerator) => T): T {
@@ -1020,16 +1043,17 @@ export class ImGefildeScene {
     pmrem: THREE.PMREMGenerator,
     tex: THREE.Texture
   ): THREE.WebGLRenderTarget {
-    // Downscale 8K/2.5K equirectangular skybox onto a tiny 512x256 canvas before PMREM
+    // Downscale 8K/2.5K equirectangular skybox onto a small canvas before PMREM
     // baking so Three.js never allocates 800MB+ of HalfFloat cubeUV staging targets.
+    // 1024 wide gives the size of the maps baked with fromScene(): shaders depend on it, so day and night share them.
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
+    canvas.width = 1024;
+    canvas.height = 512;
     let tempCanvasTex: THREE.CanvasTexture | null = null;
     try {
       const ctx = canvas.getContext('2d');
       if (ctx && tex.image) {
-        ctx.drawImage(tex.image as CanvasImageSource, 0, 0, 512, 256);
+        ctx.drawImage(tex.image as CanvasImageSource, 0, 0, 1024, 512);
         tempCanvasTex = new THREE.CanvasTexture(canvas);
         tempCanvasTex.colorSpace = THREE.SRGBColorSpace;
         tempCanvasTex.mapping = THREE.EquirectangularReflectionMapping;
@@ -1803,6 +1827,7 @@ export class ImGefildeScene {
     this.parkSurfaceDetail.clear();
     this.pacificaConcrete.clear();
     this.farolHeadland.clear();
+    this.parkDetail.clear();
     this.dogtownYardLife.clear();
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
@@ -1849,6 +1874,7 @@ export class ImGefildeScene {
     const loader = new GLTFLoader();
     const texLoader = new THREE.TextureLoader();
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const detailLevels = this.parkDetail.load(parkId);
 
     // Immediately clear & dispose outgoing park VRAM (plus Pacifica skybox on iOS/mobile when switching away)
     // BEFORE starting async network fetches & texture decoding for the next park.
@@ -2232,6 +2258,7 @@ export class ImGefildeScene {
       loadedParkScene = multiGltf.scene;
     }
 
+    const lodFile = await detailLevels;
     if (token !== this.parkLoadToken) {
       this.disposeObjectTree(loadedParkScene);
       return false;
@@ -2244,6 +2271,7 @@ export class ImGefildeScene {
     this.pacificaParkMaterials = Array.from(pendingPacificaMaterials.values());
     this.pacificaOceanMat = pendingPacificaOceanMat;
     this.activeParkGroup.add(loadedParkScene);
+    this.sunShadows.invalidate(true);
     // Only the photo-scanned parks (airport_skatepark, im_gefilde) fill `parkMaterials`
     this.parkSurfaceDetail.attach(parkMaterials, this.currentQuality, maxAniso);
     if (parkId === 'nazare_farol') {
@@ -2256,6 +2284,16 @@ export class ImGefildeScene {
     if (parkId === 'dogtown_pool') {
       this.dogtownYardLife.attach(this.activeParkGroup, this.currentQuality, maxAniso, this.pacificaSunDirUniform);
     }
+    if (parkId === 'nazare_farol') {
+      // Vans, fort, fences: dozens of small painted parts. Windows glow at night and big meshes get detail levels.
+      for (const child of [...loadedParkScene.children]) {
+        mergeRigid(child, [], (mesh) => {
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          return material.name === 'Nazare_VillageWindow_Mat' || (mesh.geometry.index?.count ?? 0) > 15000;
+        });
+      }
+    }
+    this.parkDetail.attach(loadedParkScene, lodFile);
 
     const isGolden =
       parkId === 'airport_skatepark' ||
@@ -2454,45 +2492,31 @@ export class ImGefildeScene {
     this.sunLight.shadow.bias = usesCalSky ? -0.0005 : -0.0004;
     this.sunLight.shadow.normalBias = isNazare ? 0.048 : isPacifica ? 0.042 : isDogtown ? 0.028 : 0.015;
 
+    // The light count stays the same at any quality and time of day, so no shader is ever recompiled for it.
+    // Shaders skip lamps with zero intensity, and the kept shadow map costs next to nothing (SunShadows.ts).
+    this.sunShadows.setSize(!onIOS && (q === 'high' || IS_PHONE) ? 2048 : 1024);
+    this.sunShadows.invalidate();
     if (q === 'high') {
-      this.sunLight.castShadow = true;
-      const targetShadowSize = onIOS ? 1024 : 2048;
-      if (this.sunLight.shadow.mapSize.x !== targetShadowSize) {
-        this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-      }
       this.hemiLight.intensity = isGolden ? 0.86 : 0.62;
       this.sunLight.intensity = isGolden ? 2.95 : 1.75;
       this.fillLight.intensity = isGolden ? 0.56 : 0.46;
       this.floodLights.forEach((spot) => {
         spot.intensity = isGolden ? 0.0 : 16.5;
-        spot.visible = !isGolden;
       });
     } else if (q === 'medium') {
-      this.sunLight.castShadow = true;
-      if (this.sunLight.shadow.mapSize.x !== 1024) {
-        this.sunLight.shadow.mapSize.set(1024, 1024);
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-      }
       this.hemiLight.intensity = isGolden ? 0.90 : 0.72;
       this.sunLight.intensity = isGolden ? 3.0 : 1.85;
       this.fillLight.intensity = isGolden ? 0.58 : 0.5;
       this.floodLights.forEach((spot, idx) => {
-        spot.visible = !isGolden && (idx === 0 || idx === 2);
-        spot.intensity = isGolden ? 0.0 : 19.5;
+        spot.intensity = !isGolden && (idx === 0 || idx === 2) ? 19.5 : 0;
       });
     } else {
-      // 'low' (Performance mode: dynamic shadows & heavy spotlights off, boost ambient fill)
-      this.sunLight.castShadow = false;
-      this.sunLight.shadow.map?.dispose();
-      this.sunLight.shadow.map = null;
+      // 'low' (Performance mode: heavy spotlights off, boost ambient fill)
       this.hemiLight.intensity = isGolden ? 1.05 : 0.95;
       this.sunLight.intensity = isGolden ? 2.95 : 2.0;
       this.fillLight.intensity = isGolden ? 0.66 : 0.62;
       this.floodLights.forEach((spot) => {
-        spot.visible = false;
+        spot.intensity = 0;
       });
     }
 
@@ -2679,6 +2703,12 @@ export class ImGefildeScene {
     this.nazareDayEnvMap?.dispose();
     this.sunLensFlare.dispose();
     this.renderer.renderLists.dispose();
+  }
+
+  /** Level of detail for this frame's camera. */
+  public updateDetail(camera: THREE.PerspectiveCamera, bufferHeight: number): void {
+    this.parkDetail.update(camera, bufferHeight);
+    this.farolHeadland.updatePlants(camera.position);
   }
 
   public setQuality(quality: 'high' | 'medium' | 'low'): void {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { IS_PHONE } from '../utils/device';
+import { gradeUniform } from './shaderPatches';
 import { ColorGrade, getColorGrade, NEUTRAL_GRADE } from './colorGrades';
 import {
   AO_BLUR_FRAGMENT,
@@ -17,17 +19,6 @@ type View = 'final' | 'ao' | 'bloom' | 'coverage';
 const BLOOM_LEVELS = 4;
 const MSAA_SAMPLES = 4;
 
-function isMobileDevice(renderer: THREE.WebGLRenderer): boolean {
-  // Same rules as ImGefildeScene.isIOSOrMobile()
-  const ua = navigator.userAgent || '';
-  return (
-    /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS|Android/i.test(ua) ||
-    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1) ||
-    Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
-    renderer.capabilities.maxTextureSize < 8192
-  );
-}
-
 function createPass(
   fragmentShader: string,
   uniforms: Record<string, THREE.IUniform>
@@ -44,8 +35,11 @@ function createPass(
 }
 
 /**
- * Post stage: half-resolution AO, bloom, colour grade (High), bloom and grade (Medium and mobile),
- * or a plain renderer.render (Low).
+ * Post stage: half-resolution AO, bloom, colour grade (High), bloom and grade (Medium), grade (Low).
+ *
+ * Phones have tile-based GPUs, where every extra full-screen target is written to and read back from slow
+ * shared memory. They draw straight to the canvas and the materials apply the grade themselves
+ * (see shaderPatches.ts): same colour mood, no bloom, no additional pass at any level.
  *
  * The scene target is flagged like a WebXR target, so three applies tone mapping and sRGB in the
  * materials exactly as it does for the canvas. That keeps every blend, every raw ShaderMaterial and
@@ -67,7 +61,6 @@ export class PostFX {
 
   private quality: Quality = 'high';
   private readonly supported: boolean;
-  private readonly isMobile: boolean;
   private grade: ColorGrade = NEUTRAL_GRADE;
   private lookKey = '';
 
@@ -120,8 +113,7 @@ export class PostFX {
   private readonly coverageReset = new THREE.Group();
 
   constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    this.isMobile = isMobileDevice(renderer);
-    this.supported = this.probeFloatTargets();
+    this.supported = !IS_PHONE && this.probeFloatTargets();
 
     this.upMat.blending = THREE.CustomBlending;
     this.upMat.blendSrc = THREE.OneFactor;
@@ -148,8 +140,9 @@ export class PostFX {
   }
 
   public setQuality(quality: Quality): void {
+    if (quality === this.quality) return;
     this.quality = quality;
-    if (quality === 'low') this.disposeTargets();
+    this.disposeTargets();
   }
 
   /** Cheap to call every frame; only a changed park or mood does work. */
@@ -173,21 +166,22 @@ export class PostFX {
   }
 
   public get activePath(): string {
-    if (!this.isActive()) return 'direct';
-    return this.usesAO() ? 'high (AO + bloom + grade)' : 'medium (bloom + grade)';
+    if (!this.isActive()) return this.enabled && this.toggles.grade ? 'graded in the materials' : 'direct';
+    if (this.usesAO()) return 'high (AO + bloom + grade)';
+    return this.usesBloom() ? 'medium (bloom + grade)' : 'low (grade)';
   }
 
   public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     this.lastScene = scene;
     this.lastCamera = camera;
     if (!this.isActive()) {
-      this.renderer.render(scene, camera);
+      this.renderGraded(scene, camera);
       return;
     }
 
     const { renderer } = this;
     const useAO = this.usesAO();
-    const useBloom = this.toggles.bloom;
+    const useBloom = this.usesBloom();
     const target = this.ensureTargets(useAO);
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
@@ -209,12 +203,48 @@ export class PostFX {
     renderer.info.autoReset = prevInfoReset;
   }
 
+  /** Runs `compile` with the scene's real render target bound: programs differ between it and the canvas. */
+  public withSceneTarget(compile: () => void): void {
+    const { renderer } = this;
+    const previous = renderer.getRenderTarget();
+    if (this.isActive()) renderer.setRenderTarget(this.ensureTargets(this.usesAO()));
+    try {
+      compile();
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
+  /** One pass to the canvas; the grade runs at the end of each material. */
+  private renderGraded(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    const { renderer, grade } = this;
+    const on = this.enabled && this.toggles.grade;
+    const exposure = renderer.toneMappingExposure;
+    if (on) {
+      renderer.getDrawingBufferSize(this.size);
+      renderer.toneMappingExposure = exposure * grade.exposure;
+      gradeUniform.set([1, grade.contrast, grade.saturation, grade.vignette]);
+      gradeUniform.set(grade.shadowTint, 4);
+      gradeUniform[7] = grade.exposure;
+      gradeUniform.set(grade.highlightTint, 8);
+      gradeUniform[12] = 1 / this.size.x;
+      gradeUniform[13] = 1 / this.size.y;
+    }
+    renderer.render(scene, camera);
+    renderer.toneMappingExposure = exposure;
+    gradeUniform[0] = 0;
+  }
+
   private isActive(): boolean {
-    return this.enabled && this.supported && this.quality !== 'low';
+    return this.enabled && this.supported;
   }
 
   private usesAO(): boolean {
-    return this.quality === 'high' && !this.isMobile && this.toggles.ao;
+    return this.quality === 'high' && this.toggles.ao;
+  }
+
+  private usesBloom(): boolean {
+    return this.quality !== 'low' && this.toggles.bloom;
   }
 
   private renderAO(
@@ -324,7 +354,7 @@ export class PostFX {
         );
       }
     }
-    for (let i = 0; i < BLOOM_LEVELS; i++) {
+    for (let i = 0; i < (this.quality === 'low' ? 0 : BLOOM_LEVELS); i++) {
       const div = 4 << i;
       this.bloomTargets.push(
         new THREE.WebGLRenderTarget(Math.ceil(w / div), Math.ceil(h / div), {

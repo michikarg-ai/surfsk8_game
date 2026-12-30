@@ -13,7 +13,7 @@ export const FULLSCREEN_VERTEX = /* glsl */ `
  * exposed scene-linear light and forward again. The curve and matrices are the exact inverse of
  * three's ACESFilmicToneMapping; "scene" values include exposure / 0.6.
  */
-const TONE_GLSL = /* glsl */ `
+export const TONE_GLSL = /* glsl */ `
   const mat3 ACES_IN = mat3(
     0.59719, 0.07600, 0.02840,
     0.35458, 0.90834, 0.13383,

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { resolveAssetUrl } from '../utils/assetUrl';
-import { acquireFarolPeopleModels, FarolContactShadows, FarolPerson, FarolPersonLook, TripodGrip } from './FarolPeople';
+import { disposeMerged, mergeRigid } from '../render/mergeRigid';
+import { IS_PHONE } from '../utils/device';
+import { acquireFarolPeopleModels, clusterVertices, FarolContactShadows, FarolPerson, FarolPersonLook, TripodGrip } from './FarolPeople';
 
 export interface FarolPlazaLifeOptions {
   scene: THREE.Scene;
@@ -653,6 +655,7 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
 
   const photographers: PhotographerInstance[] = photographerSpecs.map((spec) => {
     const inst = createTripodCamera(spec, plazaCenter, flashTexture, tripodShadowGeo, tripodShadowMat, tracker);
+    mergeRigid(inst.root, [inst.headRig]);
     group.add(inst.root);
     return inst;
   });
@@ -695,13 +698,19 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       const wheel = carScene.getObjectByName(name);
       if (!wheel) return;
       wheel.position.set(0, 0, 0);
+      wheel.removeFromParent();
+      mergeRigid(wheel);
       car.steer[i].add(wheel);
       car.wheels[i] = wheel;
     });
     car.steeringWheel = carScene.getObjectByName('Steering_Wheel') ?? null;
     car.driverHead = carScene.getObjectByName('Driver_Head') ?? null;
+    const moving = [car.steeringWheel, car.driverHead].filter((o): o is THREE.Object3D => o !== null);
+    const blinking = [car.brakeMat, car.indicatorLeftMat, car.indicatorRightMat] as unknown[];
+    mergeRigid(carScene, moving, (mesh) => blinking.includes(mesh.material));
     carScene.position.y = -CAR_BODY_PIVOT_Y;
     car.body.add(carScene);
+    if (IS_PHONE) prepareFarCar();
   });
 
   const people = acquireFarolPeopleModels();
@@ -800,6 +809,28 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       }
     }
     return Infinity;
+  };
+
+  // Phones: beyond 70 m the wagon is some 40 pixels long, a tenth of its triangles gives the same picture
+  const farParts: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
+  const farHidden: THREE.Object3D[] = [];
+  let carIsFar = false;
+  const prepareFarCar = (): void => {
+    car.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry.index || mesh.geometry.index.count < 1500) return;
+      farParts.push({ mesh, near: mesh.geometry, far: tracker.trackGeo(clusterVertices(mesh.geometry, 0.09)) });
+    });
+    if (car.steeringWheel) farHidden.push(car.steeringWheel);
+    if (car.driverHead) farHidden.push(car.driverHead);
+  };
+  const updateFarCar = (skaterPos: THREE.Vector3): void => {
+    const metres = Math.hypot(skaterPos.x - car.worldX, skaterPos.z - car.worldZ);
+    const far = metres > (carIsFar ? 66 : 70);
+    if (far === carIsFar || farParts.length === 0) return;
+    carIsFar = far;
+    for (const p of farParts) p.mesh.geometry = far ? p.far : p.near;
+    for (const o of farHidden) o.visible = !far;
   };
 
   const updateCar = (elapsed: number, dt: number, skaterPos?: THREE.Vector3): void => {
@@ -958,6 +989,7 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
 
     // 2. Drive the vintage wagon
     updateCar(elapsed, Math.min(dt, 0.1), skaterPos);
+    if (IS_PHONE && skaterPos) updateFarCar(skaterPos);
   };
 
   const resolveCarCollision = (pos: THREE.Vector3): void => {
@@ -1000,6 +1032,8 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     for (const p of photographers) p.person?.dispose();
     shadows.dispose();
     people.release();
+    for (const p of farParts) p.mesh.geometry = p.near;
+    disposeMerged(group);
     tracker.disposeAll();
   };
 

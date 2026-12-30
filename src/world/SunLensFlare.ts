@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ParkSurface } from '../physics/ParkSurface';
+import { IS_PHONE } from '../utils/device';
 
 interface FlareElementSpec {
   texture: THREE.CanvasTexture;
@@ -300,13 +301,13 @@ export class SunLensFlare {
     this.textures = [starburstTex, softGlowTex, anamorphicTex, hexBokehTex, ringBokehTex];
 
     const specs: FlareElementSpec[] = [
-      // 1. Warm atmospheric solar bloom around sun disc
+      // 1. Warm atmospheric solar bloom around sun disc; on phones it also stands in for the bloom pass
       {
         texture: softGlowTex,
-        size: 0.52,
+        size: IS_PHONE ? 0.6 : 0.52,
         axisDist: 0.0,
-        color: new THREE.Color(0xffad58),
-        baseOpacity: 0.34,
+        color: new THREE.Color(IS_PHONE ? 0xffbe78 : 0xffad58),
+        baseOpacity: IS_PHONE ? 0.42 : 0.34,
       },
       // 2. Crisp 8-point diffraction starburst + solar core
       {

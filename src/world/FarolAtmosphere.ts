@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeMerged, instanceRigs, mergeRigid } from '../render/mergeRigid';
 import { worldToRoad } from './FarolRoad';
 
 export interface FarolSpeedTrapConfig {
@@ -832,6 +833,7 @@ function buildWindFlags(
     group.add(root);
     flags.push({ root, uniforms, phase });
   });
+  mergeRigid(group);
 
   return { group, flags };
 }
@@ -906,7 +908,7 @@ function createGullWingHalfGeometry(
   return { innerGeo, outerGeo };
 }
 
-function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: SeagullInstance[] } {
+function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: SeagullInstance[]; showBirds: () => void } {
   const group = new THREE.Group();
   group.name = 'Farol_CoastalSeagulls';
 
@@ -939,6 +941,7 @@ function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: S
       color: 0xeab308,
       roughness: 0.52,
       metalness: 0.05,
+      side: THREE.DoubleSide,
     }),
   );
 
@@ -1008,6 +1011,7 @@ function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: S
     leftInnerWing.add(leftOuterWing);
     root.add(leftInnerWing);
 
+    mergeRigid(root, [rightInnerWing, rightOuterWing, leftInnerWing, leftOuterWing]);
     group.add(root);
 
     return {
@@ -1038,7 +1042,7 @@ function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: S
     };
   });
 
-  return { group, birds };
+  return { group, birds, showBirds: instanceRigs(group, birds.map((b) => b.root)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1459,7 +1463,7 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
   group.add(flagsGroup);
 
   // 3. Soaring Coastal Seagulls
-  const { group: gullsGroup, birds } = buildSeagulls(tracker);
+  const { group: gullsGroup, birds, showBirds } = buildSeagulls(tracker);
   group.add(gullsGroup);
 
   // 4. Live Roadside LED Speed-Trap Display
@@ -1605,6 +1609,7 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
       b.leftInnerWing.rotation.z = -innerAngle;
       b.leftOuterWing.rotation.z = -outerAngle;
     }
+    showBirds();
 
     // --- 4. Update Roadside LED Speed-Trap Display ---
     if (speedTrap.cooldownTimer > 0) {
@@ -1733,6 +1738,7 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
     if (disposed) return;
     disposed = true;
     scene.remove(group);
+    disposeMerged(group);
     tracker.disposeAll();
   };
 

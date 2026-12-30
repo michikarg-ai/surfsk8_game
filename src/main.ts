@@ -42,6 +42,8 @@ import { getBoardById } from './config/SurfBoards';
 import { inject, track } from '@vercel/analytics';
 import { applyDomTranslations, formatNum, onLangChange, t, TranslationKey } from './i18n/i18n';
 import { AutoQualityGovernor } from './utils/autoQuality';
+import { IS_PHONE } from './utils/device';
+import { CrowdDetail, drawSinglePass } from './render/CrowdDetail';
 import { PostFX } from './render/PostFX';
 import { saveTruckFeel, stepTruckFeel, type TruckFeelPreset } from './config/TruckFeel';
 
@@ -61,6 +63,7 @@ class SurfskateMunichGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   public postFX: PostFX;
+  private crowdDetail: CrowdDetail;
   private viewportContainer: HTMLElement;
   public parkSurface: ParkSurface;
   public controller: SurfskateController;
@@ -121,7 +124,13 @@ class SurfskateMunichGame {
   private graphicsPreset: GraphicsPreset = loadGraphicsPreset();
   private effectiveQuality: EffectiveQuality =
     this.graphicsPreset === 'auto' ? 'high' : this.graphicsPreset;
-  private readonly autoQuality = new AutoQualityGovernor();
+  private readonly autoQuality = new AutoQualityGovernor(
+    IS_PHONE,
+    () => window.devicePixelRatio || 1,
+    window.localStorage
+  );
+  private lastFrame = 0;
+  private wasInGarage = true;
   private fpsDisplayTimer = 0;
 
   // SNAP slow-motion state (real seconds remaining)
@@ -165,13 +174,12 @@ class SurfskateMunichGame {
     this.viewportContainer = document.getElementById('viewport-frame')!;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      // Phones draw straight to the canvas; elsewhere PostFX has its own anti-aliased target
+      antialias: IS_PHONE,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.domElement.tabIndex = 0;
@@ -239,7 +247,7 @@ class SurfskateMunichGame {
     this.flowLine = new FlowLineChallenge(this.scene, this.parkSurface, this.hud, this.audio);
     this.flowLine.onWarmupNeeded = () => {
       if (!this.assetsInitialized) return;
-      this.flowLine.warmup(this.renderer, this.scene, this.surfCamera.camera);
+      this.warmUpShaders();
     };
     this.flowLine.onRecordingStateChange = () => {
       this.syncFlowRecorderUI();
@@ -255,6 +263,12 @@ class SurfskateMunichGame {
         );
       }
     };
+
+    this.crowdDetail = new CrowdDetail(
+      this.scene,
+      (mesh) => isBelow(mesh, this.skaterVisuals.root),
+      (mesh) => isBelow(mesh, this.flowLine.group) // the ghost rider shows and hides itself
+    );
 
     this.hotSpotZone = new HotSpotZone(this.scene, this.parkSurface);
 
@@ -430,6 +444,7 @@ class SurfskateMunichGame {
       this.syncHUDButtons();
     };
 
+    this.followGovernor(initialParkId);
     this.applyEffectiveQuality();
     this.bindEvents();
     this.handleResize();
@@ -488,6 +503,7 @@ class SurfskateMunichGame {
     const crewNpcId = this.getCrewNpcIdForPark(normParkId);
     this.parkCrew.setPark(normParkId, this.parkSurface);
     this.parkCrew.rootGroup.visible = parkId !== 'dogtown_pool' && parkId !== 'nazare_farol';
+    this.crowdDetail.rescan();
     this.afterHoursWanted.setPark(normParkId, this.parkSurface);
     this.afterHoursWanted.setNightMode(this.worldScene.mode === 'night');
     this.inOutlawSpotlight = false;
@@ -503,6 +519,8 @@ class SurfskateMunichGame {
     this.controller.resetToSpawn();
     this.skaterVisuals.resetTrail();
     this.surfCamera.reset(this.controller);
+    if (this.followGovernor(parkId)) this.applyEffectiveQuality();
+    else this.renderer.setPixelRatio(this.autoQuality.current.ratio);
     this.syncHUDButtons();
   }
 
@@ -533,7 +551,7 @@ class SurfskateMunichGame {
       }
     }
     this.assetsInitialized = true;
-    this.flowLine.warmup(this.renderer, this.scene, this.surfCamera.camera);
+    this.warmUpShaders();
     if (loadingEl) {
       loadingEl.classList.add('hidden');
     }
@@ -1336,6 +1354,7 @@ class SurfskateMunichGame {
       ]);
       if (token !== this.parkSwitchToken || !worldLoaded) return;
       this.applyLoadedParkState(park.id);
+      this.warmUpShaders();
       this.scooterRider.reset();
       this.jetwashCooldown = 0;
       this.jetwashSlowMoTimer = 0;
@@ -1491,25 +1510,24 @@ class SurfskateMunichGame {
   public setGraphicsPreset(preset: GraphicsPreset): void {
     this.graphicsPreset = preset;
     localStorage.setItem('surfsk8.graphicsPreset', preset);
-    this.autoQuality.clearProbation();
-    if (preset !== 'auto') {
-      this.effectiveQuality = preset;
-    }
+    this.followGovernor(this.worldScene.currentParkId);
     this.applyEffectiveQuality();
     this.syncHUDButtons();
+  }
+
+  /** Loads what the governor knows about this park and preset; true if that means another quality level. */
+  private followGovernor(parkId: string): boolean {
+    this.autoQuality.setContext(parkId, this.graphicsPreset);
+    const { quality } = this.autoQuality.current;
+    const changed = quality !== this.effectiveQuality;
+    this.effectiveQuality = quality;
+    return changed;
   }
 
   private applyEffectiveQuality(): void {
     this.autoQuality.reset();
     const q = this.effectiveQuality;
-    const dpr = window.devicePixelRatio || 1;
-    const targetPixelRatio =
-      q === 'high' ? Math.min(dpr, 1.5) : q === 'medium' ? Math.min(dpr, 1.0) : Math.min(dpr, 0.85);
-
-    this.renderer.setPixelRatio(targetPixelRatio);
-    this.renderer.shadowMap.enabled = q !== 'low';
-    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.setPixelRatio(this.autoQuality.current.ratio);
 
     this.postFX.setQuality(q);
     this.worldScene.setQuality(q);
@@ -1718,6 +1736,23 @@ class SurfskateMunichGame {
     if (this.landingPage) {
       this.landingPage.updateQualityLabel(this.graphicsPreset, this.effectiveQuality);
     }
+  }
+
+  /** Compiles everything in the scene, hidden things included, so that nothing compiles during the ride. */
+  private warmUpShaders(): void {
+    if (IS_PHONE) drawSinglePass(this.scene);
+    this.postFX.withSceneTarget(() => {
+      this.flowLine.warmup(this.renderer, this.scene, this.surfCamera.camera);
+    });
+  }
+
+  /** Picks triangle counts and skips whatever the camera does not see; last step before drawing. */
+  private updateDetail(): void {
+    const { camera } = this.surfCamera;
+    const height = this.renderer.domElement.height;
+    camera.updateMatrixWorld();
+    this.worldScene.updateDetail(camera, height);
+    this.crowdDetail.update(camera, height, this.controller.position, this.worldScene.sunShadows.reach);
   }
 
   private handleResize(): void {
@@ -1990,6 +2025,13 @@ class SurfskateMunichGame {
   }
 
   private animate(now: number): void {
+    const frameMs = now - this.lastFrame;
+    if (IS_PHONE && frameMs > 0 && frameMs < 10) {
+      // 120 Hz display: a steady 60 is smoother than an unsteady 120, and the phone stays cool
+      requestAnimationFrame((t) => this.animate(t));
+      return;
+    }
+    this.lastFrame = now;
     // A frame timestamp can lie before lastTime, which is also set from performance.now()
     const realDt = THREE.MathUtils.clamp((now - this.lastTime) * 0.001, 0, 0.05);
     this.lastTime = now;
@@ -1999,8 +2041,14 @@ class SurfskateMunichGame {
       this.audio.stopSurfskateAudio();
       this.audio.updateOceanAmbience(realDt, false, 0, 0);
       this.landingPage.update(timeSec, realDt);
+      this.wasInGarage = true;
       requestAnimationFrame((t) => this.animate(t));
       return;
+    }
+    if (this.wasInGarage) {
+      this.wasInGarage = false;
+      this.warmUpShaders();
+      this.autoQuality.reset();
     }
 
     // SNAP slow motion: hold at slowMoScale, then ease back to real time over the last 0.4 s
@@ -2185,6 +2233,7 @@ class SurfskateMunichGame {
       this.audio.playKickPush();
     }
     this.worldScene.update(timeSec);
+    this.worldScene.sunShadows.focus.copy(this.controller.position);
     this.skaterVisuals.update(dt, this.controller);
     this.pretzels.update(dt, this.controller.position);
     this.flowLine.quietDropOut = this.farolRace?.isRunning() ?? false;
@@ -2749,11 +2798,7 @@ class SurfskateMunichGame {
     }
 
     // FPS measurement, live HUD counter and auto-quality watchdog (steps down and back up)
-    const nextQuality = this.autoQuality.update(
-      realDt,
-      this.effectiveQuality,
-      this.graphicsPreset === 'auto'
-    );
+    const rungChanged = this.autoQuality.update(frameMs);
 
     this.fpsDisplayTimer += realDt;
     if (this.fpsDisplayTimer >= 0.35) {
@@ -2762,7 +2807,9 @@ class SurfskateMunichGame {
       this.syncProgressionUI();
     }
 
-    if (nextQuality) {
+    if (rungChanged) this.renderer.setPixelRatio(this.autoQuality.current.ratio);
+    const nextQuality = this.autoQuality.current.quality;
+    if (nextQuality !== this.effectiveQuality) {
       this.effectiveQuality = nextQuality;
       this.applyEffectiveQuality();
       const label = nextQuality === 'low' ? 'PERFORMANCE' : nextQuality.toUpperCase();
@@ -2770,13 +2817,20 @@ class SurfskateMunichGame {
       this.syncHUDButtons();
     }
 
+    this.updateDetail();
     this.postFX.setLook(activeParkId, this.worldScene.mode);
     this.postFX.render(this.scene, this.surfCamera.camera);
     requestAnimationFrame((t) => this.animate(t));
   }
 }
 
+function isBelow(object: THREE.Object3D, root: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (o === root) return true;
+  return false;
+}
+
 function initGame(): void {
+  document.documentElement.classList.toggle('is-phone', IS_PHONE);
   const existingGame = (window as unknown as Record<string, unknown>).surfskateGame;
   if (!existingGame) {
     const game = new SurfskateMunichGame();
