@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { SurfskateController } from '../physics/SurfskateController';
+import { FAROL_ROAD, roadGradeY, worldToRoad } from '../world/FarolRoad';
 
 export type AspectMode = '16:9' | '9:16';
 export type CameraStyle = 'follow' | 'filmer' | 'mural' | 'orbit';
@@ -16,6 +17,7 @@ export class SurfCamera {
   private currentLookAt = new THREE.Vector3(12.0, 1.1, 3.2);
   private smoothHeading = 1.38;
   private parkSurface: ParkSurface | null = null;
+  private readonly roadCoord = { s: 0, d: 0 };
 
   /** 0..1 zoom-in amount used for the SNAP slow-motion moment. */
   private snapZoom = 0;
@@ -127,6 +129,10 @@ export class SurfCamera {
     return Math.max(hCam, h85, h65);
   }
 
+  private isOnFarolHill(surface: ParkSurface | null, z: number): boolean {
+    return surface?.getParkId() === 'nazare_farol' && z < FAROL_ROAD.sEnd;
+  }
+
   /** Snap camera to a clean starting orientation behind the skater on reset. */
   public reset(ctrl: SurfskateController, parkSurface?: ParkSurface): void {
     const surface = parkSurface ?? this.parkSurface;
@@ -234,19 +240,26 @@ export class SurfCamera {
 
     const targetPos = new THREE.Vector3();
     const targetLook = new THREE.Vector3();
+    const onFarolHill = this.isOnFarolHill(surface, ctrl.position.z);
+    // Behind a skater going down a 17 degree road the ground is over a metre higher: keep the board in view
+    const clearance = onFarolHill && this.cameraStyle === 'follow' ? 1.45 : 0.65;
 
     if (this.cameraStyle === 'follow') {
       // Dynamic THPS / Surf Flow Chase Cam
       // Stable during pumping: no lateral sway offset from rapid deck lean,
       // letting the skater carve and pump fluidly inside the frame while camera stays steady.
       const orbitAngle = this.indyOrbitAngle * this.indyOrbitBlend;
+      // The camera rises with the wall being climbed; on the Farol hill only the height above the road counts
+      const wallHeight = onFarolHill
+        ? ctrl.position.y - roadGradeY(worldToRoad(ctrl.position.x, ctrl.position.z, this.roadCoord).s)
+        : ctrl.position.y;
       const dist =
         (this.aspectMode === '9:16' ? 4.3 : 3.85) * zoomDistScale * (1 - 0.16 * this.indyOrbitBlend);
       const height =
         (this.aspectMode === '9:16' ? 1.95 : 1.75) *
         (1 - 0.25 * this.snapZoom) *
         (1 - 0.32 * this.indyOrbitBlend) +
-        Math.max(0, ctrl.position.y * (0.2 * (1 - 0.75 * this.indyOrbitBlend)));
+        Math.max(0, wallHeight * (0.2 * (1 - 0.75 * this.indyOrbitBlend)));
 
       // Rotate camera offset from -forward towards +right (toe-side / frontside)
       // At orbitAngle = 0: exactly -forward (standard THPS rear chase cam)
@@ -319,7 +332,7 @@ export class SurfCamera {
       targetPos.z,
       ctrl.currentSurface.height
     );
-    const minSafeY = targetTerrainY + 0.65;
+    const minSafeY = targetTerrainY + clearance;
     if (targetPos.y < minSafeY) targetPos.y = minSafeY;
 
     // Smooth position & look-at lerp for steady chase cam feel
@@ -337,7 +350,7 @@ export class SurfCamera {
       this.currentPos.z,
       ctrl.currentSurface.height
     );
-    const curMinSafeY = curTerrainY + 0.65;
+    const curMinSafeY = curTerrainY + clearance;
     const desiredY = Math.max(targetPos.y, curMinSafeY);
     const yLerpRate = desiredY > this.currentPos.y
       ? Math.max(posLerpRate, 20.0)

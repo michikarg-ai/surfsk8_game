@@ -1645,7 +1645,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=15')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=16')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -2003,6 +2003,8 @@ export class ImGefildeScene {
         // Controlled skybox reflection fill on limestone cliffs, wet rocks & Fort masonry for crisp shadows + subtle wet gleam
         mat.envMapIntensity = isGolden ? (isNazarePark ? 0.46 : 0.42) : 0.82;
       }
+      // Farol village: the houses switch their lamps on at night
+      if (mat.name === 'Nazare_VillageWindow_Mat') mat.emissiveIntensity = isGolden ? 0 : 1.1;
       if (mat.name === 'Pacifica_Beach_Sand') {
         const tint = isGolden ? NEUTRAL_TINT : PACIFICA_NIGHT_SAND_TINT;
         const dayColor = (mat.userData.dayColor ??= mat.color.clone()) as THREE.Color;

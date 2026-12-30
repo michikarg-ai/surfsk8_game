@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import { worldToRoad } from './FarolRoad';
 
 export interface FarolSpeedTrapConfig {
   x: number;
   y: number;
   z: number;
-  triggerZ: number;
+  /** Facing (rotation.y); default looks straight up the old -Z road */
+  yaw?: number;
+  /** Trigger line across the road, road coordinate s (see FarolRoad.ts) */
+  triggerS: number;
   /** Recessed LED screen width in meters when mounted onto an existing gantry bezel (default 1.06m) */
   width?: number;
   /** Recessed LED screen height in meters when mounted onto an existing gantry bezel (default 0.62m) */
@@ -955,8 +959,8 @@ function buildSeagulls(tracker: ResourceTracker): { group: THREE.Group; birds: S
 
   // 9 birds soaring organically across Estrada do Farol, Fort Plaza & Praia do Norte cliff thermals (y ≈ 14–34m)
   const specs = [
-    { cx: -6, cz: -58, rx: 22, rz: 26, y: 24.5, va: 2.2, spd: 0.26, ph: 0.2, fig: 0.18, sc: 1.08 },
-    { cx: 4, cz: -24, rx: 19, rz: 28, y: 21.0, va: 2.6, spd: -0.23, ph: 1.4, fig: 0.12, sc: 0.96 },
+    { cx: -6, cz: -58, rx: 22, rz: 26, y: 33.0, va: 2.2, spd: 0.26, ph: 0.2, fig: 0.18, sc: 1.08 },
+    { cx: 4, cz: -24, rx: 19, rz: 28, y: 25.5, va: 2.6, spd: -0.23, ph: 1.4, fig: 0.12, sc: 0.96 },
     { cx: -10, cz: 10, rx: 24, rz: 22, y: 17.8, va: 1.9, spd: 0.29, ph: 2.7, fig: 0.22, sc: 1.04 },
     { cx: 8, cz: 34, rx: 18, rz: 20, y: 15.6, va: 1.6, spd: -0.27, ph: 3.9, fig: 0.10, sc: 0.92 },
     { cx: -4, cz: 52, rx: 26, rz: 22, y: 22.8, va: 2.8, spd: 0.22, ph: 5.1, fig: 0.25, sc: 1.12 },
@@ -1049,9 +1053,8 @@ interface SpeedTrapRig {
   strobeSprite: THREE.Sprite;
   strobeMat: THREE.SpriteMaterial;
   strobeLight: THREE.PointLight;
-  triggerZ: number;
-  x: number;
-  z: number;
+  triggerS: number;
+  d: number;
   topSpeedKmh: number;
   lastCapturedKmh: number;
   lastCaptureWasRecord: boolean;
@@ -1059,7 +1062,7 @@ interface SpeedTrapRig {
   strobeTimer: number;
   cooldownTimer: number;
   armed: boolean;
-  prevSkaterZ: number | null;
+  prevSkaterS: number | null;
   lastRenderKey: string;
 }
 
@@ -1230,8 +1233,8 @@ function buildSpeedTrap(
 
   const group = new THREE.Group();
   group.name = 'Farol_RoadsideSpeedTrap';
-  // Face uphill (-Z) so skaters bombing downhill (+Z) read it head-on!
-  group.rotation.y = Math.PI;
+  // Face uphill so skaters bombing down the road read it head-on
+  group.rotation.y = config.yaw ?? Math.PI;
 
   const cabinetGroup = new THREE.Group();
   group.add(cabinetGroup);
@@ -1404,9 +1407,8 @@ function buildSpeedTrap(
     strobeSprite,
     strobeMat,
     strobeLight,
-    triggerZ: config.triggerZ,
-    x: config.x,
-    z: config.z,
+    triggerS: config.triggerS,
+    d: worldToRoad(config.x, config.z).d,
     topSpeedKmh: 0,
     lastCapturedKmh: 0,
     lastCaptureWasRecord: false,
@@ -1414,7 +1416,7 @@ function buildSpeedTrap(
     strobeTimer: 0,
     cooldownTimer: 0,
     armed: true,
-    prevSkaterZ: null,
+    prevSkaterS: null,
     lastRenderKey: '',
   };
 }
@@ -1466,6 +1468,7 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
 
   let disposed = false;
   let internalClock = 0;
+  const roadCoord = { s: 0, d: 0 };
 
   const triggerSpeedFlash = (capturedKmh?: number, isRecordOverride?: boolean): void => {
     if (disposed) return;
@@ -1615,29 +1618,29 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
     let isApproaching = false;
 
     if (skaterPos) {
-      const sz = skaterPos.z;
-      const prevZ = speedTrap.prevSkaterZ;
+      const { s, d } = worldToRoad(skaterPos.x, skaterPos.z, roadCoord);
+      const prevS = speedTrap.prevSkaterS;
       const kmh = skaterSpeedKmh !== undefined && Number.isFinite(skaterSpeedKmh) ? skaterSpeedKmh : 0;
 
-      // Immediately re-arm if skater shuttles or climbs well uphill of triggerZ
-      if (sz < speedTrap.triggerZ - 16.0) {
+      // Immediately re-arm if skater shuttles or climbs well uphill of triggerS
+      if (s < speedTrap.triggerS - 16.0) {
         speedTrap.armed = true;
         speedTrap.cooldownTimer = 0;
       }
 
-      // Check downhill pass across triggerZ (Estrada do Farol downhill direction is +Z)
-      const movingDownhill = prevZ !== null ? sz > prevZ + 0.01 : kmh > 4;
+      // Check downhill pass across triggerS (s grows downhill)
+      const movingDownhill = prevS !== null ? s > prevS + 0.01 : kmh > 4;
       const crossedLine =
-        prevZ !== null &&
-        prevZ < speedTrap.triggerZ &&
-        sz >= speedTrap.triggerZ &&
-        Math.abs(skaterPos.x - speedTrap.x) < 16.5;
+        prevS !== null &&
+        prevS < speedTrap.triggerS &&
+        s >= speedTrap.triggerS &&
+        Math.abs(d - speedTrap.d) < 16.5;
 
       const insideTriggerBand =
         movingDownhill &&
-        sz >= speedTrap.triggerZ - 0.5 &&
-        sz <= speedTrap.triggerZ + 3.2 &&
-        Math.abs(skaterPos.x - speedTrap.x) < 16.5;
+        s >= speedTrap.triggerS - 0.5 &&
+        s <= speedTrap.triggerS + 3.2 &&
+        Math.abs(d - speedTrap.d) < 16.5;
 
       if (speedTrap.armed && speedTrap.cooldownTimer <= 0 && kmh >= 6 && (crossedLine || insideTriggerBand)) {
         const roundedKmh = Math.max(1, Math.round(kmh));
@@ -1651,16 +1654,16 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
         onSpeedTrapTriggered?.(roundedKmh, isRecord);
       } else if (
         speedTrap.displayHoldTimer <= 0 &&
-        sz < speedTrap.triggerZ &&
-        speedTrap.triggerZ - sz < 28.0 &&
+        s < speedTrap.triggerS &&
+        speedTrap.triggerS - s < 28.0 &&
         kmh >= 8 &&
-        Math.abs(skaterPos.x - speedTrap.x) < 16.0
+        Math.abs(d - speedTrap.d) < 16.0
       ) {
         isApproaching = true;
         approachSpeed = kmh;
       }
 
-      speedTrap.prevSkaterZ = sz;
+      speedTrap.prevSkaterS = s;
     }
 
     // Crisp double-pop white strobe flash decay
@@ -1722,7 +1725,7 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
     speedTrap.strobeTimer = 0;
     speedTrap.cooldownTimer = 0;
     speedTrap.armed = true;
-    speedTrap.prevSkaterZ = null;
+    speedTrap.prevSkaterS = null;
     speedTrap.lastRenderKey = '';
   };
 

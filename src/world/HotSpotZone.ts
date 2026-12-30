@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ParkSurface } from '../physics/ParkSurface';
+import { roadToWorld } from './FarolRoad';
 
 export interface HotSpotDefinition {
   id: string;
@@ -7,6 +8,14 @@ export interface HotSpotDefinition {
   x: number;
   z: number;
   radius: number;
+}
+
+/** Farol spots are written in road coordinates (x = d, z = s) and bent into the world here. */
+function farolToWorld(spots: HotSpotDefinition[]): HotSpotDefinition[] {
+  return spots.map((spot) => {
+    const { x, z } = roadToWorld(spot.z, spot.x);
+    return { ...spot, x, z };
+  });
 }
 
 const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
@@ -37,13 +46,13 @@ const HOT_SPOTS_BY_PARK: Record<string, HotSpotDefinition[]> = {
     { id: 'dt_brick_bank', name: '🧱 BRICK PLANTER BANK', x: 1.0, z: 14.5, radius: 5.0 },
     { id: 'dt_diy_kicker', name: '⚡ DIY PLYWOOD KICKER', x: -12.4, z: -10.2, radius: 4.2 },
   ],
-  nazare_farol: [
-    { id: 'nz_upper_qp', name: '🪵 UPPER EAST QUARTERPIPE', x: 7.4, z: -90.0, radius: 5.2 },
-    { id: 'nz_west_qp', name: '⚡ CLIFFSIDE WEST QUARTERPIPE', x: -7.4, z: -72.0, radius: 5.2 },
+  nazare_farol: farolToWorld([
+    { id: 'nz_upper_qp', name: '🪵 UPPER EAST QUARTERPIPE', x: 7.4, z: -91.0, radius: 5.2 },
+    { id: 'nz_west_qp', name: '⚡ CLIFFSIDE WEST QUARTERPIPE', x: -7.4, z: -77.0, radius: 5.2 },
     { id: 'nz_mid_van', name: '🚐 MID-HILL SURF VAN KICKER', x: 7.0, z: -36.0, radius: 5.0 },
     { id: 'nz_lower_qp', name: '🪵 LOWER WEST QUARTERPIPE', x: -7.4, z: 0.0, radius: 5.2 },
     { id: 'nz_fort_plaza', name: '🏰 FORTE DE SÃO MIGUEL BOWL', x: 0.0, z: 39.5, radius: 6.2 },
-  ],
+  ]),
 };
 
 export class HotSpotZone {

@@ -1787,6 +1787,67 @@ export class SurfAudio {
   }
 
   /**
+   * A big swell runs in, breaks on the cliff after `leadSec` and falls back as hissing spray (Farol Gigante).
+   * `nearness` 0..1 sets how close it sounds.
+   */
+  public playWaveBreak(leadSec: number, nearness: number): void {
+    if (!this.ctx || !this.masterGain || this.isMuted || this.isPaused) return;
+    if (this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    this.ensureNoiseBuffers(ctx);
+    if (!this.whiteNoise || !this.brownNoise) return;
+    const now = ctx.currentTime;
+    const hit = now + leadSec;
+    const near = Math.min(1, Math.max(0, nearness));
+    const amp = 0.22 + 0.78 * near;
+
+    const noise = (
+      buffer: AudioBuffer,
+      type: BiquadFilterType,
+      from: number,
+      to: number,
+      sweep: [f0: number, f1: number, f2: number],
+      peak: number,
+      peakAt: number
+    ): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.setValueAtTime(sweep[0], from);
+      filter.frequency.exponentialRampToValueAtTime(sweep[1], peakAt);
+      filter.frequency.exponentialRampToValueAtTime(sweep[2], to);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, from);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * amp), peakAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, to);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain!);
+      src.start(from, Math.random());
+      src.stop(to + 0.05);
+    };
+    // Rumble growing under the feet, the crash, then drops raining on the road
+    noise(this.brownNoise, 'lowpass', now, hit + 0.9, [70, 210, 90], 0.5, hit);
+    noise(this.whiteNoise, 'lowpass', hit - 0.05, hit + 2.1, [500, 2600, 420], 0.3, hit + 0.12);
+    noise(this.whiteNoise, 'highpass', hit + 0.5, hit + 3.2, [2600, 3800, 5200], 0.055 * near + 0.0003, hit + 1.2);
+
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(78, hit);
+    thump.frequency.exponentialRampToValueAtTime(30, hit + 0.55);
+    thumpGain.gain.setValueAtTime(0.0001, hit);
+    thumpGain.gain.exponentialRampToValueAtTime(0.5 * amp, hit + 0.03);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, hit + 0.7);
+    thump.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
+    thump.start(hit);
+    thump.stop(hit + 0.75);
+  }
+
+  /**
    * Crisp stainless-steel taco truck service counter bell ("DING-DING!")
    * played when Chef Mateo rings up a new "Chef's Special" order.
    */

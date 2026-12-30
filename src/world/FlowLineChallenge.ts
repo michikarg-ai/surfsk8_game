@@ -5,6 +5,15 @@ import { SurfAudio } from '../audio/SurfAudio';
 import { SurfskateController } from '../physics/SurfskateController';
 import { FlowGhostSkater } from './FlowGhostSkater';
 import { onLangChange, t } from '../i18n/i18n';
+import { roadToWorld } from './FarolRoad';
+
+/** Farol flow lines are written as road coordinates [d, s] and bent into the world here. */
+function farolLine(points: ReadonlyArray<readonly [number, number]>): readonly THREE.Vector2[] {
+  return points.map(([d, s]) => {
+    const { x, z } = roadToWorld(s, d);
+    return new THREE.Vector2(x, z);
+  });
+}
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FORWARD_Z = new THREE.Vector3(0, 0, 1);
@@ -959,59 +968,71 @@ export class FlowLineChallenge {
    * - Tier 0: Estrada do Farol Wall-to-Wall Downhill Carve
    * - Tier 1: Surf Van Kicker Run into Forte de São Miguel Plaza
    * - Tier 2: Full Nazaré Farol Downhill + 180° Fortress Bowl Rally
+   * Points are road coordinates [d, s] (see FarolRoad.ts), bent into the world by farolLine.
    */
-  public static readonly NAZARE_WAYPOINTS_TIER_0: readonly THREE.Vector2[] = [
-    new THREE.Vector2(0.0, -100.0),
-    new THREE.Vector2(6.8, -90.0),
-    new THREE.Vector2(1.5, -80.5),
-    new THREE.Vector2(-6.8, -72.0),
-    new THREE.Vector2(-1.5, -62.5),
-    new THREE.Vector2(6.8, -54.0),
-    new THREE.Vector2(0.0, -44.0),
-    new THREE.Vector2(-6.8, -36.0),
-    new THREE.Vector2(0.0, -26.5),
-    new THREE.Vector2(6.8, -18.0),
-    new THREE.Vector2(-6.8, 0.0),
-    new THREE.Vector2(6.5, 16.0),
-    new THREE.Vector2(-5.5, 28.0),
-    new THREE.Vector2(0.0, 44.0),
-    new THREE.Vector2(9.2, 37.0),
-  ];
+  public static readonly NAZARE_WAYPOINTS_TIER_0: readonly THREE.Vector2[] = farolLine([
+    [0.0, -100.0],
+    [6.6, -91.0],
+    [0.5, -84.0],
+    [-6.6, -77.0],
+    [-0.5, -71.0],
+    [6.6, -65.0],
+    [-0.5, -57.5],
+    [-3.5, -50.0],
+    [-1.0, -42.0],
+    [0.0, -31.0],
+    [2.0, -24.5],
+    [6.6, -17.0],
+    [1.5, -8.0],
+    [-6.6, 0.5],
+    [0.5, 8.0],
+    [6.5, 16.0],
+    [-5.5, 28.0],
+    [0.0, 44.0],
+    [9.2, 37.0],
+  ]);
 
-  public static readonly NAZARE_WAYPOINTS_TIER_1: readonly THREE.Vector2[] = [
-    new THREE.Vector2(-1.5, -100.5),
-    new THREE.Vector2(-6.9, -86.0),
-    new THREE.Vector2(2.0, -72.0),
-    new THREE.Vector2(7.6, -54.0),
-    new THREE.Vector2(7.0, -36.0),
-    new THREE.Vector2(-2.0, -22.0),
-    new THREE.Vector2(-7.6, 0.0),
-    new THREE.Vector2(-7.0, 15.5),
-    new THREE.Vector2(-4.5, 25.0),
-    new THREE.Vector2(-10.5, 35.5),
-    new THREE.Vector2(-5.0, 44.5),
-    new THREE.Vector2(4.5, 44.5),
-    new THREE.Vector2(10.5, 35.5),
-    new THREE.Vector2(4.5, 28.0),
-  ];
+  public static readonly NAZARE_WAYPOINTS_TIER_1: readonly THREE.Vector2[] = farolLine([
+    [-1.5, -100.5],
+    [-6.9, -86.0],
+    [0.5, -76.0],
+    [7.4, -65.0],
+    [-0.5, -56.5],
+    [-3.0, -48.5],
+    [2.0, -43.0],
+    [7.0, -36.0],
+    [2.5, -26.0],
+    [2.5, -11.0],
+    [-2.0, -3.0],
+    [-7.2, 2.0],
+    [-7.0, 15.5],
+    [-4.5, 25.0],
+    [-10.5, 35.5],
+    [-5.0, 44.5],
+    [4.5, 44.5],
+    [10.5, 35.5],
+    [4.5, 28.0],
+  ]);
 
-  public static readonly NAZARE_WAYPOINTS_TIER_2: readonly THREE.Vector2[] = [
-    new THREE.Vector2(0.0, -101.0),
-    new THREE.Vector2(7.8, -90.0),
-    new THREE.Vector2(-7.8, -72.0),
-    new THREE.Vector2(7.8, -54.0),
-    new THREE.Vector2(-7.8, -36.0),
-    new THREE.Vector2(7.8, -18.0),
-    new THREE.Vector2(-7.8, 0.0),
-    new THREE.Vector2(7.6, 16.0),
-    new THREE.Vector2(11.5, 34.5),
-    new THREE.Vector2(6.5, 44.5),
-    new THREE.Vector2(0.0, 46.0),
-    new THREE.Vector2(-7.0, 44.5),
-    new THREE.Vector2(-11.5, 35.0),
-    new THREE.Vector2(-4.0, 29.0),
-    new THREE.Vector2(0.0, 35.5),
-  ];
+  public static readonly NAZARE_WAYPOINTS_TIER_2: readonly THREE.Vector2[] = farolLine([
+    [0.0, -101.0],
+    [7.6, -91.0],
+    [-7.6, -77.0],
+    [7.6, -65.0],
+    [-2.5, -53.5],
+    [-7.6, -36.0],
+    [0.0, -27.0],
+    [7.6, -18.0],
+    [-7.6, 0.0],
+    [7.6, 16.0],
+    [11.5, 34.5],
+    [6.5, 44.5],
+    [0.0, 46.0],
+    [-7.0, 44.5],
+    [-11.5, 35.0],
+    [-4.0, 29.0],
+    [0.0, 35.5],
+  ]);
 
   /**
    * 3 Tailored Dogtown Backyard (`dogtown_pool`) Flow Lines:
@@ -1119,6 +1140,8 @@ export class FlowLineChallenge {
 
   public isActive = false;
   public isRecording = false;
+  /** Set while the Farol downhill race runs: straying off the line then ends it without a banner. */
+  public quietDropOut = false;
   private recordedPoints: THREE.Vector2[] = [];
   private lastExportCode = '';
   public onRecordingStateChange?: (isRecording: boolean, pointCount: number) => void;
@@ -2811,7 +2834,7 @@ export class FlowLineChallenge {
     this.hud.setFlowLineHint(null);
     if (isBail) {
       this.hud.showBailBanner(reason);
-    } else {
+    } else if (!this.quietDropOut) {
       this.hud.showTrickBanner(reason, false);
     }
   }

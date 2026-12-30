@@ -12,6 +12,7 @@ export interface SurfaceSample {
 }
 
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { FAROL_FEATURES, worldToRoad } from '../world/FarolRoad';
 
 export interface CopingSegment {
   name: string;
@@ -58,6 +59,7 @@ export class ParkSurface {
   public readonly copingSegments: CopingSegment[] = [];
   private lidarData: LidarGridPayload | null = null;
   private parkId: string = 'im_gefilde';
+  private readonly roadCoord = { s: 0, d: 0 };
 
   constructor() {
     this.buildCopingSegments();
@@ -250,7 +252,7 @@ export class ParkSurface {
             : this.parkId === 'nazare_farol'
               ? (z > 55.0 && h < -0.05 && h > -0.58) ||
                 (z > 24.5 && z <= 50.0 && h > 1.15) ||
-                (z <= 24.5 && Math.abs(x) > 7.4)
+                (z <= 24.5 && Math.abs(worldToRoad(x, z, this.roadCoord).d) > 7.4)
               : h > 0.35;
 
     return {
@@ -288,31 +290,32 @@ export class ParkSurface {
       if (z > 55.2) return h < -0.15 ? 'Fort Courtyard Skate Pool' : 'Fort Courtyard Deck';
       if (z > 51.0) return 'Fort Stone Archway';
       if (z > 24.5) return 'Fort Plaza Bowl';
-      // Wave 2 (#139): Cliffside Sky-Deck High-Line & Rescue Jet-Ski Gap
-      if (x >= -10.2 && x <= -6.2 && z >= -67.0 && z <= -42.0) {
+      // Everything above the plaza is laid out along the road: s = metres downhill, d = metres sideways
+      const { s, d } = worldToRoad(x, z, this.roadCoord);
+      const { skyDeck, rescueGap, rollers } = FAROL_FEATURES;
+      if (d >= skyDeck.d0 - 0.6 && d <= skyDeck.d1 + 0.4 && s >= skyDeck.entryS - 0.5 && s <= skyDeck.exitS + 0.5) {
         return 'Cliffside Sky-Deck';
       }
-      if (x >= -4.1 && x <= -1.2 && z >= -20.0 && z <= -3.5) {
+      if (Math.abs(d - rescueGap.d) <= 1.45 && s >= rescueGap.takeoffS0 - 0.5 && s <= rescueGap.landingS1 + 0.5) {
         return 'Rescue Jet-Ski Kicker';
       }
-      // 7 Alternating Roadside Quarterpipes along Estrada do Farol
+      if (Math.abs(d) <= 5.0 && s >= rollers.s0 && s <= rollers.s1) return 'Estrada Pump Rollers';
+      // 7 alternating roadside quarterpipes
       const inEastQP =
-        x > 5.0 &&
-        ((z >= -96.0 && z <= -84.0) ||
-          (z >= -60.0 && z <= -48.0) ||
-          (z >= -24.0 && z <= -12.0) ||
-          (z >= 10.5 && z <= 21.5));
+        d > 5.0 &&
+        ((s >= -97.0 && s <= -85.0) ||
+          (s >= -71.0 && s <= -59.0) ||
+          (s >= -24.0 && s <= -12.0) ||
+          (s >= 10.5 && s <= 21.5));
       const inWestQP =
-        x < -5.0 &&
-        ((z >= -78.0 && z <= -66.0) ||
-          (z >= -42.0 && z <= -30.0) ||
-          (z >= -6.0 && z <= 6.0));
+        d < -5.0 &&
+        ((s >= -82.3 && s <= -71.0) || (s >= -42.0 && s <= -30.0) || (s >= -6.0 && s <= 6.0));
       if (inEastQP || inWestQP) return 'Roadside Quarterpipe';
-      const inUpperWest = x < -5.0 && z >= -91.5 && z <= -80.5;
-      const inMidEast = x > 5.0 && z >= -41.5 && z <= -30.5;
-      const inLowerWest = x < -5.0 && z >= 10.5 && z <= 20.5;
+      const inUpperWest = d < -5.0 && s >= -91.5 && s < -82.3;
+      const inMidEast = d > 5.0 && s >= -41.5 && s <= -30.5;
+      const inLowerWest = d < -5.0 && s >= 10.5 && s <= 20.5;
       if (inUpperWest || inMidEast || inLowerWest) return 'Surf Van Pullout';
-      if (Math.abs(x) > 5.8) return 'Limestone Rock Halfpipe';
+      if (Math.abs(d) > 5.8) return 'Limestone Rock Halfpipe';
       return 'Estrada do Farol';
     }
     if (this.parkId === 'dogtown_pool') {

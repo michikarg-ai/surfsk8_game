@@ -130,23 +130,42 @@ interface PhotographerInstance {
 }
 
 interface CarInstance {
-  root: THREE.Group;
-  bodyTilt: THREE.Group;
-  wheels: THREE.Object3D[];
-  centerX: number;
-  centerZ: number;
-  radiusX: number;
-  radiusZ: number;
-  angle: number;
+  root: THREE.Group; // midway between the axles, yaw only
+  body: THREE.Group; // sprung body: leans and dives, wheels stay on the ground
+  steer: THREE.Group[]; // FL, FR, RL, RR: steer pivots, parents of the spinning wheels
+  wheels: (THREE.Object3D | null)[];
+  steeringWheel: THREE.Object3D | null;
+  driverHead: THREE.Object3D | null;
+  brakeMat: THREE.MeshStandardMaterial | null;
+  indicatorLeftMat: THREE.MeshStandardMaterial | null;
+  indicatorRightMat: THREE.MeshStandardMaterial | null;
+  s: number; // distance of the rear axle along the route
   speed: number;
-  approxCircumference: number;
+  parkTimer: number; // > 0 while parked
+  waitTimer: number; // how long the driver has been held up by the skater
+  brakeHold: number;
+  roll: number;
+  rollVel: number;
+  pitch: number;
+  pitchVel: number;
+  headYaw: number;
   worldX: number;
   worldY: number;
   worldZ: number;
   yaw: number;
-  lastPitch: number;
-  lastRoll: number;
-  currentY: number;
+}
+
+/** Closed route of the rear axle, sampled every CAR_ROUTE_STEP metres. */
+interface CarRoute {
+  count: number;
+  step: number;
+  length: number;
+  parkS: number;
+  x: Float32Array;
+  z: Float32Array;
+  yaw: Float32Array; // unwrapped
+  curvature: Float32Array; // d(yaw)/ds, positive = turning left
+  speed: Float32Array; // comfortable speed, already braking for bends and the parking spot
 }
 
 // MakeHuman (`models/skater.glb` / `models/skater_female.glb`) bind-pose metrics
@@ -172,16 +191,34 @@ const DEFAULT_SHUTTLE_PAD: Vec2 = { x: -7.2, z: 31.0 };
 const DEFAULT_GATE_CORRIDOR_HALF = 3.2;
 const SHUTTLE_PAD_EXCLUSION_RADIUS = 2.6;
 
-const CAR_HALF_WIDTH = 1.02;
-const CAR_HALF_LENGTH = 2.08;
+// Vintage wagon: keep in step with scripts/generate_farol_vintage_car.py
+const CAR_HALF_WIDTH = 0.86;
+const CAR_HALF_LENGTH = 2.02;
 const SKATER_COLLISION_MARGIN = 0.45;
-const CAR_WHEEL_RADIUS = 0.34;
+const CAR_WHEEL_RADIUS = 0.31;
 const CAR_WHEELBASE_HALF = 1.24;
-const CAR_TRACK_HALF = 0.78;
-const CAR_DEFAULT_SPEED = 3.05; // m/s (slow coastal cruise)
-const CAR_LOOP_RADIUS_X = 5.9;
-const CAR_LOOP_RADIUS_Z = 5.4;
-const CAR_LOOP_Z_OFFSET = 0.0; // centered on outer Fort Plaza roundabout (0.0, 35.5)
+const CAR_TRACK_HALF = 0.69;
+const CAR_BODY_PIVOT_Y = 0.35;
+const CAR_WHEEL_NAMES = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'];
+// The car faces +Z, so its left side is +X
+const CAR_WHEEL_X = [CAR_TRACK_HALF, -CAR_TRACK_HALF, CAR_TRACK_HALF, -CAR_TRACK_HALF];
+const CAR_WHEEL_Z = [CAR_WHEELBASE_HALF, CAR_WHEELBASE_HALF, -CAR_WHEELBASE_HALF, -CAR_WHEELBASE_HALF];
+
+// Rear axle route relative to the plaza centre: one lap of the roundabout (counter-clockwise, as in Portugal),
+// then a second one that pulls over at the west edge, between shuttle pad and photographer, facing the gate wall.
+const CAR_ROUTE_KNOTS: readonly (readonly [number, number])[] = [
+  [5.99, -0.62], [5.04, -3.49], [2.71, -5.41], [-1.55, -5.5], [-4.84, -2.5], [-5.46, 0.8], [-4.58, 3.45], [-2.29, 5.6],
+  [2.44, 5.94], [5.35, 3.57], [6.2, 0.44], [5.36, -2.71], [2.79, -5.21], [-1.37, -5.69], [-3.78, -4.19], [-6.82, -0.47],
+  [-7.0, 1.2], [-6.9, 2.94], [-6.36, 4.29], [-3.65, 6.29], [0.68, 6.25], [2.93, 5.18], [5.15, 2.81],
+];
+const CAR_PARK_KNOT = 16;
+const CAR_ROUTE_STEP = 0.1;
+const CAR_PARK_SECONDS = 24;
+const CAR_CRUISE_SPEED = 3.4;
+const CAR_COMFORT_LATERAL = 1.6; // m/s^2 through bends
+const CAR_COMFORT_BRAKE = 0.9;
+const CAR_ACCEL = 0.95;
+const CAR_HARD_BRAKE = 4.5;
 
 const SKATEBOARD_NODE_NAMES = new Set([
   'BoardGroup',
@@ -914,89 +951,198 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createCirclingVintageCar(
-  center: Vec2,
+/** Periodic cubic spline through the knots (continuous curvature = no jumps in the steering), sampled by arc length. */
+function buildCarRoute(center: Vec2): CarRoute {
+  const n = CAR_ROUTE_KNOTS.length;
+  const h: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = CAR_ROUTE_KNOTS[i];
+    const q = CAR_ROUTE_KNOTS[(i + 1) % n];
+    h.push(Math.hypot(q[0] - p[0], q[1] - p[1]));
+  }
+  const second = [0, 1].map((c) => {
+    const m = new Array<number>(n).fill(0);
+    for (let it = 0; it < 60; it++) {
+      for (let i = 0; i < n; i++) {
+        const a = (i + n - 1) % n;
+        const b = (i + 1) % n;
+        const slopeB = (CAR_ROUTE_KNOTS[b][c] - CAR_ROUTE_KNOTS[i][c]) / h[i];
+        const slopeA = (CAR_ROUTE_KNOTS[i][c] - CAR_ROUTE_KNOTS[a][c]) / h[a];
+        m[i] = (6 * (slopeB - slopeA) - h[a] * m[a] - h[i] * m[b]) / (2 * (h[a] + h[i]));
+      }
+    }
+    return m;
+  });
+  // value, first and second derivative of one coordinate on segment i
+  const evalAxis = (c: number, i: number, u: number): [number, number, number] => {
+    const b = (i + 1) % n;
+    const H = h[i];
+    const w = H - u;
+    const m0 = second[c][i];
+    const m1 = second[c][b];
+    const p0 = CAR_ROUTE_KNOTS[i][c];
+    const p1 = CAR_ROUTE_KNOTS[b][c];
+    return [
+      (m0 * w * w * w + m1 * u * u * u) / (6 * H) + (p0 / H - (m0 * H) / 6) * w + (p1 / H - (m1 * H) / 6) * u,
+      (-m0 * w * w + m1 * u * u) / (2 * H) + (p1 - p0) / H - ((m1 - m0) * H) / 6,
+      (m0 * w + m1 * u) / H,
+    ];
+  };
+
+  // Arc length table
+  const FINE = 200;
+  const cum = new Float64Array(n * FINE + 1);
+  for (let k = 0; k < n * FINE; k++) {
+    const i = Math.floor(k / FINE);
+    const u = ((k % FINE) + 0.5) * (h[i] / FINE);
+    cum[k + 1] = cum[k] + (Math.hypot(evalAxis(0, i, u)[1], evalAxis(1, i, u)[1]) * h[i]) / FINE;
+  }
+  const length = cum[n * FINE];
+  const count = Math.round(length / CAR_ROUTE_STEP);
+  const step = length / count;
+  const x = new Float32Array(count);
+  const z = new Float32Array(count);
+  const yaw = new Float32Array(count);
+  const curvature = new Float32Array(count);
+  const speed = new Float32Array(count);
+  let k = 0;
+  let prevYaw = 0;
+  for (let j = 0; j < count; j++) {
+    const target = j * step;
+    while (cum[k + 1] < target) k++;
+    const i = Math.floor(k / FINE);
+    const u = ((k % FINE) + (target - cum[k]) / (cum[k + 1] - cum[k])) * (h[i] / FINE);
+    const [px, dx, ddx] = evalAxis(0, i, u);
+    const [pz, dz, ddz] = evalAxis(1, i, u);
+    const v = Math.hypot(dx, dz);
+    x[j] = center.x + px;
+    z[j] = center.z + pz;
+    const a = Math.atan2(dx, dz);
+    prevYaw = j === 0 ? a : prevYaw + shortestAngleDelta(prevYaw, a);
+    yaw[j] = prevYaw;
+    curvature[j] = (dz * ddx - dx * ddz) / (v * v * v);
+    speed[j] = Math.min(CAR_CRUISE_SPEED, Math.sqrt(CAR_COMFORT_LATERAL / Math.max(0.05, Math.abs(curvature[j]))));
+  }
+  const parkS = cum[CAR_PARK_KNOT * FINE];
+
+  // Ease off early enough for every bend and for the parking spot
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = count - 1; j >= 0; j--) {
+      const next = speed[(j + 1) % count];
+      speed[j] = Math.min(speed[j], Math.sqrt(next * next + 2 * CAR_COMFORT_BRAKE * step));
+    }
+  }
+  for (let j = 0; j < count; j++) {
+    const toPark = parkS - j * step;
+    if (toPark >= 0) speed[j] = Math.min(speed[j], Math.sqrt(2 * CAR_COMFORT_BRAKE * toPark));
+  }
+  return { count, step, length, parkS, x, z, yaw, curvature, speed };
+}
+
+function sampleCarRoute(route: CarRoute, table: Float32Array, s: number): number {
+  const f = (((s % route.length) + route.length) % route.length) / route.step;
+  const i = Math.floor(f) % route.count;
+  const a = table[i];
+  if (i + 1 < route.count) return a + (table[i + 1] - a) * (f - i);
+  // Seam: the yaw table is unwrapped, so close it by the shortest way
+  const b = table === route.yaw ? a + shortestAngleDelta(a, table[0]) : table[0];
+  return a + (b - a) * (f - i);
+}
+
+function createVintageCar(
+  route: CarRoute,
   tracker: ReturnType<typeof buildResourceTracker>,
   headlightGlowTex: THREE.Texture,
 ): CarInstance {
   const root = new THREE.Group();
-  const bodyTilt = new THREE.Group();
-  root.add(bodyTilt);
+  root.name = 'FarolVintageCar';
+  const body = new THREE.Group();
+  body.name = 'FarolVintageCarBody';
+  body.position.y = CAR_BODY_PIVOT_Y;
+  root.add(body);
 
-  // Soft ground contact shadow blob anchoring the sculpted Blender car to the wet plaza asphalt
+  const steer = CAR_WHEEL_NAMES.map((name, i) => {
+    const pivot = new THREE.Group();
+    pivot.name = `Steer_${name}`;
+    pivot.position.set(CAR_WHEEL_X[i], CAR_WHEEL_RADIUS, CAR_WHEEL_Z[i]);
+    root.add(pivot);
+    return pivot;
+  });
+
+  // Soft contact shadow under the floor pan
   const shadowTex = tracker.trackTex(createContactShadowTexture());
   const shadowMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     }),
   );
-  const shadowPlane = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.35, 4.55)), shadowMat);
+  const shadowPlane = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.05, 4.5)), shadowMat);
   shadowPlane.rotation.x = -Math.PI * 0.5;
-  shadowPlane.position.set(0, 0.028, 0.0);
-  bodyTilt.add(shadowPlane);
+  shadowPlane.position.y = 0.02;
+  root.add(shadowPlane);
 
-  // Subtle warm headlight glow sprites + soft forward beam cones (aligned to farol_vintage_car.glb headlights!)
+  // Dipped headlights: small glow on each lamp and a faint pool of light on the ground ahead
   const glowMat = tracker.trackMat(
     new THREE.SpriteMaterial({
       map: headlightGlowTex,
       color: 0xffe6a8,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
-
-  for (const sx of [-0.62, 0.62]) {
+  for (const sx of [-0.525, 0.525]) {
     const glow = new THREE.Sprite(glowMat);
-    glow.position.set(sx, 0.69, 2.08);
-    glow.scale.set(0.92, 0.92, 1.0);
-    bodyTilt.add(glow);
-
-    const beamGeo = tracker.trackGeo(new THREE.ConeGeometry(0.82, 3.4, 12, 1, true));
-    beamGeo.rotateX(-Math.PI * 0.5);
-    const beamMat = tracker.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffe9b0,
-        transparent: true,
-        opacity: 0.016,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    );
-    const beam = new THREE.Mesh(beamGeo, beamMat);
-    beam.position.set(sx, 0.64, 3.72);
-    bodyTilt.add(beam);
+    glow.position.set(sx, 0.645 - CAR_BODY_PIVOT_Y, 2.05);
+    glow.scale.set(0.62, 0.62, 1.0);
+    body.add(glow);
   }
-
-  // Spinning wheel nodes (`Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`) populated when farol_vintage_car.glb loads
-  const wheels: THREE.Object3D[] = [];
-
-  const a = CAR_LOOP_RADIUS_X;
-  const b = CAR_LOOP_RADIUS_Z;
-  const approxCircumference = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+  const poolMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: headlightGlowTex,
+      color: 0xffe2a6,
+      transparent: true,
+      opacity: 0.1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  const pool = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.9, 4.6)), poolMat);
+  pool.rotation.x = -Math.PI * 0.5;
+  pool.position.set(0, 0.03, 4.5);
+  root.add(pool);
 
   return {
     root,
-    bodyTilt,
-    wheels,
-    centerX: center.x,
-    centerZ: center.z + CAR_LOOP_Z_OFFSET,
-    radiusX: a,
-    radiusZ: b,
-    angle: 0.55,
-    speed: CAR_DEFAULT_SPEED,
-    approxCircumference,
-    worldX: center.x + Math.cos(0.55) * a,
+    body,
+    steer,
+    wheels: [null, null, null, null],
+    steeringWheel: null,
+    driverHead: null,
+    brakeMat: null,
+    indicatorLeftMat: null,
+    indicatorRightMat: null,
+    s: 0,
+    speed: route.speed[0],
+    parkTimer: 0,
+    waitTimer: 0,
+    brakeHold: 0,
+    roll: 0,
+    rollVel: 0,
+    pitch: 0,
+    pitchVel: 0,
+    headYaw: 0,
+    worldX: route.x[0],
     worldY: 0,
-    worldZ: center.z + CAR_LOOP_Z_OFFSET + Math.sin(0.55) * b,
-    yaw: 0,
-    lastPitch: 0,
-    lastRoll: 0,
-    currentY: 0,
+    worldZ: route.z[0],
+    yaw: route.yaw[0],
   };
 }
 
@@ -1134,7 +1280,8 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       targetHeight: 1.78,
       waypoints: [
         // Outer West plaza approach flank (south of shuttle pad & outside |x| <= 3.2 corridor)
-        { x: plazaCenter.x - 8.2, z: plazaCenter.z + 5.7 },
+        // and clear of the wagon pulling out of its parking spot
+        { x: plazaCenter.x - 8.6, z: plazaCenter.z + 7.9 },
         { x: plazaCenter.x - 6.0, z: plazaCenter.z + 9.0 },
         { x: plazaCenter.x - 6.2, z: plazaCenter.z + 14.0 },
         { x: plazaCenter.x - 9.4, z: plazaCenter.z + 12.6 },
@@ -1157,7 +1304,7 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       targetHeight: 1.68,
       waypoints: [
         // Outer East plaza perimeter & approach flank
-        { x: plazaCenter.x + 7.6, z: plazaCenter.z - 2.5 },
+        { x: plazaCenter.x + 8.7, z: plazaCenter.z - 2.5 },
         { x: plazaCenter.x + 9.2, z: plazaCenter.z + 3.8 },
         { x: plazaCenter.x + 6.4, z: plazaCenter.z + 11.2 },
         { x: plazaCenter.x + 9.0, z: plazaCenter.z + 10.2 },
@@ -1348,12 +1495,9 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     return inst;
   });
 
-  // --- 3. One Slowly Circling Vintage Coastal Car ---
-  const car = createCirclingVintageCar(plazaCenter, tracker, headlightGlowTex);
-  const initialCarY = sampleGroundY(car.worldX, car.worldZ);
-  car.currentY = Number.isFinite(initialCarY) ? initialCarY : 0;
-  car.worldY = car.currentY;
-  car.root.position.set(car.worldX, car.currentY, car.worldZ);
+  // --- 3. One Vintage Coastal Wagon: laps the roundabout, pulls over, parks for a while, drives on ---
+  const carRoute = buildCarRoute(plazaCenter);
+  const car = createVintageCar(carRoute, tracker, headlightGlowTex);
   group.add(car.root);
 
   // --- 4. Load Sculpted Vintage Coastal Car GLB + Real MakeHuman Rigged GLBs asynchronously ---
@@ -1367,25 +1511,33 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
         return null;
       });
 
-  void loadGlb('models/farol_vintage_car.glb?v=1').then((carScene) => {
+  void loadGlb('models/farol_vintage_car.glb?v=2').then((carScene) => {
     if (disposed || !carScene) return;
     carScene.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        tracker.trackGeo(mesh.geometry);
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => tracker.trackMat(m));
-        } else if (mesh.material) {
-          tracker.trackMat(mesh.material);
-        }
-      }
-      if (child.name.startsWith('Wheel_')) {
-        car.wheels.push(child);
-      }
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      tracker.trackGeo(mesh.geometry);
+      tracker.trackMat(mat);
+      const isGlass = mat.name === 'Car_Glass_Mat';
+      mesh.castShadow = !isGlass;
+      mesh.receiveShadow = !isGlass;
+      if (isGlass) mat.depthWrite = false;
+      else if (mat.name === 'Car_BrakeLens_Mat') car.brakeMat = mat;
+      else if (mat.name === 'Car_IndicatorL_Mat') car.indicatorLeftMat = mat;
+      else if (mat.name === 'Car_IndicatorR_Mat') car.indicatorRightMat = mat;
     });
-    car.bodyTilt.add(carScene);
+    CAR_WHEEL_NAMES.forEach((name, i) => {
+      const wheel = carScene.getObjectByName(name);
+      if (!wheel) return;
+      wheel.position.set(0, 0, 0);
+      car.steer[i].add(wheel);
+      car.wheels[i] = wheel;
+    });
+    car.steeringWheel = carScene.getObjectByName('Steering_Wheel') ?? null;
+    car.driverHead = carScene.getObjectByName('Driver_Head') ?? null;
+    carScene.position.y = -CAR_BODY_PIVOT_Y;
+    car.body.add(carScene);
   });
 
   void Promise.all([loadGlb('models/skater.glb'), loadGlb('models/skater_female.glb')]).then(
@@ -1472,7 +1624,182 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     return { x: p0.x, z: p0.z, tx: 0, tz: 1 };
   };
 
-  const update = (elapsed: number, rawDt: number, _skaterPos?: THREE.Vector3): void => {
+  // Skater motion as the driver sees it (for looking half a second ahead)
+  let skaterSeen = false;
+  let skaterLastX = 0;
+  let skaterLastZ = 0;
+  let skaterVelX = 0;
+  let skaterVelZ = 0;
+
+  /** Highest speed that still lets the car stop short of the skater on its own route. */
+  const speedLimitForSkater = (dt: number, skaterPos?: THREE.Vector3): number => {
+    if (!skaterPos || Math.abs(skaterPos.y - car.worldY) > 3.0) {
+      skaterSeen = false;
+      return Infinity;
+    }
+    if (dt > 0) {
+      const vx = skaterSeen ? (skaterPos.x - skaterLastX) / dt : 0;
+      const vz = skaterSeen ? (skaterPos.z - skaterLastZ) / dt : 0;
+      const jumped = vx * vx + vz * vz > 400; // respawn or shuttle
+      skaterVelX = jumped ? 0 : vx;
+      skaterVelZ = jumped ? 0 : vz;
+      skaterLastX = skaterPos.x;
+      skaterLastZ = skaterPos.z;
+      skaterSeen = true;
+    }
+    const ddx = skaterPos.x - car.worldX;
+    const ddz = skaterPos.z - car.worldZ;
+    if (ddx * ddx + ddz * ddz > 196) return Infinity;
+
+    // Held up for a while: accept a tighter gap, as long as the body clears the skater
+    const margin = car.waitTimer > 4 ? SKATER_COLLISION_MARGIN - 0.01 : 0.8;
+    const limX = CAR_HALF_WIDTH + margin;
+    const limZ = CAR_HALF_LENGTH + margin;
+    for (let j = 0; j <= 10; j++) {
+      const ahead = j * 0.5;
+      const yaw = sampleCarRoute(carRoute, carRoute.yaw, car.s + ahead);
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const cx = sampleCarRoute(carRoute, carRoute.x, car.s + ahead) + fx * CAR_WHEELBASE_HALF;
+      const cz = sampleCarRoute(carRoute, carRoute.z, car.s + ahead) + fz * CAR_WHEELBASE_HALF;
+      for (let t = 0; t < 2; t++) {
+        const dx = skaterPos.x + skaterVelX * t * 0.5 - cx;
+        const dz = skaterPos.z + skaterVelZ * t * 0.5 - cz;
+        const side = dx * fz - dz * fx;
+        const along = dx * fx + dz * fz;
+        if (Math.abs(side) < limX && along < limZ && along > -CAR_WHEELBASE_HALF) {
+          return Math.sqrt(2 * 2.0 * Math.max(0, ahead - 0.4));
+        }
+      }
+    }
+    return Infinity;
+  };
+
+  const updateCar = (elapsed: number, dt: number, skaterPos?: THREE.Vector3): void => {
+    // --- Driver: pick a speed
+    const limit = speedLimitForSkater(dt, skaterPos);
+    const heldUp = limit < 0.2;
+    let accel = 0;
+    let parked = car.parkTimer > 0;
+    const prevS = car.s;
+    if (parked) {
+      car.speed = 0;
+      if (car.parkTimer > dt || !heldUp) car.parkTimer = Math.max(0, car.parkTimer - dt);
+      if (car.parkTimer === 0) {
+        parked = false;
+        car.s = carRoute.parkS + 0.001; // past the stop line of the speed table
+      }
+    } else if (dt > 0) {
+      const beforePark = carRoute.parkS - car.s;
+      const pastStop = beforePark < 0 && beforePark > -carRoute.step * 1.5;
+      let wanted = pastStop
+        ? CAR_CRUISE_SPEED // moving off again
+        : sampleCarRoute(carRoute, carRoute.speed, car.s);
+      if (beforePark > 0) {
+        // exact near the stop line, where the sampled table is too coarse; never quite zero so it gets there
+        wanted = Math.max(0.1, Math.min(wanted, Math.sqrt(2 * CAR_COMFORT_BRAKE * beforePark)));
+      }
+      wanted = Math.min(wanted, limit);
+      const before = car.speed;
+      if (wanted < before) {
+        const brake = limit < before ? CAR_HARD_BRAKE : CAR_COMFORT_BRAKE * 2;
+        car.speed = Math.max(wanted, before - brake * dt);
+      } else {
+        car.speed = Math.min(wanted, before + CAR_ACCEL * dt);
+      }
+      accel = (car.speed - before) / dt;
+      car.s += car.speed * dt;
+      if (beforePark > 0 && car.s >= carRoute.parkS) {
+        car.s = carRoute.parkS;
+        car.speed = 0;
+        car.parkTimer = CAR_PARK_SECONDS;
+        parked = true;
+      }
+    }
+    const ds = car.s - prevS;
+    if (car.s >= carRoute.length) car.s -= carRoute.length;
+    // After 4 s of waiting the tighter gap stays accepted for a few seconds, so the car does not stutter
+    if (heldUp && !parked) car.waitTimer = car.waitTimer > 4 ? 10 : car.waitTimer + dt;
+    else car.waitTimer = Math.max(0, car.waitTimer - dt);
+
+    // --- Chassis: rear axle on the route, body along its tangent
+    const yaw = sampleCarRoute(carRoute, carRoute.yaw, car.s);
+    const curvature = sampleCarRoute(carRoute, carRoute.curvature, car.s);
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    car.yaw = yaw;
+    car.worldX = sampleCarRoute(carRoute, carRoute.x, car.s) + fwdX * CAR_WHEELBASE_HALF;
+    car.worldZ = sampleCarRoute(carRoute, carRoute.z, car.s) + fwdZ * CAR_WHEELBASE_HALF;
+
+    // --- Wheels: each one stands on its own patch of ground, steers around the common
+    //     turning centre and rolls exactly its own distance
+    const wheelbase = CAR_WHEELBASE_HALF * 2;
+    let hFront = 0;
+    let hRear = 0;
+    let hLeft = 0;
+    let hRight = 0;
+    for (let i = 0; i < 4; i++) {
+      const lx = CAR_WHEEL_X[i];
+      const lz = CAR_WHEEL_Z[i];
+      const front = i < 2;
+      const g = sampleGroundY(car.worldX + lx * fwdZ + lz * fwdX, car.worldZ - lx * fwdX + lz * fwdZ);
+      const y = Number.isFinite(g) ? g : car.worldY;
+      if (front) hFront += y * 0.5;
+      else hRear += y * 0.5;
+      if (lx > 0) hLeft += y * 0.5;
+      else hRight += y * 0.5;
+      car.steer[i].position.y = y + CAR_WHEEL_RADIUS; // made relative to the root below
+      const inner = 1 - curvature * lx;
+      const lead = front ? curvature * wheelbase : 0;
+      if (front) car.steer[i].rotation.y = Math.atan2(lead, inner);
+      const wheel = car.wheels[i];
+      if (wheel) wheel.rotation.x = (wheel.rotation.x + (ds * Math.hypot(inner, lead)) / CAR_WHEEL_RADIUS) % (Math.PI * 2);
+    }
+    car.worldY = (hFront + hRear) * 0.5;
+    for (let i = 0; i < 4; i++) car.steer[i].position.y -= car.worldY;
+    car.root.position.set(car.worldX, car.worldY, car.worldZ);
+    car.root.rotation.y = yaw;
+
+    // --- Sprung body: leans out of the bend, dives under braking, rocks back when it stops
+    const rollTarget = car.speed * car.speed * curvature * 0.017;
+    const pitchTarget = THREE.MathUtils.clamp(-accel * 0.011, -0.03, 0.035);
+    const sub = dt * 0.25;
+    for (let i = 0; i < 4; i++) {
+      car.rollVel += ((rollTarget - car.roll) * 70 - car.rollVel * 7) * sub;
+      car.roll += car.rollVel * sub;
+      car.pitchVel += ((pitchTarget - car.pitch) * 80 - car.pitchVel * 6.5) * sub;
+      car.pitch += car.pitchVel * sub;
+    }
+    const idle = car.speed < 0.05 ? Math.sin(elapsed * 41) * 0.0007 : 0; // engine ticking over
+    car.body.rotation.set(
+      car.pitch - Math.atan2(hFront - hRear, wheelbase),
+      0,
+      car.roll + idle + Math.atan2(hLeft - hRight, CAR_TRACK_HALF * 2),
+    );
+
+    // --- Driver, lamps
+    if (car.steeringWheel) car.steeringWheel.rotation.z = -Math.atan(curvature * wheelbase) * 2.6;
+    let look = curvature * 2.4; // into the bend
+    if (parked) look = -0.75 + Math.sin(elapsed * 0.45) * 0.4; // watching the waves on his right
+    else if (heldUp && skaterPos) {
+      look = shortestAngleDelta(yaw, Math.atan2(skaterPos.x - car.worldX, skaterPos.z - car.worldZ));
+    }
+    look = THREE.MathUtils.clamp(look, -1.15, 1.15);
+    car.headYaw += (look - car.headYaw) * Math.min(1, dt * 4);
+    if (car.driverHead) car.driverHead.rotation.y = car.headYaw;
+
+    const braking = accel < -0.3 || (!parked && car.speed < 0.05 && dt > 0);
+    car.brakeHold = braking ? 0.2 : Math.max(0, car.brakeHold - dt);
+    if (car.brakeMat) car.brakeMat.emissiveIntensity = car.brakeHold > 0 ? 2.4 : 0.35;
+    const toPark = carRoute.parkS - car.s;
+    const blinkOn = (elapsed * 1.4) % 1 < 0.5;
+    const pullingOver = !parked && toPark > 0 && toPark < 8;
+    const movingOff = parked ? car.parkTimer < 3 : toPark <= 0 && toPark > -3.5;
+    if (car.indicatorRightMat) car.indicatorRightMat.emissiveIntensity = pullingOver && blinkOn ? 2.2 : 0.02;
+    if (car.indicatorLeftMat) car.indicatorLeftMat.emissiveIntensity = movingOff && blinkOn ? 2.2 : 0.02;
+  };
+
+  const update = (elapsed: number, rawDt: number, skaterPos?: THREE.Vector3): void => {
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
 
     // 1. Update walking surfers (real MakeHuman rigs)
@@ -1534,55 +1861,8 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
       }
     }
 
-    // 3. Update slowly circling vintage coastal car (arc-speed normalized on ellipse)
-    const dxDa = -car.radiusX * Math.sin(car.angle);
-    const dzDa = car.radiusZ * Math.cos(car.angle);
-    const dsDa = Math.max(1.0, Math.hypot(dxDa, dzDa));
-    car.angle = (car.angle + (car.speed / dsDa) * dt) % (Math.PI * 2);
-
-    const cx = car.centerX + Math.cos(car.angle) * car.radiusX;
-    const cz = car.centerZ + Math.sin(car.angle) * car.radiusZ;
-    const tx = -car.radiusX * Math.sin(car.angle);
-    const tz = car.radiusZ * Math.cos(car.angle);
-    const carYaw = Math.atan2(tx, tz);
-    const fwdX = Math.sin(carYaw);
-    const fwdZ = Math.cos(carYaw);
-    const rightX = Math.cos(carYaw);
-    const rightZ = -Math.sin(carYaw);
-
-    const yC = sampleGroundY(cx, cz);
-    const yF = sampleGroundY(cx + fwdX * CAR_WHEELBASE_HALF, cz + fwdZ * CAR_WHEELBASE_HALF);
-    const yR = sampleGroundY(cx - fwdX * CAR_WHEELBASE_HALF, cz - fwdZ * CAR_WHEELBASE_HALF);
-    const yL = sampleGroundY(cx - rightX * CAR_TRACK_HALF, cz - rightZ * CAR_TRACK_HALF);
-    const yRi = sampleGroundY(cx + rightX * CAR_TRACK_HALF, cz + rightZ * CAR_TRACK_HALF);
-
-    const safeYC = Number.isFinite(yC) ? yC : car.currentY;
-    const safeYF = Number.isFinite(yF) ? yF : safeYC;
-    const safeYR = Number.isFinite(yR) ? yR : safeYC;
-    const safeYL = Number.isFinite(yL) ? yL : safeYC;
-    const safeYRi = Number.isFinite(yRi) ? yRi : safeYC;
-
-    const targetPitch = -Math.atan2(safeYF - safeYR, CAR_WHEELBASE_HALF * 2);
-    const targetRoll = Math.atan2(safeYL - safeYRi, CAR_TRACK_HALF * 2);
-    const blend = Math.min(1, dt * 8.0);
-
-    car.currentY += (safeYC - car.currentY) * blend;
-    car.lastPitch += (targetPitch - car.lastPitch) * blend;
-    car.lastRoll += (targetRoll - car.lastRoll) * blend;
-
-    car.worldX = cx;
-    car.worldY = car.currentY;
-    car.worldZ = cz;
-    car.yaw = carYaw;
-
-    car.root.position.set(cx, car.currentY, cz);
-    car.root.rotation.y = carYaw;
-    car.bodyTilt.rotation.set(car.lastPitch, 0, car.lastRoll);
-
-    const wheelDeltaAngle = (car.speed * dt) / CAR_WHEEL_RADIUS;
-    for (let i = 0; i < car.wheels.length; i++) {
-      car.wheels[i].rotation.x += wheelDeltaAngle;
-    }
+    // 3. Drive the vintage wagon
+    updateCar(elapsed, Math.min(dt, 0.1), skaterPos);
   };
 
   const resolveCarCollision = (pos: THREE.Vector3): void => {
