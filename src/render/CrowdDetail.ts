@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { IS_PHONE } from '../utils/device';
 import { loadLodFile, pixelScale, withIndex, type LodFile } from './lodFiles';
+import { registerDetailLevels } from './prewarm';
 import { SHADOW_ONLY_LAYER } from './SunShadows';
 
 const SCAN_EVERY = 45;
@@ -208,11 +209,16 @@ export class CrowdDetail {
     });
   }
 
-  private levelsOf({ base }: Part): THREE.BufferGeometry[] | null {
-    if (!this.file) return null;
+  private levelsOf({ base, mesh }: Part): THREE.BufferGeometry[] | null {
+    const levels = this.file && this.findLevels(base);
+    if (levels) registerDetailLevels(mesh, [base, ...levels]);
+    return levels;
+  }
+
+  private findLevels(base: THREE.BufferGeometry): THREE.BufferGeometry[] | null {
     const known = this.levels.get(base);
     if (known !== undefined) return known;
-    const entry = this.file.find(base);
+    const entry = this.file!.find(base);
     let levels: THREE.BufferGeometry[] | null = null;
     if (entry) {
       if (!base.boundingSphere) base.computeBoundingSphere();

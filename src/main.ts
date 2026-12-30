@@ -42,6 +42,8 @@ import { GameModeId, SurfProgression } from './progression/SurfProgression';
 import { getBoardById } from './config/SurfBoards';
 import { inject, track } from '@vercel/analytics';
 import { applyDomTranslations, formatNum, onLangChange, t, TranslationKey } from './i18n/i18n';
+import { prewarm } from './render/prewarm';
+import type { PerfRecorder } from './utils/perfRecorder';
 import { AutoQualityGovernor } from './utils/autoQuality';
 import { IS_PHONE } from './utils/device';
 import { CrowdDetail, drawSinglePass } from './render/CrowdDetail';
@@ -135,6 +137,8 @@ class SurfskateMunichGame {
   );
   private lastFrame = 0;
   private wasInGarage = true;
+  /** Only with ?perf=1 */
+  private perf: PerfRecorder | null = null;
   private fpsDisplayTimer = 0;
 
   // SNAP slow-motion state (real seconds remaining)
@@ -588,6 +592,7 @@ class SurfskateMunichGame {
         this.surfCamera.reset(this.controller);
       }
     }
+    await loadersIdle(LATE_MODELS_MS);
     this.assetsInitialized = true;
     this.warmUpShaders();
     if (loadingEl) {
@@ -596,9 +601,28 @@ class SurfskateMunichGame {
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.animate(t));
 
-    if (new URLSearchParams(window.location.search).get('play') === '1') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('perf') === '1') void this.startPerfRecorder();
+    if (params.get('play') === '1') {
       this.landingPage.startGame();
     }
+  }
+
+  private async startPerfRecorder(): Promise<void> {
+    const { PerfRecorder } = await import('./utils/perfRecorder');
+    this.perf = new PerfRecorder({
+      renderer: this.renderer,
+      getPark: () => this.worldScene.currentParkId,
+      getState: () => `${this.effectiveQuality}@${this.renderer.getPixelRatio()}`,
+      getShadowDraws: () => this.worldScene.sunShadows.stats.keptDraws,
+      isGarage: () => this.landingPage.isVisible,
+      watch: [
+        { object: this.hud, methods: { showMissionToast: 'toast', showTrickBanner: 'banner', showCrewDialogue: 'dialogue' } },
+        { object: this.audio, methods: { playNextTrack: 'next song' } },
+        { object: this, methods: { warmUpShaders: 'warm-up', resetSession: 'session reset' } },
+      ],
+    });
+    this.hotSpotZone.onHotSpotActivated = () => this.perf?.mark('hot spot');
   }
 
   private bindEvents(): void {
@@ -1399,6 +1423,9 @@ class SurfskateMunichGame {
       if (token !== this.parkSwitchToken || !worldLoaded) return;
       this.applyLoadedParkState(park.id);
       this.warmUpShaders();
+      void loadersIdle(LATE_MODELS_MS).then(() => {
+        if (token === this.parkSwitchToken) this.warmUpShaders();
+      });
       this.scooterRider.reset();
       this.jetwashCooldown = 0;
       this.jetwashSlowMoTimer = 0;
@@ -1560,6 +1587,25 @@ class SurfskateMunichGame {
     this.syncHUDButtons();
   }
 
+  /** Nothing moves yet, so everything that takes a moment belongs here. */
+  private startOfRide(): void {
+    if (this.autoQuality.quietMoment()) this.followRung();
+    this.warmUpShaders();
+    this.autoQuality.reset();
+  }
+
+  /** Brings the picture to the governor's present choice. */
+  private followRung(): void {
+    const { quality, ratio } = this.autoQuality.current;
+    if (quality === this.effectiveQuality) {
+      this.renderer.setPixelRatio(ratio);
+      return;
+    }
+    this.effectiveQuality = quality;
+    this.applyEffectiveQuality();
+    this.syncHUDButtons();
+  }
+
   /** Loads what the governor knows about this park and preset; true if that means another quality level. */
   private followGovernor(parkId: string): boolean {
     this.autoQuality.setContext(parkId, this.graphicsPreset);
@@ -1589,6 +1635,7 @@ class SurfskateMunichGame {
   public resetSession(): void {
     this.coverShoot.reset();
     this.summaryShownForSession = false;
+    if (!this.wasInGarage && this.autoQuality.quietMoment()) this.followRung(); // played again from the summary
     const isZen = this.gameMode === 'zen';
     (this.controller as unknown as { endlessMode?: boolean }).endlessMode = isZen;
     (this.controller as unknown as { hotSpotMultiplier?: number }).hotSpotMultiplier = 1.0;
@@ -1785,11 +1832,16 @@ class SurfskateMunichGame {
     }
   }
 
-  /** Compiles everything in the scene, hidden things included, so that nothing compiles during the ride. */
+  /** Compiles and uploads everything in the scene, hidden things included, so that it does not happen during the ride. */
   private warmUpShaders(): void {
     if (IS_PHONE) drawSinglePass(this.scene);
     this.postFX.withSceneTarget(() => {
-      this.flowLine.warmup(this.renderer, this.scene, this.surfCamera.camera);
+      const { camera } = this.surfCamera;
+      this.flowLine.warmup(this.renderer, this.scene, camera);
+      this.crowdDetail.rescan();
+      this.updateDetail();
+      const { currentParkId, mode, sunShadows } = this.worldScene;
+      prewarm(this.renderer, this.scene, camera, currentParkId, mode === 'night', this.hotSpotZone.textures, sunShadows);
     });
   }
 
@@ -2086,6 +2138,7 @@ class SurfskateMunichGame {
       return;
     }
     this.lastFrame = now;
+    this.perf?.begin();
     // A frame timestamp can lie before lastTime, which is also set from performance.now()
     const realDt = THREE.MathUtils.clamp((now - this.lastTime) * 0.001, 0, 0.05);
     this.lastTime = now;
@@ -2101,8 +2154,7 @@ class SurfskateMunichGame {
     }
     if (this.wasInGarage) {
       this.wasInGarage = false;
-      this.warmUpShaders();
-      this.autoQuality.reset();
+      this.startOfRide();
     }
 
     // SNAP slow motion: hold at slowMoScale, then ease back to real time over the last 0.4 s
@@ -2862,23 +2914,42 @@ class SurfskateMunichGame {
       this.syncProgressionUI();
     }
 
-    if (rungChanged) this.renderer.setPixelRatio(this.autoQuality.current.ratio);
-    const nextQuality = this.autoQuality.current.quality;
-    if (nextQuality !== this.effectiveQuality) {
-      this.effectiveQuality = nextQuality;
-      this.applyEffectiveQuality();
-      const label = nextQuality === 'low' ? 'PERFORMANCE' : nextQuality.toUpperCase();
-      this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: label }), false, 'hype');
-      this.syncHUDButtons();
+    if (rungChanged) {
+      const before = this.effectiveQuality;
+      this.followRung();
+      const now = this.effectiveQuality;
+      if (now !== before) {
+        const label = now === 'low' ? 'PERFORMANCE' : now.toUpperCase();
+        this.hud.showTrickBanner(t('hud.autoQualityBanner', { quality: label }), false, 'hype');
+      }
     }
 
     this.updateDetail();
     this.postFX.setLook(activeParkId, this.worldScene.mode);
     this.postFX.render(this.scene, this.surfCamera.camera);
     this.coverShoot.update(realDt, dt);
+    this.perf?.end();
     requestAnimationFrame((t) => this.animate(t));
   }
 }
+
+/** People and garden models of a park arrive after the park itself. */
+const LATE_MODELS_MS = 5000;
+
+/** Resolves when nothing is being loaded any more, or after `maxMs`. */
+async function loadersIdle(maxMs: number): Promise<void> {
+  const deadline = performance.now() + maxMs;
+  let quiet = 0;
+  // Quiet twice in a row: one finished file often starts the next
+  while (quiet < 2 && performance.now() < deadline) {
+    quiet = loading.active ? 0 : quiet + 1;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+}
+
+const loading = { active: false };
+THREE.DefaultLoadingManager.onStart = () => (loading.active = true);
+THREE.DefaultLoadingManager.onLoad = () => (loading.active = false);
 
 function isBelow(object: THREE.Object3D, root: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = object; o; o = o.parent) if (o === root) return true;

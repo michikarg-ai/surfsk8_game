@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerDetailLevels } from '../render/prewarm';
 import { IS_PHONE } from '../utils/device';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { resolveAssetUrl } from '../utils/assetUrl';
@@ -1098,6 +1099,8 @@ export class FarolPerson {
     this.wearLevels = wearGeometry(model, look.hat, look.hood ?? false);
     this.wearMesh = addMesh(this.wearLevels[0], own(wearMaterial(model, look)));
     if (model.hair) addMesh(model.hair[0], own(hairMaterial(model, look)));
+    registerDetailLevels(this.skinMesh, model.skin);
+    registerDetailLevels(this.wearMesh, this.wearLevels);
     for (const f of model.face) this.faceMeshes.push(addMesh(f.geometry, f.material));
 
     if (look.prop !== 'none' || look.backpack !== undefined) {

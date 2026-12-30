@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { disposeMerged, mergeRigid } from '../render/mergeRigid';
 import { IS_PHONE } from '../utils/device';
+import { registerDetailLevels } from '../render/prewarm';
 import { acquireFarolPeopleModels, clusterVertices, FarolContactShadows, FarolPerson, FarolPersonLook, TripodGrip } from './FarolPeople';
 
 export interface FarolPlazaLifeOptions {
@@ -819,7 +820,9 @@ export function createFarolPlazaLife(options: FarolPlazaLifeOptions): FarolPlaza
     car.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry.index || mesh.geometry.index.count < 1500) return;
-      farParts.push({ mesh, near: mesh.geometry, far: tracker.trackGeo(clusterVertices(mesh.geometry, 0.09)) });
+      const far = tracker.trackGeo(clusterVertices(mesh.geometry, 0.09));
+      farParts.push({ mesh, near: mesh.geometry, far });
+      registerDetailLevels(mesh, [mesh.geometry, far]);
     });
     if (car.steeringWheel) farHidden.push(car.steeringWheel);
     if (car.driverHead) farHidden.push(car.driverHead);

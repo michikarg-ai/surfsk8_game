@@ -64,6 +64,7 @@ export class SunShadows {
   private readonly drawRoot = Object.assign(new THREE.Object3D(), { children: this.drawList as THREE.Object3D[] });
 
   private readonly clearMap: THREE.WebGLRenderer['clear'];
+  private warmNext = false;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -74,6 +75,11 @@ export class SunShadows {
     renderer.shadowMap.type = THREE.BasicShadowMap; // hardware filtered, see shaderPatches.ts
     const drawShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
     renderer.shadowMap.render = (lights, scene, camera) => {
+      if (this.warmNext) {
+        this.warmNext = false;
+        this.drawAll(drawShadows, scene as THREE.Scene);
+        return;
+      }
       if (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate) return; // a photo reuses the map
       if (lights.includes(this.light)) this.update(drawShadows, scene as THREE.Scene, camera);
     };
@@ -99,6 +105,35 @@ export class SunShadows {
     this.dirty = true;
     this.frame = 0;
     if (forget) this.casters.clear();
+  }
+
+  /** The next picture draws every caster once, so that no depth shader is built when a new kind first casts a shadow. */
+  public warmUp(): void {
+    this.warmNext = this.live !== null;
+  }
+
+  private drawAll(draw: DrawShadows, scene: THREE.Scene): void {
+    if (!this.live) return;
+    this.drawList.length = 0;
+    scene.traverseVisible((o) => {
+      if ((o as THREE.Mesh).isMesh && o.castShadow) this.drawList.push(o as THREE.Mesh);
+    });
+    // All casters share one depth material, and three only looks at its `side` again when something else about the
+    // object differs. So each kind also follows a rigged and an unrigged one here.
+    const isRigged = (mesh: THREE.Mesh): boolean => Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh);
+    const kinds = new Map<string, THREE.Mesh>();
+    for (const mesh of this.drawList) {
+      const { side, alphaTest } = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      kinds.set(`${isRigged(mesh)}/${Boolean((mesh as THREE.InstancedMesh).isInstancedMesh)}/${side}/${alphaTest > 0}/${Boolean(mesh.customDepthMaterial)}`, mesh);
+    }
+    for (const mesh of kinds.values()) {
+      const other = this.drawList.find((m) => isRigged(m) !== isRigged(mesh));
+      if (other) this.drawList.push(other, mesh);
+    }
+    this.layers.layers.enableAll();
+    this.light.shadow.updateMatrices(this.light);
+    this.drawInto(draw, this.live, () => this.clearMap(false, true, false));
+    this.dirty = true;
   }
 
   public dispose(): void {
@@ -257,7 +292,7 @@ export class SunShadows {
         known.seen = stamp;
         return;
       }
-      const moving = Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh);
+      const moving = Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh) || isWorn(mesh);
       const shown = isShown(mesh);
       if (!moving && shown) this.dirty = true;
       this.casters.set(mesh, {
@@ -289,6 +324,12 @@ export class SunShadows {
       c.moving = true;
     }
   }
+}
+
+/** Hangs on a bone: hats, hair, bags. Walking people bring theirs into the shadow one by one. */
+function isWorn(mesh: THREE.Object3D): boolean {
+  for (let o = mesh.parent; o; o = o.parent) if ((o as THREE.Bone).isBone) return true;
+  return false;
 }
 
 function contentVersion(mesh: THREE.Mesh): number {

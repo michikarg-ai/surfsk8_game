@@ -1360,7 +1360,7 @@ function buildSpeedTrap(
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 300;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   renderSpeedTrapLedCanvas(ctx, canvas.width, canvas.height, 'idle', 0, 0, false, true);
 
   const texture = tracker.trackTex(new THREE.CanvasTexture(canvas));
@@ -1698,7 +1698,10 @@ export function createFarolAtmosphere(options: FarolAtmosphereOptions): FarolAtm
           ? 'approach'
           : 'idle';
     const blinkHz = mode === 'triggered' ? 6.5 : 1.6;
-    const blinkOn = Math.floor(t * blinkHz) % 2 === 0;
+    // The screen faces uphill: it only blinks for someone who can see it
+    const { prevSkaterS, triggerS } = speedTrap;
+    const isSeen = prevSkaterS === null || (prevSkaterS > triggerS - 45 && prevSkaterS < triggerS + 5);
+    const blinkOn = (mode === 'idle' && !isSeen) || Math.floor(t * blinkHz) % 2 === 0;
     const shownKmh =
       mode === 'triggered'
         ? speedTrap.lastCapturedKmh

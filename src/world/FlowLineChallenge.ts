@@ -71,7 +71,7 @@ function createTextSprite(
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 144;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 
   renderSpriteCard(ctx, canvas.width, canvas.height, title, subtitle, accentColor);
 
@@ -1599,7 +1599,6 @@ export class FlowLineChallenge {
 
     this.currentTier = tier;
     this.rebuildCurrentTierCurve();
-    this.onWarmupNeeded?.();
   }
 
   public cycleTier(): FlowLineTier {

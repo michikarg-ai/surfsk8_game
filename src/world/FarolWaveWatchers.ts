@@ -6,6 +6,7 @@ import {
   FarolPerson,
   FarolPersonLook,
 } from './FarolPeople';
+import { registerAbsent } from '../render/prewarm';
 import { roadDirection, roadToWorld, worldToRoad } from './FarolRoad';
 
 /**
@@ -570,6 +571,7 @@ export function createFarolWaveWatchers(options: FarolWaveWatchersOptions): Faro
   };
 
   groups.forEach(placeGroup);
+  registerAbsent(group, () => groups.flatMap((g) => g.members.flatMap((m) => (m.person ? [m.person.root] : []))));
   void lease.ready.then((loaded) => {
     if (disposed || !loaded) return;
     models = loaded;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { IS_PHONE } from '../utils/device';
 import { loadLodFile, pixelScale, withIndex, type LodFile } from './lodFiles';
 import { CHUNK_TRIANGLES, splitIndex } from './lodFormat';
+import { registerDetailLevels } from './prewarm';
 import { SHADOW_ONLY_LAYER } from './SunShadows';
 
 /** A coarser level may deviate from the full one by this many pixels. */
@@ -101,6 +102,7 @@ export class ParkDetail {
       chunk.receiveShadow = mesh.receiveShadow;
       chunk.renderOrder = mesh.renderOrder;
       mesh.add(chunk);
+      if (geometries.length > 1) registerDetailLevels(chunk, geometries);
       this.chunks.push({
         mesh: chunk,
         centre: sphere.center.clone().applyMatrix4(mesh.matrixWorld),
