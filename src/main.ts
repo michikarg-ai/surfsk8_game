@@ -32,7 +32,7 @@ import {
   FarolDownhillRaceHandle,
 } from './world/FarolDownhillRace';
 import { createFarolWaveBurst, FarolWaveBurstHandle } from './world/FarolWaveBurst';
-import { createFarolEventsAndQuest, FarolEventsHandle } from './world/FarolEventsAndQuest';
+import { createFarolEventsAndQuest, FarolCoverChallengeId, FarolEventsHandle } from './world/FarolEventsAndQuest';
 import { FarolCoverShoot } from './world/FarolCoverShoot';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
@@ -1138,6 +1138,7 @@ class SurfskateMunichGame {
             this.audio.playManeuverChime();
           },
           onQuestStarted: (challengeId, title) => {
+            this.goToCoverShotStart(challengeId);
             this.coverShoot.start(challengeId);
             this.audio.playManeuverChime();
             this.hud.showTrickBanner(`📸 COVER SHOT: ${title}`, false, 'hype');
@@ -1570,6 +1571,20 @@ class SurfskateMunichGame {
     this.audio.playManeuverChime();
     this.hud.updateTacoQuestStatus(this.tacoChefQuest.getHUDState());
     this.focusGameSurface(false);
+  }
+
+  /** The mission begins where its run begins: at the top of the road, or beside the fort pool. */
+  private goToCoverShotStart(challengeId: FarolCoverChallengeId): void {
+    if (challengeId === 'FORT_POOL_TRICKS') {
+      this.controller.placeAt(0, 53, Math.PI);
+    } else {
+      this.controller.placeAtSpawn();
+    }
+    this.farolRescueTakeoffArmed = false;
+    this.farolRescueGapPassedOver = false;
+    this.skaterVisuals.resetTrail();
+    this.surfCamera.reset(this.controller);
+    this.keys.clear();
   }
 
   public cycleGraphicsQuality(): void {

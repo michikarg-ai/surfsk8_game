@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ParkSurface } from '../physics/ParkSurface';
 import { SurfskateController } from '../physics/SurfskateController';
+import { PumpLine } from './PumpLine';
 import { FAROL_ROAD, roadGradeY, worldToRoad } from '../world/FarolRoad';
 
 export type AspectMode = '16:9' | '9:16';
@@ -16,6 +17,7 @@ export class SurfCamera {
   private currentPos = new THREE.Vector3(19.0, 2.4, 5.2);
   private currentLookAt = new THREE.Vector3(12.0, 1.1, 3.2);
   private smoothHeading = 1.38;
+  private readonly pumpLine = new PumpLine();
   private parkSurface: ParkSurface | null = null;
   private readonly roadCoord = { s: 0, d: 0 };
 
@@ -153,6 +155,7 @@ export class SurfCamera {
     this.indyOrbitAngle = 0;
     this.indyOrbitTimer = 0;
     this.smoothHeading = ctrl.heading;
+    this.pumpLine.reset(ctrl.heading);
     const forward = new THREE.Vector3(-Math.sin(this.smoothHeading), 0, -Math.cos(this.smoothHeading));
     const dist = this.aspectMode === '9:16' ? 4.3 : 3.85;
     const height = this.aspectMode === '9:16' ? 1.95 : 1.75;
@@ -231,9 +234,9 @@ export class SurfCamera {
     this.indyOrbitAngle += (targetAngle - this.indyOrbitAngle) * Math.min(1, angleRate * clampedDt);
 
     // Shortest-angle interpolation for heading
-    // Stable tracking during pumping: filter out high-frequency left-right wiggles,
-    // but catch up quickly during SNAP tricks or sharp 180 kick turns.
-    let diff = ctrl.heading - this.smoothHeading;
+    // While pumping left and right the camera keeps to the line of travel instead of following every swing of the
+    // board, but it catches up quickly during SNAP tricks or sharp 180 kick turns.
+    let diff = this.pumpLine.update(clampedDt, ctrl) - this.smoothHeading;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
