@@ -155,9 +155,9 @@ export const SKATEPARK_LOCATIONS: SkateparkLocation[] = [
     id: 'nazare_farol',
     name: 'FAROL GIGANTE',
     subtitle: 'FAROL GIGANTE',
-    thumbUrl: 'textures/nazare_farol_thumb.png?v=3',
+    thumbUrl: 'textures/nazare_farol_thumb.png?v=4',
     modelUrl: 'models/nazare_farol_game.glb',
-    lidarUrl: 'models/nazare_farol_lidar.json?v=2',
+    lidarUrl: 'models/nazare_farol_lidar.json?v=3',
   },
 ];
 

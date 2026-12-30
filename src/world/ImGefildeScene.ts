@@ -15,6 +15,401 @@ export type AtmosphereMode = 'night' | 'golden_hour';
 const PACIFICA_NIGHT_SAND_TINT = new THREE.Color(0.97, 1.07, 1.5);
 const NEUTRAL_TINT = new THREE.Color(1, 1, 1);
 
+/** Undoes the neutral mean (linear 0.22) of the stone / soil detail textures, see generate_nazare_farol.py. */
+const HEADLAND_TEX_GAIN = 1 / 0.22;
+
+const HEADLAND_FRAG_PARS = /* glsl */ `
+  uniform sampler2D uRockMap;
+  uniform sampler2D uRockNrm;
+  uniform sampler2D uSoilMap;
+  uniform sampler2D uSoilNrm;
+  varying vec3 vHlPos;
+  varying vec3 vHlNrm;
+  float hlSoil;
+  vec3 hlNormal;
+  vec3 hlDx;
+  vec3 hlDy;
+  // Images are upright in the glTF convention (v runs down), so world up is -v.
+  // Explicit gradients allow skipping the projections that do not contribute (mostly one of three does).
+  vec3 hlSide(sampler2D tex, vec3 p, float k) {
+    return textureGrad(tex, vec2(p.z, -p.y), vec2(hlDx.z, -hlDx.y) * k, vec2(hlDy.z, -hlDy.y) * k).rgb;
+  }
+  vec3 hlTop(sampler2D tex, vec3 p, float k) {
+    return textureGrad(tex, p.xz, hlDx.xz * k, hlDy.xz * k).rgb;
+  }
+  vec3 hlFront(sampler2D tex, vec3 p, float k) {
+    return textureGrad(tex, vec2(p.x, -p.y), vec2(hlDx.x, -hlDx.y) * k, vec2(hlDy.x, -hlDy.y) * k).rgb;
+  }
+`;
+
+const HEADLAND_FRAG_COLOR = /* glsl */ `
+  vec3 hlN = normalize(vHlNrm);
+  vec3 hlW = max(pow(abs(hlN), vec3(6.0)) - 0.03, 0.0);
+  hlW /= hlW.x + hlW.y + hlW.z;
+  hlDx = dFdx(vHlPos);
+  hlDy = dFdy(vHlPos);
+  vec3 hlRock = vec3(0.22);
+  vec3 hlGround = vec3(0.22);
+  vec3 hlBump = vec3(0.0);
+  vec3 hlG = vec3(0.0);
+  if (vColor.a < 0.97) {
+    vec3 p = vHlPos * 0.27;
+    hlRock = vec3(0.0);
+    if (hlW.x > 0.0) hlRock += hlSide(uRockMap, p, 0.27) * hlW.x;
+    if (hlW.y > 0.0) hlRock += hlTop(uRockMap, p, 0.27) * hlW.y;
+    if (hlW.z > 0.0) hlRock += hlFront(uRockMap, p, 0.27) * hlW.z;
+    #ifdef HEADLAND_NORMALS
+      if (hlW.x > 0.0) { vec3 t = hlSide(uRockNrm, p, 0.27) * 2.0 - 1.0; hlBump += vec3(0.0, t.y, t.x) * hlW.x; }
+      if (hlW.y > 0.0) { vec3 t = hlTop(uRockNrm, p, 0.27) * 2.0 - 1.0; hlBump += vec3(t.x, 0.0, -t.y) * hlW.y; }
+      if (hlW.z > 0.0) { vec3 t = hlFront(uRockNrm, p, 0.27) * 2.0 - 1.0; hlBump += vec3(t.xy, 0.0) * hlW.z; }
+    #endif
+    #ifdef HEADLAND_FINE
+      // The same stone once more at another scale hides the repeat
+      vec3 q = vHlPos * 0.071 + 0.37;
+      vec3 wide = hlW.x > hlW.z ? hlSide(uRockMap, q, 0.071) : hlFront(uRockMap, q, 0.071);
+      hlRock *= mix(vec3(1.0), wide * ${HEADLAND_TEX_GAIN.toFixed(3)}, 0.55);
+    #endif
+  }
+  if (vColor.a > 0.03) {
+    vec3 p = vHlPos * 0.46;
+    hlGround = hlTop(uSoilMap, p, 0.46);
+    #ifdef HEADLAND_FINE
+      hlGround *= mix(1.0, hlTop(uSoilMap, vHlPos * 0.113 + 0.21, 0.113).g * ${HEADLAND_TEX_GAIN.toFixed(3)}, 0.5);
+    #endif
+    #ifdef HEADLAND_NORMALS
+      hlG = hlTop(uSoilNrm, p, 0.46) * 2.0 - 1.0;
+    #endif
+    // The beach is smooth sand
+    hlGround = mix(hlGround, vec3(0.22), 0.85 * smoothstep(-10.5, -13.0, vHlPos.y));
+  }
+  // Soil fills the dark joints of the stone first
+  hlSoil = smoothstep(0.32, 0.68, vColor.a + (0.22 - hlRock.g) * 1.3 * (1.0 - abs(vColor.a * 2.0 - 1.0)));
+  diffuseColor.rgb = mix(hlRock, hlGround, hlSoil) * ${HEADLAND_TEX_GAIN.toFixed(3)};
+  hlNormal = normalize(hlN + mix(hlBump * 1.25, vec3(hlG.x, 0.0, -hlG.y) * 0.9, hlSoil));
+`;
+
+/** Painted leaf clusters: one row per plant kind (see P_* in generate_nazare_farol.py), three variants each. */
+const PLANT_CELL = 128;
+const PLANT_KINDS = 6;
+const PLANT_VARIANTS = 3;
+
+/**
+ * Nazaré headland: blends stone, ochre soil and plant cover in one world-projected material and grows the
+ * coastal plants (instanced leaf clusters) from the marker triangles in the GLB.
+ */
+class FarolHeadland {
+  private materials: THREE.MeshStandardMaterial[] = [];
+  private plants: { mesh: THREE.InstancedMesh; count: number }[] = [];
+
+  attach(root: THREE.Object3D, quality: 'high' | 'medium' | 'low', maxAniso: number, isMobile: boolean): void {
+    const mats = new Map<string, THREE.MeshStandardMaterial>();
+    let markers: THREE.Mesh | null = null;
+    let carrier: THREE.Object3D | null = null;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mat.name) mats.set(mat.name, mat);
+      if (mesh.name === 'Nazare_Plant_Points') markers = mesh;
+      if (mesh.name === 'Nazare_Ground_Textures') carrier = mesh;
+    });
+    const rock = mats.get('Nazare_Cliff_Mat');
+    const soil = mats.get('Nazare_CoastalGrass_Mat');
+    if (rock?.map && rock.normalMap && soil?.map && soil.normalMap) {
+      this.patchGround(rock, soil, Math.min(maxAniso, isMobile ? 2 : 4));
+    }
+    (carrier as THREE.Object3D | null)?.removeFromParent();
+    if (markers) this.growPlants(markers);
+    this.setQuality(quality);
+  }
+
+  setQuality(quality: 'high' | 'medium' | 'low'): void {
+    for (const mat of this.materials) {
+      const defines = (mat.defines ??= {});
+      delete defines.HEADLAND_FINE;
+      delete defines.HEADLAND_NORMALS;
+      if (quality === 'high') defines.HEADLAND_FINE = '';
+      if (quality !== 'low') defines.HEADLAND_NORMALS = '';
+      mat.needsUpdate = true;
+    }
+    const share = quality === 'high' ? 1 : quality === 'medium' ? 0.75 : 0.4;
+    for (const p of this.plants) p.mesh.count = Math.ceil(p.count * share);
+  }
+
+  clear(): void {
+    this.materials = [];
+    this.plants = [];
+  }
+
+  private patchGround(rock: THREE.MeshStandardMaterial, soil: THREE.MeshStandardMaterial, aniso: number): void {
+    const textures = [rock.map!, rock.normalMap!, soil.map!, soil.normalMap!];
+    for (const t of textures) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = aniso;
+    }
+    rock.map = rock.normalMap = soil.map = soil.normalMap = null;
+    rock.addEventListener('dispose', () => textures.forEach((t) => t.dispose()));
+    rock.onBeforeCompile = (shader) => {
+      const [uRockMap, uRockNrm, uSoilMap, uSoilNrm] = textures.map((value) => ({ value }));
+      Object.assign(shader.uniforms, { uRockMap, uRockNrm, uSoilMap, uSoilNrm });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHlPos;\nvarying vec3 vHlNrm;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vHlPos = (modelMatrix * vec4(position, 1.0)).xyz;
+          vHlNrm = mat3(modelMatrix) * normal;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${HEADLAND_FRAG_PARS}`)
+        .replace('#include <map_fragment>', HEADLAND_FRAG_COLOR)
+        .replace(
+          '#include <roughnessmap_fragment>',
+          // Spray keeps the lowest rocks wet
+          'float roughnessFactor = mix(roughness, 0.38, (1.0 - hlSoil) * smoothstep(-13.0, -16.5, vHlPos.y));'
+        )
+        .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(hlNormal, 0.0)).xyz);');
+    };
+    rock.customProgramCacheKey = () => 'farol-headland';
+    this.materials.push(rock);
+  }
+
+  private growPlants(markers: THREE.Mesh): void {
+    const pos = markers.geometry.getAttribute('position');
+    const col = markers.geometry.getAttribute('color');
+    const parent = markers.parent!;
+    markers.removeFromParent();
+    markers.geometry.dispose();
+    (markers.material as THREE.Material).dispose();
+
+    // Chunks along the hill, so that plants behind the camera are skipped
+    const chunks = new Map<number, number[]>();
+    for (let i = 0; i < pos.count; i += 3) {
+      const key = Math.floor((pos.getZ(i) + 140) / 34);
+      const list = chunks.get(key);
+      if (list) list.push(i);
+      else chunks.set(key, [i]);
+    }
+    const map = FarolHeadland.paintLeafAtlas();
+    const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.88 });
+    material.name = 'Nazare_CoastalFoliage_Mat';
+    material.envMapIntensity = 0.5;
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aCell;')
+        .replace(
+          '#include <uv_vertex>',
+          `#include <uv_vertex>
+          float plantVariant = mod(uv.x < 0.0 ? 0.0 : floor(uv.x) + mod(aCell * 7.0, ${PLANT_VARIANTS}.0), ${PLANT_VARIANTS}.0);
+          vMapUv = vec2((plantVariant + 0.02 + 0.96 * fract(uv.x)) / ${PLANT_VARIANTS}.0, (floor(aCell) + uv.y) / ${PLANT_KINDS}.0);`
+        );
+      // The atlas is dark grey-green on average: bring the tint back to the brightness of the ground
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec3 petal = diffuseColor.rgb;
+        float isPetal = max(step(petal.b, petal.r * 0.24), step(petal.g, petal.r * 0.5));
+        diffuseColor.rgb *= 2.9;`
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, petal * 0.8, isPetal);'
+      );
+      // Leaves are lit like the ground they cover: no flipped normals on the back of a card
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;'
+      );
+    };
+    material.customProgramCacheKey = () => 'farol-plants';
+
+    const shape = FarolHeadland.plantShape();
+    const o = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    const fwd = new THREE.Vector3();
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    for (const list of chunks.values()) {
+      const geo = shape.clone();
+      const mesh = new THREE.InstancedMesh(geo, material, list.length);
+      const cells = new Float32Array(list.length);
+      list.forEach((i, n) => {
+        o.fromBufferAttribute(pos, i);
+        up.fromBufferAttribute(pos, i + 1).sub(o);
+        side.fromBufferAttribute(pos, i + 2).sub(o);
+        fwd.crossVectors(side, up).normalize().multiplyScalar(side.length());
+        m.makeBasis(side, up, fwd).setPosition(o);
+        mesh.setMatrixAt(n, m);
+        mesh.setColorAt(n, c.setRGB(col.getX(i), col.getY(i), col.getZ(i)));
+        cells[n] = Math.floor(col.getW(i) * 8) + ((n * 0.6180339) % 1) * 0.98;
+      });
+      geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 1));
+      mesh.name = 'Nazare_Plants';
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      parent.add(mesh);
+      this.plants.push({ mesh, count: list.length });
+    }
+    shape.dispose();
+  }
+
+  /** Three upright cards through the middle, leaning outwards a little; unit half width and unit height. */
+  private static plantShape(): THREE.BufferGeometry {
+    const p: number[] = [];
+    const n: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI) / 3 + 0.2;
+      const [cx, cz] = [Math.cos(a), Math.sin(a)];
+      const lean = 0.34 * (k % 2 ? -1 : 1);
+      const base = p.length / 3;
+      for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+        const off = lean * (v - 0.35);
+        p.push(cx * u - cz * off, v, cz * u + cx * off);
+        const q = new THREE.Vector3(cx * u * 0.5 - cz * off, 1.0, cz * u * 0.5 + cx * off).normalize();
+        n.push(q.x, q.y, q.z);
+        uv.push(k + (u > 0 ? 0.999 : 0.001), 0.01 + v * 0.98);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    return geo;
+  }
+
+  /**
+   * Leaf atlas, painted once per park load. Light grey-green leaves (tinted per plant) that get darker towards
+   * the ground. Colour is painted on a solid leaf-coloured ground and alpha apart, so mip levels get no dark rims.
+   */
+  private static paintLeafAtlas(): THREE.Texture {
+    const w = PLANT_CELL * 2 * PLANT_VARIANTS;
+    const h = PLANT_CELL * PLANT_KINDS;
+    const make = (fill: string): CanvasRenderingContext2D => {
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+      ctx.fillStyle = fill;
+      ctx.fillRect(0, 0, w, h);
+      ctx.lineCap = 'round';
+      return ctx;
+    };
+    const rgb = make('rgb(120,124,104)');
+    const alpha = make('#000');
+    let seed = 7;
+    const rnd = (a = 0, b = 1): number => {
+      seed = (seed * 16807) % 2147483647;
+      return a + ((b - a) * seed) / 2147483647;
+    };
+    const leaf = (x0: number, y0: number, x1: number, y1: number, width: number, taper: boolean, color: string): void => {
+      for (const ctx of [rgb, alpha]) {
+        ctx.strokeStyle = ctx.fillStyle = ctx === alpha ? '#fff' : color;
+        const [dx, dy] = [x1 - x0, y1 - y0];
+        const len = Math.hypot(dx, dy) || 1;
+        const [nx, ny] = [(-dy / len) * width * 0.5, (dx / len) * width * 0.5];
+        ctx.beginPath();
+        if (taper) {
+          ctx.moveTo(x0 + nx * 0.7, y0 + ny * 0.7);
+          ctx.quadraticCurveTo(x0 + dx * 0.55 + nx * 1.4, y0 + dy * 0.55 + ny * 1.4, x1, y1);
+          ctx.quadraticCurveTo(x0 + dx * 0.55 - nx * 1.4, y0 + dy * 0.55 - ny * 1.4, x0 - nx * 0.7, y0 - ny * 0.7);
+          ctx.fill();
+        } else {
+          ctx.lineWidth = width;
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+      }
+    };
+    const tone = (v: number, warm: number): string =>
+      `rgb(${Math.round(255 * Math.min(1, v * (1 + warm)))},${Math.round(255 * Math.min(1, v))},${Math.round(255 * Math.min(1, v * (0.82 - warm)))})`;
+
+    for (let kind = 0; kind < PLANT_KINDS; kind++) {
+      for (let k = 0; k < PLANT_VARIANTS; k++) {
+        const cx = (k + 0.5) * PLANT_CELL * 2;
+        const y0 = kind * PLANT_CELL; // texture row 0 = v 0 = ground (flipY off)
+        const W = PLANT_CELL * 0.94;
+        const H = PLANT_CELL * 0.94;
+        for (const ctx of [rgb, alpha]) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(cx - PLANT_CELL + 1, y0 + 1, PLANT_CELL * 2 - 2, PLANT_CELL - 2);
+          ctx.clip();
+        }
+        const dome = (t: number): number => H * Math.sqrt(Math.max(0, 1 - t * t)) * (0.80 + 0.2 * Math.sin(t * 7 + k * 2 + kind));
+        const layers = 6;
+        if (kind >= 4) {
+          // Grass: fans of thin blades
+          const blades = kind === 4 ? 90 : 70;
+          for (let i = 0; i < blades; i++) {
+            const v = i / blades;
+            const x = cx + rnd(-0.42, 0.42) * W;
+            const ang = (x - cx) / W + rnd(-0.35, 0.35);
+            const len = H * rnd(0.45, 1.0) * (1 - 0.3 * Math.abs((x - cx) / W));
+            leaf(x, y0, x + Math.sin(ang) * len, y0 + Math.cos(ang) * len, rnd(3, 5.5), true, tone(0.42 + 0.45 * v, 0.06));
+          }
+        } else {
+          for (let l = 0; l < layers; l++) {
+            const f = (l + 1) / layers; // back / deep first, tips of the front last
+            const n = kind < 2 ? 34 : kind === 2 ? 60 : 85;
+            for (let i = 0; i < n; i++) {
+              const t = rnd(-1, 1) * 0.97;
+              const top = dome(t);
+              const y = rnd(0, 1) * top * (1.0 - 0.12 * f);
+              const x = cx + t * W * (0.98 - 0.08 * (y / H));
+              const light = 0.34 + 0.40 * (y / H) + 0.22 * f * rnd(0.5, 1.2);
+              const out = Math.atan2(t * 1.1, 0.35 + y / H) + rnd(-0.55, 0.55);
+              if (kind < 2) {
+                // Ice plant: fat upright fingers in pairs
+                const len = rnd(17, 27);
+                for (const q of [-0.32, 0.32]) {
+                  const [ex, ey] = [x + Math.sin(out + q) * len, y0 + y + Math.cos(out + q) * len];
+                  leaf(x, y0 + y - 4, ex, ey, 8.5, true, tone(light * 0.82, rnd(0, 0.12)));
+                  leaf(x + 1.5, y0 + y, ex, ey - 2, 2.6, true, tone(Math.min(1, light * 1.18), 0.02));
+                }
+              } else {
+                const len = kind === 2 ? rnd(12, 21) : rnd(8, 16);
+                leaf(x, y0 + y, x + Math.sin(out) * len, y0 + y + Math.cos(out) * len, kind === 2 ? rnd(6, 9.5) : rnd(3, 5), true, tone(light, rnd(-0.03, 0.1)));
+              }
+            }
+          }
+          if (kind === 1) {
+            // Yellow and pink flowers of the ice plant
+            for (let i = 0; i < 9; i++) {
+              const t = rnd(-0.8, 0.8);
+              const [x, y] = [cx + t * W * 0.95, y0 + dome(t) * rnd(0.5, 0.96)];
+              const petal = k === 1 ? 'rgb(238,120,190)' : 'rgb(255,226,92)';
+              for (let b = 0; b < 14; b++) {
+                const a = (b / 14) * Math.PI * 2;
+                leaf(x, y, x + Math.cos(a) * 11, y + Math.sin(a) * 8, 3.4, false, petal);
+              }
+              leaf(x - 1, y, x + 1, y, 6, false, 'rgb(255,240,170)');
+            }
+          }
+        }
+        for (const ctx of [rgb, alpha]) ctx.restore();
+      }
+    }
+    const img = rgb.getImageData(0, 0, w, h);
+    const a = alpha.getImageData(0, 0, w, h).data;
+    for (let i = 0; i < a.length; i += 4) img.data[i + 3] = a[i];
+    const tex = new THREE.DataTexture(new Uint8Array(img.data.buffer), w, h, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  }
+}
+
 const PACIFICA_SKY_SAMPLE_GLSL = /* glsl */ `
   vec2 pacificaEquirectUv(vec3 dir) {
     float u = atan(dir.z, dir.x) * 0.15915494 + 0.5;
@@ -132,6 +527,7 @@ export class ImGefildeScene {
   private currentParkId: string = 'im_gefilde';
   private currentQuality: 'high' | 'medium' | 'low' = 'high';
   private readonly parkSurfaceDetail = new ParkSurfaceDetail();
+  private readonly farolHeadland = new FarolHeadland();
   private readonly pacificaConcrete = new PacificaConcrete();
 
   private sunLight: THREE.DirectionalLight;
@@ -1403,6 +1799,7 @@ export class ImGefildeScene {
   private clearActivePark(nextParkId?: string): void {
     this.parkSurfaceDetail.clear();
     this.pacificaConcrete.clear();
+    this.farolHeadland.clear();
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
     this.pacificaRimSand = [];
@@ -1645,7 +2042,7 @@ export class ImGefildeScene {
         : texLoader.loadAsync(resolveAssetUrl(skyPath));
 
       const [nazareGltf, loadedSkyTex] = await Promise.all([
-        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=16')),
+        loader.loadAsync(resolveAssetUrl('models/nazare_farol_game.glb?v=17')),
         skyPromise,
       ]);
       if (token !== this.parkLoadToken) {
@@ -1707,7 +2104,6 @@ export class ImGefildeScene {
                   std.name === 'Nazare_GalvMetal_Mat' ||
                   std.name === 'Nazare_Iron_Mat' ||
                   std.name === 'Nazare_FarolRed_Mat' ||
-                  std.name === 'Nazare_RescueOrange_Mat' ||
                   std.name === 'Nazare_AzulejoBlue_Mat' ||
                   std.name.startsWith('Nazare_Van') ||
                   std.name.startsWith('Nazare_Pickup') ||
@@ -1844,6 +2240,9 @@ export class ImGefildeScene {
     this.activeParkGroup.add(loadedParkScene);
     // Only the photo-scanned parks (airport_skatepark, im_gefilde) fill `parkMaterials`
     this.parkSurfaceDetail.attach(parkMaterials, this.currentQuality, maxAniso);
+    if (parkId === 'nazare_farol') {
+      this.farolHeadland.attach(loadedParkScene, this.currentQuality, maxAniso, this.isIOSOrMobile());
+    }
     if (parkId === 'pacifica_bowl') {
       this.pacificaConcrete.attach(loadedParkScene, this.currentQuality, maxAniso, this.isIOSOrMobile());
       this.collectPacificaRimSand(loadedParkScene);
@@ -2267,6 +2666,7 @@ export class ImGefildeScene {
     this.currentQuality = quality;
     this.parkSurfaceDetail.setQuality(quality);
     this.pacificaConcrete.setQuality(quality);
+    this.farolHeadland.setQuality(quality);
     this.applyLightingForCurrentState();
   }
 }

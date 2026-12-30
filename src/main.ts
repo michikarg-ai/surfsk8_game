@@ -22,6 +22,7 @@ import { PacificTacoChefQuest } from './world/PacificTacoChefQuest';
 import { DogtownNeighborEvent } from './world/DogtownNeighborEvent';
 import { NazareBigWaves } from './world/NazareBigWaves';
 import { createFarolPlazaLife, FarolPlazaLifeHandle } from './world/FarolPlazaLife';
+import { createFarolWaveWatchers, FarolWaveWatchersHandle } from './world/FarolWaveWatchers';
 import { createFarolAtmosphere, FarolAtmosphereHandle } from './world/FarolAtmosphere';
 import { FAROL_FEATURES, FAROL_ROAD, roadBankY, roadGradeY, roadToWorld, worldToRoad } from './world/FarolRoad';
 import {
@@ -84,6 +85,7 @@ class SurfskateMunichGame {
   public dogtownNeighbor: DogtownNeighborEvent;
   public nazareBigWaves: NazareBigWaves;
   private farolPlazaLife: FarolPlazaLifeHandle | null = null;
+  public farolWaveWatchers: FarolWaveWatchersHandle | null = null;
   public farolAtmosphere: FarolAtmosphereHandle | null = null;
   public farolEvents: FarolEventsHandle | null = null;
   public farolRace: FarolDownhillRaceHandle | null = null;
@@ -913,7 +915,7 @@ class SurfskateMunichGame {
 
   private syncFarolPlazaLife(parkId: string, forceRebuild = false): void {
     if (parkId === 'nazare_farol') {
-      const sampleGroundY = (x: number, z: number): number => this.parkSurface.sample(x, z).height;
+      const sampleGroundY = (x: number, z: number): number => this.parkSurface.evaluateHeight(x, z);
 
       if (forceRebuild) {
         if (this.farolAtmosphere) {
@@ -933,10 +935,18 @@ class SurfskateMunichGame {
       if (!this.farolPlazaLife) {
         this.farolPlazaLife = createFarolPlazaLife({
           scene: this.scene,
+          camera: this.surfCamera.camera,
           sampleGroundY,
           plazaCenter: { x: 0.0, z: 35.5 },
-          shuttlePadPos: { x: -7.2, z: 31.0 },
-          gateCorridorXHalf: 3.2,
+        });
+      }
+
+      if (!this.farolWaveWatchers) {
+        this.farolWaveWatchers = createFarolWaveWatchers({
+          scene: this.scene,
+          camera: this.surfCamera.camera,
+          sampleGroundY,
+          quality: this.effectiveQuality,
         });
       }
 
@@ -1078,6 +1088,8 @@ class SurfskateMunichGame {
         this.farolPlazaLife.dispose();
         this.farolPlazaLife = null;
       }
+      this.farolWaveWatchers?.dispose();
+      this.farolWaveWatchers = null;
       if (this.farolAtmosphere) {
         this.farolAtmosphere.dispose();
         this.farolAtmosphere = null;
@@ -1477,6 +1489,7 @@ class SurfskateMunichGame {
     this.pacificaDressing.setQuality(q);
     this.skaterVisuals.setQuality(q);
     this.farolWaveBurst?.setQuality(q);
+    this.farolWaveWatchers?.setQuality(q);
     if (this.landingPage) {
       this.landingPage.setQuality(q);
     }
@@ -2418,6 +2431,15 @@ class SurfskateMunichGame {
         this.farolPlazaLife.update(timeSec, dt, skaterPos);
         if (isGameplayActive && !this.controller.isBailing) {
           this.farolPlazaLife.resolveCarCollision?.(skaterPos);
+        }
+      }
+      if (this.farolWaveWatchers) {
+        this.farolWaveWatchers.update(dt, skaterPos, {
+          burstTime: this.farolWaveBurst?.getBurstTime() ?? null,
+          swellIntensity: this.farolEvents?.getSwellIntensity() ?? 0,
+        });
+        if (isGameplayActive && !this.controller.isBailing) {
+          this.farolWaveWatchers.resolveCollision(skaterPos);
         }
       }
 
