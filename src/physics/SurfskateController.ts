@@ -412,6 +412,25 @@ export class SurfskateController {
     return Math.round(basePoints * surfZoneMult * this.hotSpotMultiplier);
   }
 
+  /** Puts the rider somewhere else, standing still. Session clock, flow and score go on. */
+  public placeAt(x: number, z: number, heading: number): void {
+    this.position.set(x, 0, z);
+    this.currentSurface = this.park.sample(x, z);
+    this.position.y = this.currentSurface.height;
+    this.heading = heading;
+    this.resetMotionAndTrickState();
+    this.compression = 0.15;
+    this.isBailing = false;
+    this.bailTimer = 0;
+    this.wallPumpCue = 'none';
+    this.prevWallPumpCue = 'none';
+  }
+
+  /** Where this park starts. */
+  public placeAtSpawn(): void {
+    this.placeAt(this.spawnX, this.spawnZ, this.spawnHeading);
+  }
+
   public resetToSpawn(): void {
     this.position.set(this.spawnX, 0, this.spawnZ);
     this.currentSurface = this.park.sample(this.position.x, this.position.z);
