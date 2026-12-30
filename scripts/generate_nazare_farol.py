@@ -250,20 +250,16 @@ ROLLER_CENTERS = [-37.5, -31.0, -24.5]
 ROLLER_HALF_LEN = 3.25
 ROLLER_H = 0.42
 
-# Village street at the top: pavement instead of rock wall (side, centre s, half length)
+# Level shoulder instead of rock wall at the top of the hill (side, centre s, half length).
+# Hill side (+1): open soil that rises into a natural bank behind the skateable strip; seaward side: paved yard.
 STREET_SPECS = [(1, -104.5, 8.0), (-1, -103.5, 7.0)]
+HILL_BANK_D = 11.0  # the bank starts here, outside the skateable corridor
 
-# Whitewashed houses (road coordinates). d_front = facade line; the house extends away from the road.
+# The one whitewashed house at the top (road coordinates); the hill side is open headland.
+# d_front = facade line; the house extends away from the road.
 #   s, side, d_front, width along the road, depth, floors, trim colour, ridge along the road?
 HOUSE_SPECS = [
-    (-110.0,  1, 12.7, 6.2, 5.0, 2, "blue",   True),
-    (-103.2,  1, 12.7, 6.0, 5.0, 1, "yellow", True),
-    ( -96.9,  1, 12.7, 5.4, 5.0, 2, "blue",   False),
     (-103.6, -1, 12.6, 6.4, 5.0, 1, "blue",   True),
-    ( -80.2,  1, 13.0, 6.4, 4.8, 1, "yellow", True),
-    ( -73.6,  1, 13.0, 5.0, 4.8, 2, "blue",   False),
-    (  -6.0,  1, 13.0, 6.4, 4.8, 2, "blue",   True),
-    (   1.6,  1, 13.0, 5.6, 4.8, 1, "yellow", True),
 ]
 
 # Natural rock arch over the breather, on the big left bend
@@ -449,7 +445,13 @@ def evaluate_surface_details(x, z):
     east_h = 2.20 + 0.24 * np.sin(z * 0.12 - 0.9) + 0.12 * np.cos(z * 0.25 + 0.4)
     rock_east_y = east_h * smoothstep5(u_east) * road_corridor_mask * (1.0 - pullout_east_cut)
 
-    rock_y = np.maximum(rock_west_y, rock_east_y)
+    # Natural bank closing the level shoulder at the top (outside the corridor)
+    _, st_zc, st_hl = STREET_SPECS[0]
+    st_m = 1.0 - smoothstep5((np.abs(z - st_zc) - st_hl) / 5.0)
+    bank_h = 2.0 + 0.45 * np.sin(z * 0.31 + 0.4) + 0.25 * np.sin(z * 0.83 + x * 0.6)
+    bank_y = bank_h * smoothstep5((x - HILL_BANK_D) / 6.0) * st_m * smoothstep5((z + 113.5) / 4.5)
+
+    rock_y = np.maximum(np.maximum(rock_west_y, rock_east_y), bank_y)
     rock_mask = np.clip(rock_y / 0.12, 0.0, 1.0)
 
     # 2a. Crisp STRAIGHT PLANAR Wooden Funboxes at the 3 Surf Van Pullouts (LiDAR synced < 1mm to 3D carpentry!)
@@ -911,6 +913,13 @@ def _make_seamless_photo_tile(patch_rgb, out_size, blend_frac=0.22, detrend=0.60
     return np.clip(tile_xy, 0.0, 1.0)
 
 
+def _normalise_detail(rgb):
+    """sRGB detail texture with a neutral linear mean of 0.22 (HEADLAND_TEX_GAIN in ImGefildeScene.ts undoes it)."""
+    lin = np.clip(rgb, 0.0, 1.0) ** 2.2
+    lin = lin * (0.22 / np.maximum(lin.mean(axis=(0, 1), keepdims=True), 1e-4))
+    return np.clip(lin, 0.0, 1.0) ** (1.0 / 2.2)
+
+
 def _gray_to_rgba(gray):
     g = np.clip(gray, 0.0, 1.0)
     return np.stack([g, g, g, np.ones_like(g)], axis=-1)
@@ -1326,27 +1335,13 @@ def generate_textures():
     # ------------------------------------------------------------------
     ph_cliff_pbr = _fetch_polyhaven_pbr("cliff_side", target_size=n, resolution="2k")
     if ph_cliff_pbr is not None:
-        rock_diff, rock_nrm_rgb, rock_rgh_g = ph_cliff_pbr
-        # Horizontal sedimentary strata bands (warped organically by macro FBM)
-        s_warp = damp_macro * 0.06 + damp_med * 0.025
-        yy_s = (yy + s_warp) % 1.0
-        band_a = 0.5 + 0.5 * np.sin(yy_s * math.tau * 6.0 + 0.4)
-        band_b = 0.5 + 0.5 * np.sin(yy_s * math.tau * 17.0 + 1.9)
-        crevice = np.clip((np.sin(yy_s * math.tau * 11.0 + 0.7) - 0.78) * 4.5, 0.0, 1.0)
-        # Palette modulation: warm sandstone ochre <-> terracotta strata <-> cool Atlantic slate crevices
-        ochre = np.array([1.14, 1.04, 0.86], dtype=np.float64)[None, None, :]
-        terra = np.array([1.10, 0.88, 0.72], dtype=np.float64)[None, None, :]
-        slate = np.array([0.74, 0.77, 0.80], dtype=np.float64)[None, None, :]
-        strata_tint = ochre * (0.45 + 0.35 * band_a[:, :, None]) + terra * (0.28 * band_b[:, :, None])
-        strata_tint = strata_tint * (1.0 - 0.38 * crevice[:, :, None]) + slate * (0.38 * crevice[:, :, None])
-        rock_rgb = np.clip(rock_diff * strata_tint * 0.94, 0.0, 1.0)
-        # Blend subtle horizontal shelf normal relief into Poly Haven cliff normal map
-        shelf_nrm = _height_to_normal_rgba(0.55 * band_a + 0.25 * band_b - 0.45 * crevice, 2.2)[:, :, :3]
-        rock_nrm_blend = np.clip(rock_nrm_rgb * 0.76 + shelf_nrm * 0.24, 0.0, 1.0)
-        rock_rough = np.clip(rock_rgh_g * 0.92 + 0.08 + 0.05 * crevice, 0.68, 0.98)
+        rock_diff, rock_nrm_rgb, _ = ph_cliff_pbr
+        # Pull the red sandstone towards the ochre-grey limestone of Nazare; the hue comes from vertex colours
+        luma = _rgb_luma(rock_diff)[:, :, None]
+        rock_rgb = _normalise_detail(luma * 0.62 + rock_diff * 0.38)
         rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
-        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _rgb_to_rgba(rock_nrm_blend), is_data=True)
-        rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
+        rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _rgb_to_rgba(rock_nrm_rgb), is_data=True)
+        rock_rgh = None
     else:
         rock_micro = _tileable_fbm_2d(xx, yy, 32, 32, octaves=4, seed=317)
         if ph_cliff is not None:
@@ -1362,9 +1357,9 @@ def generate_textures():
             rock_rgb = np.stack([0.58 + 0.16 * strata_val, 0.50 + 0.18 * strata_val, 0.39 + 0.18 * strata_val], axis=-1)
             rock_h = 0.55 * strata_val + 0.45 * rock_micro
             rock_rough = np.full_like(rock_h, 0.90)
-        rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(rock_rgb))
+        rock_alb = _make_blender_image("Nazare_Limestone_Alb", _rgb_to_rgba(_normalise_detail(rock_rgb)))
         rock_nrm = _make_blender_image("Nazare_Limestone_Nrm", _height_to_normal_rgba(rock_h, 5.8), is_data=True)
-        rock_rgh = _make_blender_image("Nazare_Limestone_Rgh", _gray_to_rgba(rock_rough), is_data=True)
+        rock_rgh = None
 
     # ------------------------------------------------------------------
     # 4. Custom Nano Banana 3 Fieldstone Fort Wall PBR (`design/farol_wall.jpeg`, 768x768)
@@ -1410,21 +1405,21 @@ def generate_textures():
     # ------------------------------------------------------------------
     ph_grass_pbr = _fetch_polyhaven_pbr("sparse_grass", target_size=640, resolution="2k")
     if ph_grass_pbr is not None:
-        grass_diff, grass_nrm_rgb, grass_rgh_g = ph_grass_pbr
-        # Lift dark-olive Portuguese coastal grass & warm red-ochre soil slightly for overcast readability
-        grass_rgb = np.clip(grass_diff * np.array([1.14, 1.24, 0.96])[None, None, :], 0.0, 1.0)
-        grass_rough = np.clip(grass_rgh_g * 0.90 + 0.10, 0.76, 0.98)
+        grass_diff, grass_nrm_rgb, _ = ph_grass_pbr
+        # Near-neutral ground detail (stalks, crumbs); green and ochre come from vertex colours
+        luma = _rgb_luma(grass_diff)[:, :, None]
+        grass_rgb = _normalise_detail(luma * 0.75 + grass_diff * 0.25)
         grass_alb = _make_blender_image("Nazare_CoastalGrass_Alb", _rgb_to_rgba(grass_rgb))
         grass_nrm = _make_blender_image("Nazare_CoastalGrass_Nrm", _rgb_to_rgba(grass_nrm_rgb), is_data=True)
-        grass_rgh = _make_blender_image("Nazare_CoastalGrass_Rgh", _gray_to_rgba(grass_rough), is_data=True)
+        grass_rgh = None
     else:
         clump = _tileable_fbm_2d(xs, ys, 8, 8, octaves=4, seed=503)
         leaf = _tileable_value_noise_2d(xs * 96.0, ys * 96.0, 96, 96, seed=509)
         grass_rgb = np.stack([0.24 + 0.14 * clump, 0.28 + 0.14 * clump, 0.14 + 0.08 * clump], axis=-1)
         grass_h = 0.6 * clump + 0.4 * leaf
-        grass_alb = _make_blender_image("Nazare_CoastalGrass_Alb", _rgb_to_rgba(grass_rgb))
+        grass_alb = _make_blender_image("Nazare_CoastalGrass_Alb", _rgb_to_rgba(_normalise_detail(grass_rgb)))
         grass_nrm = _make_blender_image("Nazare_CoastalGrass_Nrm", _height_to_normal_rgba(grass_h, 5.4), is_data=True)
-        grass_rgh = _make_blender_image("Nazare_CoastalGrass_Rgh", _gray_to_rgba(np.full_like(grass_h, 0.90)), is_data=True)
+        grass_rgh = None
 
     # ------------------------------------------------------------------
     # 6. Real Photo-Extracted Dark-Stone Parapet Wall Masonry (512x512)
@@ -1512,6 +1507,11 @@ def generate_textures():
     }
 
 
+# Vertex alpha of these is data for ImGefildeScene.ts (soil share, plant kind), not transparency.
+# The exporter wants all materials of the riding terrain to treat vertex colours alike.
+ALPHA_DATA_MATERIALS = ("Nazare_Cliff_Mat", "Nazare_CoastalFoliage_Mat", "Nazare_Asphalt_Mat", "Nazare_PlazaAsphalt_Mat")
+
+
 def make_pbr_mat(
     name,
     base_color=(0.8, 0.8, 0.8, 1.0),
@@ -1563,6 +1563,9 @@ def make_pbr_mat(
         vc = nt.nodes.new("ShaderNodeVertexColor")
         vc.layer_name = "Col"
         nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+
+    if name in ALPHA_DATA_MATERIALS:  # the exporter only writes vertex alpha that a material uses
+        nt.links.new(vc.outputs["Alpha"], bsdf.inputs["Alpha"])
 
     if roughness_img is not None:
         rtex = nt.nodes.new("ShaderNodeTexImage")
@@ -1683,11 +1686,12 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
     uv_layer = bm.loops.layers.uv.new("UVMap")
     col_layer = bm.loops.layers.color.new("Col")
 
-    verts = []
+    verts, vkey = [], {}
     for iz in range(LIDAR_NZ):
         row = []
         for ix in range(LIDAR_NX):
             v = bm.verts.new(_to_blender(XX[iz, ix], YY[iz, ix], ZZ[iz, ix]))
+            vkey[v] = (iz, ix)
             row.append(v)
         verts.append(row)
 
@@ -1703,9 +1707,22 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
         if (qx < -5.8) and (SKYDECK_SPEC["entry_z0"] - 1.2 <= qz <= SKYDECK_SPEC["exit_z1"] + 1.2):
             return True
         for side, zc, half_l in STREET_SPECS:
-            if (qx * side > 5.8) and (abs(qz - zc) <= half_l + 2.4):
+            if side < 0 and (qx * side > 5.8) and (abs(qz - zc) <= half_l + 2.4):
                 return True
         return False
+
+    def _is_headland(qx, qz):
+        """Open ground behind the ramps, vans and pavements: soil and plants instead of asphalt."""
+        if qz > 21.5:
+            return False
+        ax = abs(qx)
+        if qx < 0 and -112.9 < qz < -93.0:  # yard of the house
+            return ax > 17.0
+        if any(qx * sp["side"] > 0 and abs(qz - sp["z_center"]) <= 5.2 for sp in PULLOUT_SPECS):
+            return ax > 13.4
+        return ax > 10.5
+
+    paint = headland_paint(np.stack([XX, YY, ZZ], axis=-1), _grid_normal_y(YY, xs, zs))
 
     # Material indices: 0 = road asphalt (|x| <= 6.0 ONLY), 1 = stratified limestone rock, 2 = seamless plaza/shoulder/pool concrete, 3 = ramp wood
     for iz in range(LIDAR_NZ - 1):
@@ -1734,6 +1751,8 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                 f.material_index = 2
             elif abs(qx) <= 6.0:
                 f.material_index = 0
+            elif _is_headland(qx, qz):
+                f.material_index = 1
             elif _is_in_shoulder_pocket(qx, qz):
                 # Crisp axis-aligned shoulder/apron pad under & beside Quarterpipes and Surf Vans (ZERO UV clamping!)
                 f.material_index = 2
@@ -1752,17 +1771,8 @@ def build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat):
                     loop[col_layer] = (0.97, 0.98, 1.00, 1.0)
 
                 elif f.material_index == 1:
-                    # Stratified limestone rock halfpipe: horizontal elevation-aligned UVs!
-                    # so sedimentary bands run naturally horizontally along the rock walls!
-                    loop[uv_layer].uv = ((vx + vz) * 0.14, vy * 0.30)
-                    rel_h = max(0.0, min(1.0, (vy - float(evaluate_road_base_y(vz))) / 2.2))
-                    # Subtle sunlit cream-tan top crest, slightly cooler weathered rock base
-                    loop[col_layer] = (
-                        0.84 + 0.14 * rel_h,
-                        0.83 + 0.13 * rel_h,
-                        0.80 + 0.10 * rel_h,
-                        1.0,
-                    )
+                    # Shared rock / soil / plant shading of the headland (see headland_paint)
+                    loop[col_layer] = tuple(paint[vkey[loop.vert]])
 
                 elif f.material_index == 2:
                     # Uniform world-space metric UVs (2m per 512px tile -> 256 px/m, ZERO stretching!)
@@ -1859,89 +1869,476 @@ def _add_extruded_van_section(bm, profile_yz, x_half_fn, mat_idx, smooth=True, b
     sec_bm.free()
 
 
-def _add_big_wave_surfboard(bm, cx, cy, cz, length, max_width, thickness, board_mat_idx, stringer_mat_idx, fin_mat_idx):
+class _Sculpt:
     """
-    Build a sleek, lofted 3D Nazaré big-wave gun surfboard:
-      - Pointed nose with subtle upward rocker lift
-      - Smooth teardrop/gun outline tapering to a crisp pin-tail
-      - Domed deck, rounded rails, center stringer stripe, and swept-back dorsal fin!
+    Collects smooth, vertex-coloured parts in local Three.js axes (x across, y up, z forward) and appends them
+    to a bmesh. Every part is a closed shell, so recalc_face_normals() finds the outside by itself.
+    Colours are sRGB.
     """
-    n_len = 16
-    n_ring = 10
-    rings = []
 
-    for i in range(n_len + 1):
-        t = i / float(n_len)  # 0 = pin-tail (-z), 1 = pointed nose (+z)
-        lz = cz + (t - 0.5) * length
-        # Big-wave gun outline: widest slightly forward of center (t ~ 0.54), sharp nose & pin-tail
-        if i == 0 or i == n_len:
-            hw = 0.008
-            ht = 0.006
+    def __init__(self):
+        self.v, self.f = [], []  # f: (indices, colour, material, smooth)
+
+    def loft(self, rings, col, mat, smooth=True, caps=True):
+        """Closed rings of equal length joined along the list; col is a colour or fn(i, j) per face."""
+        i0, n = len(self.v), len(rings[0])
+        for r in rings:
+            self.v += [tuple(map(float, p)) for p in r]
+        fn = col if callable(col) else (lambda i, j: col)
+        for i in range(len(rings) - 1):
+            for j in range(n):
+                a, b = i0 + i * n + j, i0 + i * n + (j + 1) % n
+                self.f.append(((a, a + n, b + n, b), fn(i, j), mat, smooth))
+        if caps:
+            for i, base in ((0, i0), (len(rings) - 2, i0 + (len(rings) - 1) * n)):
+                self.f.append((tuple(range(base, base + n)), fn(i, 0), mat, False))
+
+    def tube(self, path, r, col, mat, seg=8):
+        """Round bar along a polyline; r is a radius or one per point."""
+        path = [Vector(p) for p in path]
+        rr = r if isinstance(r, (list, tuple)) else [r] * len(path)
+        rings, side = [], None
+        for i, p in enumerate(path):
+            t = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
+            if side is None:
+                side = t.cross(Vector((0, 1, 0)) if abs(t.y) < 0.9 else Vector((1, 0, 0)))
+            side = (side - t * side.dot(t)).normalized()
+            up = t.cross(side)
+            rings.append([p + (side * math.cos(a) + up * math.sin(a)) * rr[i] for a in (math.tau * k / seg for k in range(seg))])
+        self.loft(rings, col, mat)
+
+    def box(self, c, size, col, mat, rx=0.0, ry=0.0, bevel=0.0):
+        """Box around c, optional pitch / yaw and a small rounded edge."""
+        rot = Matrix.Rotation(ry, 3, "Y") @ Matrix.Rotation(rx, 3, "X")
+        hx, hy, hz = (0.5 * v for v in size)
+        b = min(bevel, hx, hy, hz)
+        rings = []
+        for z, k in ((-hz, b), (-hz + b, 0.0), (hz - b, 0.0), (hz, b)) if b > 0.0 else ((-hz, 0.0), (hz, 0.0)):
+            x, y = hx - k, hy - k
+            if b > 0.0:
+                pts = [(x - b, -y), (x, -y + b), (x, y - b), (x - b, y), (-x + b, y), (-x, y - b), (-x, -y + b), (-x + b, -y)]
+            else:
+                pts = [(x, -y), (x, y), (-x, y), (-x, -y)]
+            rings.append([Vector(c) + rot @ Vector((px, py, z)) for px, py in pts])
+        self.loft(rings, col, mat, smooth=False)
+
+    def pod(self, c, size, col, mat, n=10, m=7, rx=0.0, power=1.0):
+        """Rounded (super)ellipsoid."""
+        rot = Matrix.Rotation(rx, 3, "X")
+        rings = []
+        for i in range(m + 1):
+            a = -0.5 * math.pi + math.pi * (0.04 + 0.92 * i / m)
+            ring = []
+            for j in range(n):
+                b = math.tau * j / n
+                cb, sb = math.cos(b), math.sin(b)
+                x = math.copysign(abs(cb) ** power, cb) * math.cos(a) ** power
+                y = math.copysign(abs(sb) ** power, sb) * math.cos(a) ** power
+                ring.append(Vector(c) + rot @ Vector((0.5 * size[0] * x, 0.5 * size[1] * y, 0.5 * size[2] * math.sin(a))))
+            rings.append(ring)
+        self.loft(rings, col, mat)
+
+    def wheel(self, c, r, w, tire_col, tire_mat, rim_col, rim_mat, seg=22):
+        """Rounded tyre with a dished rim, axle along x."""
+        def ring(prof):
+            return [
+                [(c[0] + x, c[1] + q * math.cos(a), c[2] + q * math.sin(a)) for x, q in prof]
+                for a in (math.tau * k / seg for k in range(seg + 1))
+            ]
+        h = 0.5 * w
+        self.loft(ring([(-h * 0.8, r * 0.60), (-h, r * 0.80), (-h * 0.82, r * 0.96), (-h * 0.4, r), (h * 0.4, r), (h * 0.82, r * 0.96), (h, r * 0.80), (h * 0.8, r * 0.60)]), tire_col, tire_mat, caps=False)
+        self.loft(ring([(-h * 0.8, r * 0.61), (-h * 0.62, r * 0.55), (-h * 0.45, r * 0.30), (-h * 0.75, r * 0.16), (-h * 0.8, 0.002), (h * 0.8, 0.002), (h * 0.75, r * 0.16), (h * 0.45, r * 0.30), (h * 0.62, r * 0.55), (h * 0.8, r * 0.61)]), rim_col, rim_mat, caps=False)
+
+    def text(self, body, size, place, col, mat):
+        """Flat lettering; place(a, b) maps text coordinates to the surface it is painted on."""
+        cu = bpy.data.curves.new("txt", "FONT")
+        cu.body, cu.size, cu.resolution_u, cu.align_x = body, size, 1, "CENTER"
+        ob = bpy.data.objects.new("txt", cu)
+        bpy.context.collection.objects.link(ob)
+        me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        i0 = len(self.v)
+        self.v += [tuple(place(v.co.x, v.co.y)) for v in me.vertices]
+        self.f += [(tuple(i0 + i for i in p.vertices), col, mat, False) for p in me.polygons]
+        bpy.data.objects.remove(ob, do_unlink=True)
+        bpy.data.curves.remove(cu)
+
+    def emit(self, bm, xform=lambda p: p):
+        uv, cl = bm.loops.layers.uv["UVMap"], bm.loops.layers.color["Col"]
+        vs = [bm.verts.new(_to_blender(*xform(p))) for p in self.v]
+        for idx, col, mat, smooth in self.f:
+            f = bm.faces.new([vs[i] for i in idx])
+            f.material_index, f.smooth = mat, smooth
+            for lp in f.loops:
+                lp[uv].uv = (0.5, 0.5)
+                lp[cl] = (*col, 1.0)
+
+
+# --- Surfboards -------------------------------------------------------------------------------------------
+# Outline per type: widest point, nose curve (power, roundness), tail width, nose / tail rocker, fins
+BOARD_KINDS = {
+    "long": {"tw": 0.52, "nose": (2.6, 0.50), "tail": 0.62, "rock": (0.13, 0.05), "fins": "single"},
+    "short": {"tw": 0.54, "nose": (1.80, 0.80), "tail": 0.66, "rock": (0.12, 0.055), "fins": "thruster"},
+    "fish": {"tw": 0.56, "nose": (2.05, 0.66), "tail": 0.74, "rock": (0.09, 0.04), "fins": "thruster", "swallow": 0.13},
+    "gun": {"tw": 0.55, "nose": (1.60, 0.92), "tail": 0.28, "rock": (0.15, 0.06), "fins": "thruster"},
+}
+# Ring stations across the board, u = -1 .. 1 over the deck and back under the bottom
+_BOARD_U = [-1.0, -0.95, -0.86, -0.66, -0.36, -0.13, -0.018, 0.018, 0.13, 0.36, 0.66, 0.86, 0.95]
+BOARD_FACE_MAT = 7
+
+
+def _board_mesh(kind, length, width, thick, base, accent, design, pad=False):
+    """
+    Surfboard as a _Sculpt: x across, y = deck side, z from the tail (0) to the nose (length).
+    design: "stripe" (centre band), "rails" (coloured rails), "blocks" (nose and tail blocks), "bands" (two rings)
+    """
+    k = BOARD_KINDS[kind]
+    sc = _Sculpt()
+    n = 30
+    stringer = (0.42, 0.27, 0.15)
+    us = _BOARD_U + [-u for u in _BOARD_U]  # deck left -> right, bottom right -> left
+    n_top = len(_BOARD_U)
+
+    def half_width(t):
+        if t >= k["tw"]:
+            a = (t - k["tw"]) / (1.0 - k["tw"])
+            w = max(0.0, 1.0 - a ** k["nose"][0]) ** k["nose"][1]
         else:
-            w_env = math.pow(math.sin(math.pi * math.pow(t, 0.84)), 0.72)
-            hw = max(0.012, 0.5 * max_width * w_env)
-            ht = max(0.008, 0.5 * thickness * math.pow(math.sin(math.pi * t), 0.55))
+            b = (k["tw"] - t) / k["tw"]
+            w = 1.0 - (1.0 - k["tail"]) * b ** 2.1
+        tc = 0.022
+        if t < tc:
+            w *= 0.62 + 0.38 * math.sqrt(max(0.0, 1.0 - ((tc - t) / tc) ** 2))
+        return max(0.003, 0.5 * width * w)
 
-        # Subtle nose & tail rocker curve
-        nose_rock = 0.085 * (max(0.0, (t - 0.62) / 0.38) ** 2)
-        tail_rock = 0.025 * (max(0.0, (0.24 - t) / 0.24) ** 2)
-        ly_base = cy + nose_rock + tail_rock
+    def half_thick(t):
+        return 0.5 * thick * (0.30 + 0.70 * math.sin(math.pi * min(1.0, max(0.0, 0.05 + 0.90 * t))) ** 0.6)
 
+    def mid_y(t):
+        nr, tr = k["rock"]
+        return nr * max(0.0, (t - 0.42) / 0.58) ** 2.5 + tr * max(0.0, (0.40 - t) / 0.40) ** 2.0
+
+    ts = [0.5 - 0.5 * math.cos(math.pi * i / n) for i in range(n + 1)]
+    rings = []
+    for t in ts:
+        hw, ht, y0 = half_width(t), half_thick(t), mid_y(t)
         ring = []
-        for j in range(n_ring):
-            ang = (j / float(n_ring)) * math.tau
-            vx = cx + math.cos(ang) * hw
-            # Slightly flatter bottom hull, subtly domed top deck
-            sy = math.sin(ang)
-            vy = ly_base + (sy * ht * (1.15 if sy > 0 else 0.75))
-            ring.append(bm.verts.new(_to_blender(vx, vy, lz)))
+        for j, u in enumerate(us):
+            rail = max(0.0, 1.0 - abs(u) ** 3.0) ** 0.5
+            y = y0 + (ht * rail * 1.06 if j < n_top else -ht * rail * (0.92 - 0.10 * math.exp(-((u / 0.35) ** 2))))
+            z = t * length
+            if "swallow" in k:
+                z += k["swallow"] * max(0.0, 1.0 - abs(u) * 1.25) * max(0.0, 1.0 - t / 0.10) ** 1.5
+            ring.append((u * hw, y, z))
         rings.append(ring)
 
-    # Connect lofted surfboard skin
-    for i in range(n_len):
-        r0 = rings[i]
-        r1 = rings[i + 1]
-        for j in range(n_ring):
-            jn = (j + 1) % n_ring
-            f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
-            f.material_index = board_mat_idx
-            f.smooth = True
+    def colour(i, j):
+        t = 0.5 * (ts[i] + ts[i + 1])
+        top = j < n_top
+        u = 0.5 * (us[j] + us[(j + 1) % len(us)]) if j != n_top - 1 else 0.97
+        if abs(u) < 0.015 and 0.01 < t < 0.985:
+            return stringer
+        if top and pad and 0.035 < t < 0.17 and abs(u) < 0.66:
+            return (0.10, 0.10, 0.11)
+        if design == "stripe" and abs(u) < 0.36:
+            return accent if abs(u) > 0.13 or not top else base
+        if design == "rails" and abs(u) > 0.66:
+            return accent
+        if design == "blocks" and (t > 0.80 or t < 0.10):
+            return accent
+        if design == "bands" and (0.60 < t < 0.70 or 0.735 < t < 0.76):
+            return accent
+        return base
 
-    # Cap tail & nose tips
-    f_tail = bm.faces.new(list(reversed(rings[0])))
-    f_tail.material_index = board_mat_idx
-    f_nose = bm.faces.new(rings[-1])
-    f_nose.material_index = board_mat_idx
+    sc.loft(rings, colour, BOARD_FACE_MAT)
 
-    # Center wooden stringer stripe running along the top deck
-    for i in range(1, n_len - 1):
-        t0 = i / float(n_len)
-        t1 = (i + 1) / float(n_len)
-        tm = 0.5 * (t0 + t1)
-        lz_m = cz + (tm - 0.5) * length
-        ht_m = max(0.008, 0.5 * thickness * math.pow(math.sin(math.pi * tm), 0.55))
-        nose_r = 0.085 * (max(0.0, (tm - 0.62) / 0.38) ** 2)
-        tail_r = 0.025 * (max(0.0, (0.24 - tm) / 0.24) ** 2)
-        _add_box(bm, (cx, cy + nose_r + tail_r + ht_m * 1.15, lz_m), (0.022, 0.008, length / n_len + 0.01), mat_idx=stringer_mat_idx)
+    # Fins on the bottom, raked towards the tail
+    fin_col = (0.12, 0.13, 0.15) if kind != "long" else accent
+    fins = [(0.0, 0.115, 0.125, 0.115, 0.0)]
+    if k["fins"] == "single":
+        fins = [(0.0, 0.30, 0.20, 0.20, 0.0)]
+    else:
+        fins += [(sg, 0.285, 0.115, 0.115, sg * 0.10) for sg in (-1, 1)]
+    for sg, z0, base_l, depth, toe in fins:
+        t = (z0 + 0.5 * base_l) / length
+        x0 = sg * (half_width(t) - 0.055)
+        yb = mid_y(t) - half_thick(t) * (0.90 if sg == 0 else 0.62)
+        rings_f = []
+        for m in range(6):
+            v = m / 5.0
+            chord = base_l * (1.0 - 0.72 * v ** 1.6)
+            z_lead = z0 + base_l - 0.95 * base_l * v ** 1.35
+            th = 0.0055 * (1.0 - 0.6 * v)
+            y = yb + 0.008 - (depth + 0.008) * v
+            x = x0 + sg * 0.09 * depth * v
+            rings_f.append([
+                (x + dx * th + toe * (f - 0.5) * chord * 0.4, y, z_lead - f * chord)
+                for f, dx in ((0.0, 0.0), (0.30, 1.0), (0.75, 0.7), (1.0, 0.0), (0.75, -0.7), (0.30, -1.0))
+            ])
+        sc.loft(rings_f, fin_col, BOARD_FACE_MAT)
+    return sc
 
-    # Swept-back dorsal surf fin near the pin-tail (pointing up on roof-racked board!)
-    fin_z = cz - length * 0.36
-    fin_y = cy + thickness * 0.55 + 0.02
-    fin_prof = [
-        (fin_y, fin_z + 0.12),
-        (fin_y, fin_z - 0.10),
-        (fin_y + 0.17, fin_z - 0.16),
-        (fin_y + 0.15, fin_z - 0.04),
-        (fin_y + 0.07, fin_z + 0.06),
-    ]
-    n_f = len(fin_prof)
-    fl = [bm.verts.new(_to_blender(cx - 0.009, fy, fz)) for fy, fz in fin_prof]
-    fr = [bm.verts.new(_to_blender(cx + 0.009, fy, fz)) for fy, fz in fin_prof]
-    bm.faces.new(fl).material_index = fin_mat_idx
-    bm.faces.new(list(reversed(fr))).material_index = fin_mat_idx
-    for k in range(n_f):
-        kn = (k + 1) % n_f
-        bm.faces.new((fl[k], fr[k], fr[kn], fl[kn])).material_index = fin_mat_idx
+
+def _van_half_width(y):
+    """Outside of the van bodywork (with trim and door handles) at height y above its wheels' contact line."""
+    if y < 0.40:
+        return 0.95
+    if y < 1.215:
+        return 1.062 if 1.0 < y < 1.08 else 1.045
+    if y < 2.06:
+        t = (y - 1.19) / 0.85
+        return 1.01 - 0.14 * t ** 1.25 + 0.012
+    return 0.0
+
+
+def _lean_board_on_van(van_bm, sc, side, z_foot, lean, roll, deck_out):
+    """Stand a board on its tail beside the van: tail on the ground, body just touching the bodywork."""
+    a = Vector((-side * math.sin(lean), math.cos(lean), 0.0))
+    o = Vector((side * math.cos(lean), math.sin(lean), 0.0))
+    w = Vector((0.0, 0.0, 1.0))
+    a, w = a * math.cos(roll) + w * math.sin(roll), w * math.cos(roll) - a * math.sin(roll)
+    sg = 1.0 if deck_out else -1.0
+    pts = [a * p[2] + o * (sg * p[1]) + w * p[0] for p in sc.v]
+    y0 = min(p.y for p in pts)
+    x0 = max(_van_half_width(p.y - y0) - side * p.x for p in pts) + 0.003
+    base = Vector((side * x0, -y0 - 0.004, z_foot))
+    lut = {p: q + base for p, q in zip(sc.v, pts)}
+    sc.emit(van_bm, lambda p: lut[p])
+
+
+_CREAM, _WHITE_B = (0.95, 0.91, 0.80), (0.95, 0.95, 0.93)
+# Per van: (type, length, width, thickness, base, accent, design, tail pad, deck to the road?, foot along the van, roll)
+QUIVER_SPECS = [
+    [
+        ("long", 2.70, 0.57, 0.072, _CREAM, (0.78, 0.13, 0.10), "stripe", False, True, -0.70, 0.03),
+        ("short", 1.90, 0.49, 0.062, _WHITE_B, (0.05, 0.50, 0.60), "rails", True, True, -0.02, -0.05),
+        ("gun", 2.62, 0.51, 0.070, (0.96, 0.72, 0.13), (0.10, 0.16, 0.34), "blocks", False, False, 0.60, 0.02),
+    ],
+    [
+        ("long", 2.62, 0.57, 0.072, (0.10, 0.52, 0.56), _CREAM, "bands", False, True, -0.42, -0.04),
+        ("fish", 1.92, 0.54, 0.064, _WHITE_B, (0.93, 0.36, 0.10), "stripe", False, False, 0.38, 0.05),
+    ],
+    [
+        ("gun", 2.66, 0.51, 0.070, (0.80, 0.14, 0.11), _WHITE_B, "rails", False, True, -0.38, 0.04),
+        ("fish", 1.98, 0.54, 0.064, (0.62, 0.84, 0.70), (0.12, 0.20, 0.36), "blocks", True, True, 0.40, -0.04),
+    ],
+]
+ROOF_BOARDS = [
+    (("long", 2.75, 0.56, 0.072, (0.96, 0.74, 0.18), (0.80, 0.16, 0.12), "stripe"), ("short", 2.05, 0.50, 0.062, _WHITE_B, (0.10, 0.35, 0.62), "rails")),
+    (("gun", 2.80, 0.52, 0.070, _CREAM, (0.10, 0.45, 0.42), "stripe"), ("long", 2.65, 0.55, 0.072, (0.90, 0.38, 0.22), _CREAM, "bands")),
+    (("long", 2.75, 0.56, 0.072, _WHITE_B, (0.12, 0.42, 0.62), "blocks"), ("fish", 1.95, 0.54, 0.064, (0.96, 0.72, 0.16), (0.16, 0.18, 0.22), "rails")),
+]
+
+
+# --- Rescue jet ski and its trailer ----------------------------------------------------------------------
+JETSKI_KEEL_Y = 0.39    # keel above the road
+JETSKI_STERN_Z = -1.17  # stern relative to the trailer centre (bow points down the hill)
+JETSKI_LEN = 3.12
+# material slots of build_surf_vans_and_ramp_carpentry
+_M_PAINT, _M_VINYL, _M_STEEL, _M_GLASS, _M_RUBBER, _M_CHROME, _M_RED = 7, 8, 2, 4, 5, 6, 15
+
+
+def _lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def _jet_ski():
+    """Three-seat rescue PWC: x across, y above the keel, z from the stern (0) to the bow (JETSKI_LEN)."""
+    sc = _Sculpt()
+    orange, white, black = (0.95, 0.33, 0.05), (0.93, 0.93, 0.91), (0.07, 0.07, 0.08)
+    grey, yellow = (0.20, 0.21, 0.23), (0.97, 0.78, 0.10)
+    ln = JETSKI_LEN
+
+    def beam(u):  # half beam at the gunwale
+        w = _lerp(0.52, 0.575, float(smooth3(u / 0.35)))
+        return max(0.035, w * max(0.0, 1.0 - max(0.0, (u - 0.52) / 0.48) ** 2.9) ** 0.62)
+
+    def y_keel(u):
+        return 0.52 * max(0.0, (u - 0.60) / 0.40) ** 2.8
+
+    def y_gun(u):
+        return 0.36 + 0.05 * u + 0.25 * max(0.0, (u - 0.45) / 0.55) ** 1.6
+
+    def y_chine(u):
+        return min(0.15 + 0.38 * max(0.0, (u - 0.42) / 0.58) ** 1.7, y_gun(u) - 0.05)
+
+    us = [0.0, 0.03, 0.08, 0.13, 0.17, 0.21, 0.27, 0.34, 0.41, 0.48, 0.54, 0.58, 0.62, 0.66, 0.71, 0.76, 0.81, 0.86, 0.90, 0.935, 0.965, 0.985, 1.0]
+
+    def hull_side(u, v):  # v = 0 chine .. 1 gunwale
+        bc = beam(u) * _lerp(0.86, 0.50, max(0.0, (u - 0.5) / 0.5))
+        return Vector((_lerp(bc + 0.012, beam(u), v ** 0.8), _lerp(y_chine(u) + 0.018, y_gun(u), v), u * ln))
+
+    rings = []
+    for u in us:
+        bc = beam(u) * _lerp(0.86, 0.50, max(0.0, (u - 0.5) / 0.5))
+        yk, yc = y_keel(u), y_chine(u)
+        half = [(bc * 0.52, _lerp(yk, yc, 0.42)), (bc * 0.55, _lerp(yk, yc, 0.42) + 0.022), (bc, yc)]
+        half += [tuple(hull_side(u, v)[:2]) for v in (0.0, 0.30, 0.52, 0.72, 1.0)]
+        # deck, from the gunwale to the middle
+        b, yg = beam(u), y_gun(u)
+        yh = 0.83 - 0.03 * float(smooth3((u - 0.62) / 0.2)) - 0.09 * max(0.0, (u - 0.80) / 0.20) ** 2.2  # hood line
+        rear = [(b * f, yg + dy) for f, dy in ((0.93, 0.03), (0.84, 0.035), (0.76, 0.012), (0.46, 0.010), (0.34, 0.012), (0.24, 0.014))] + [(0.0, yg + 0.015)]
+        mid = [(b - 0.03, yg + 0.05), (b - 0.09, yg + 0.05), (b - 0.125, 0.245), (0.245, 0.245), (0.205, 0.42), (0.17, 0.58), (0.0, 0.60)]
+        front = [(b * f, yg + (yh - yg) * (1.0 - f ** 2.4) ** 0.8) for f in (0.94, 0.84, 0.70, 0.52, 0.36, 0.18, 0.0)]
+        k_mid = float(smooth3((u - 0.12) / 0.06))
+        k_fr = float(smooth3((u - 0.55) / 0.10))
+        for r_p, m_p, f_p in zip(rear, mid, front):
+            half.append(tuple(_lerp(_lerp(r_p[q], m_p[q], k_mid), f_p[q], k_fr) for q in (0, 1)))
+        ring = [(0.0, yk, u * ln)] + [(x, y, u * ln) for x, y in half]
+        ring += [(-x, y, u * ln) for x, y in half[:-1][::-1]]
+        rings.append(ring)
+    nr = len(rings[0])
+
+    def hull_col(i, j):
+        jj = min(j, nr - 1 - j)  # mirrored face index: 0-2 bottom, 3 chine, 4-7 side, 8.. deck
+        u = 0.5 * (us[i] + us[i + 1])
+        if jj <= 3:
+            return white
+        if jj <= 7:
+            return (black if jj == 4 else white if jj == 5 else orange)
+        if u < 0.56 and jj >= 10:
+            return grey if jj <= 11 or u < 0.15 else black  # footwells and rear platform mats
+        return orange
+    sc.loft(rings, hull_col, _M_PAINT)
+
+    # Rubber bumper along the gunwale, stern to stern around the bow
+    path = [(beam(u) + 0.006, y_gun(u) + 0.004, u * ln) for u in us]
+    sc.tube(path + [(-x, y, z) for x, y, z in path[::-1]], 0.026, black, _M_RUBBER, seg=6)
+    sc.tube([(-beam(0) + 0.02, y_gun(0), 0.0), (beam(0) - 0.02, y_gun(0), 0.0)], 0.026, black, _M_RUBBER, seg=6)
+
+    # Raised hood panel with a black vent on each side
+    hz = np.linspace(1.86, 2.96, 12)
+    rings = []
+    for q, z in enumerate(hz):
+        t = q / (len(hz) - 1)
+        u = z / ln
+        yh = 0.83 - 0.03 * float(smooth3((u - 0.62) / 0.2)) - 0.09 * max(0.0, (u - 0.80) / 0.20) ** 2.2
+        w = _lerp(0.30, 0.09, t ** 1.6)
+        h = 0.055 * math.sin(math.pi * min(1.0, 0.18 + 0.80 * t)) ** 0.7
+        top = [(f * w, yh + h * (1.0 - abs(f) ** 3) - 0.10 * abs(f) ** 2 * w / 0.30, z) for f in (-1.0, -0.72, -0.34, 0.0, 0.34, 0.72, 1.0)]
+        rings.append(top + [(w * 0.8, yh - 0.16, z), (-w * 0.8, yh - 0.16, z)])
+    sc.loft(rings, lambda i, j: yellow if j in (2, 3) else white if j in (1, 4) else black if j in (0, 5) and 2 <= i <= 5 else orange, _M_PAINT)
+
+    # Stepped saddle: rear seat higher, narrow where the rider's knees are
+    rings = []
+    sz = np.linspace(0.36, 1.74, 19)
+    for z in sz:
+        top = 0.865 - 0.095 * float(smooth3((z - 0.88) / 0.14)) + 0.07 * float(smooth3((z - 1.42) / 0.30))
+        end = max(0.0, 1.0 - max(0.0, (0.48 - z) / 0.12) ** 2) ** 0.5
+        w = _lerp(0.215, 0.135, float(smooth3((z - 0.55) / 0.95)))
+        top = 0.56 + (top - 0.56) * (0.35 + 0.65 * end)
+        half = [(w + 0.035, 0.50), (w + 0.03, 0.62), (w + 0.012, top - 0.085), (w - 0.025, top - 0.028), (w - 0.085, top - 0.004)]
+        rings.append([(x, y, z) for x, y in half] + [(0.0, top, z)] + [(-x, y, z) for x, y in half[::-1]])
+
+    def seat_col(i, j):
+        jj = min(j, 9 - j)
+        z = 0.5 * (sz[i] + sz[i + 1])
+        if jj == 0:
+            return orange
+        if jj == 2 or 0.92 < z < 0.99:
+            return yellow
+        return black
+    sc.loft(rings, seat_col, _M_VINYL)
+
+    # Dash pod, instrument, windscreen, handlebar with grips
+    sc.pod((0.0, 0.80, 1.88), (0.36, 0.30, 0.46), black, _M_VINYL, n=14, m=8, rx=0.35, power=0.75)
+    sc.box((0.0, 0.915, 1.80), (0.17, 0.02, 0.10), (0.35, 0.62, 0.70), _M_GLASS, rx=0.9)
+    rings = []
+    for q in range(6):
+        t = q / 5.0
+        y, z, w = 0.82 + 0.185 * t, 2.10 - 0.17 * t, 0.235 - 0.075 * t ** 2
+        arc = [(w * math.sin(a), y, z - 0.10 * (1.0 - math.cos(a))) for a in np.linspace(-1.25, 1.25, 9)]
+        rings.append(arc + [(x * 0.96, y, zz - 0.012) for x, y, zz in arc[::-1]])
+    sc.loft(rings, (0.1, 0.1, 0.1), _M_GLASS)
+    sc.tube([(0.0, 0.86, 1.80), (0.0, 0.965, 1.70)], [0.05, 0.035], black, _M_RUBBER, seg=8)
+    sc.tube([(-0.36, 0.975, 1.56), (-0.20, 0.985, 1.64), (-0.09, 0.965, 1.70), (0.09, 0.965, 1.70), (0.20, 0.985, 1.64), (0.36, 0.975, 1.56)], 0.014, grey, _M_STEEL, seg=8)
+    sc.pod((0.0, 0.975, 1.69), (0.17, 0.05, 0.10), black, _M_VINYL, n=8, m=5)
+    for sg in (-1, 1):
+        sc.tube([(sg * 0.255, 0.982, 1.612), (sg * 0.385, 0.973, 1.547)], 0.021, black, _M_RUBBER, seg=8)
+        sc.tube([(sg * 0.24, 0.985, 1.645), (sg * 0.32, 0.968, 1.66), (sg * 0.37, 0.962, 1.625)], 0.007, grey, _M_STEEL, seg=5)
+        # Mirrors on short arms beside the hood
+        sc.tube([(sg * 0.24, 0.78, 2.06), (sg * 0.345, 0.875, 2.02)], 0.018, black, _M_RUBBER, seg=6)
+        sc.pod((sg * 0.375, 0.90, 2.02), (0.17, 0.105, 0.09), orange, _M_PAINT, n=10, m=6, power=0.8)
+        sc.box((sg * 0.375, 0.90, 1.972), (0.135, 0.075, 0.012), (0.8, 0.8, 0.8), _M_CHROME, bevel=0.005)
+        # Sponson on the hull side, footrest wedge, hull lettering
+        sc.box((sg * (beam(0.14) * 0.92 + 0.03), 0.215, 0.46), (0.05, 0.05, 0.78), black, _M_RUBBER, bevel=0.02)
+        for body, size, uc, v0 in (("RESGATE", 0.115, 0.375, 0.55), ("PT-07", 0.085, 0.645, 0.62)):
+            def on_hull(a, b, sg=sg, uc=uc, v0=v0):
+                u = uc + sg * a / ln * -1.0
+                span = y_gun(u) - y_chine(u) - 0.018
+                p = hull_side(u, min(0.95, v0 + b / span))
+                return (sg * (p.x + 0.005), p.y, p.z)
+            sc.text(body, size, on_hull, white if body == "RESGATE" else black, _M_PAINT)
+    # Rear deck: grab rail behind the seat, boarding step, tow eye, jet nozzle with steering bucket
+    sc.tube([(-0.15, 0.56, 0.37), (-0.155, 0.78, 0.33), (-0.10, 0.835, 0.30), (0.10, 0.835, 0.30), (0.155, 0.78, 0.33), (0.15, 0.56, 0.37)], 0.016, black, _M_RUBBER, seg=6)
+    sc.tube([(-0.17, 0.26, 0.02), (-0.17, 0.07, -0.06), (0.17, 0.07, -0.06), (0.17, 0.26, 0.02)], 0.013, grey, _M_STEEL, seg=6)
+    sc.tube([(0.0, 0.17, 0.10), (0.0, 0.17, -0.03), (0.0, 0.17, -0.12)], [0.105, 0.09, 0.066], black, _M_RUBBER, seg=14)
+    sc.tube([(0.0, 0.17, -0.121), (0.0, 0.17, -0.126)], 0.050, (0.55, 0.56, 0.58), _M_STEEL, seg=12)
+    # Bow eye
+    sc.tube([(0.0, 0.47, 3.04), (0.0, 0.44, 3.10), (0.0, 0.50, 3.13)], 0.010, grey, _M_STEEL, seg=5)
+    return sc
+
+
+def _boat_trailer():
+    """Galvanised single-axle trailer, bunks under the hull, rescue sled on the tail: y = 0 is the road."""
+    sc = _Sculpt()
+    galv, black, red = (0.9, 0.9, 0.9), (0.07, 0.07, 0.08), (0.8, 0.05, 0.04)
+    for sg in (-1, 1):
+        sc.tube([(sg * 0.47, 0.30, -2.22), (sg * 0.47, 0.30, 0.95), (sg * 0.34, 0.31, 1.50), (sg * 0.05, 0.33, 2.15)], 0.030, galv, _M_STEEL, seg=8)
+        # Carpeted bunk touching the V of the hull
+        sc.box((sg * 0.29, 0.415, -0.42), (0.10, 0.075, 2.55), (0.12, 0.12, 0.13), _M_VINYL, bevel=0.015)
+        for z in (-1.45, -0.15, 0.70):
+            sc.tube([(sg * 0.29, 0.30, z), (sg * 0.29, 0.39, z)], 0.018, galv, _M_STEEL, seg=6)
+        # Wheel, hub, curved mudguard with stays
+        sc.wheel((sg * 0.80, 0.275, -0.15), 0.275, 0.165, (0.05, 0.05, 0.055), _M_RUBBER, galv, _M_CHROME)
+        rings = []
+        for k in range(13):
+            a = math.radians(-82.0 + 164.0 * k / 12.0)
+            ca, sa = math.cos(a), math.sin(a)
+            rings.append([(sg * x, 0.275 + r * ca, -0.15 + r * sa) for x, r in ((0.70, 0.325), (0.905, 0.325), (0.918, 0.312), (0.905, 0.337), (0.70, 0.337))])
+        sc.loft(rings, galv, _M_STEEL)
+        sc.tube([(sg * 0.47, 0.31, -0.15), (sg * 0.58, 0.46, -0.15), (sg * 0.71, 0.585, -0.15)], 0.014, galv, _M_STEEL, seg=6)
+        # Lights
+        sc.box((sg * 0.62, 0.33, -2.26), (0.20, 0.10, 0.045), black, _M_RUBBER, bevel=0.012)
+        sc.box((sg * 0.62, 0.33, -2.287), (0.17, 0.07, 0.015), (1.0, 1.0, 1.0), _M_RED)
+    for z in (-2.22, -1.45, -0.15, 0.70):
+        sc.tube([(-0.47, 0.30, z), (0.47, 0.30, z)], 0.026, galv, _M_STEEL, seg=8)
+    sc.tube([(-0.72, 0.31, -2.24), (0.72, 0.31, -2.24)], 0.020, galv, _M_STEEL, seg=6)
+    sc.tube([(-0.78, 0.275, -0.15), (0.78, 0.275, -0.15)], 0.028, galv, _M_STEEL, seg=8)
+    sc.box((0.0, 0.33, -2.28), (0.36, 0.09, 0.012), (0.95, 0.95, 0.93), _M_PAINT)
+    # Tongue, coupler, jockey wheel
+    sc.tube([(0.0, 0.33, 0.70), (0.0, 0.34, 2.62)], 0.036, galv, _M_STEEL, seg=8)
+    sc.pod((0.0, 0.35, 2.66), (0.10, 0.10, 0.24), black, _M_RUBBER, n=8, m=5)
+    sc.tube([(0.09, 0.62, 2.36), (0.09, 0.10, 2.36)], 0.022, galv, _M_STEEL, seg=8)
+    sc.wheel((0.09, 0.085, 2.36), 0.085, 0.05, (0.05, 0.05, 0.055), _M_RUBBER, galv, _M_CHROME, seg=12)
+    # Winch post with bow roller, strap to the bow eye
+    sc.tube([(0.0, 0.34, 2.16), (0.0, 0.86, 2.08)], 0.030, galv, _M_STEEL, seg=8)
+    sc.tube([(-0.07, 0.80, 2.045), (0.07, 0.80, 2.045)], 0.040, black, _M_RUBBER, seg=10)
+    sc.pod((0.0, 0.90, 2.10), (0.12, 0.11, 0.12), red, _M_PAINT, n=10, m=6)
+    sc.tube([(0.06, 0.90, 2.10), (0.12, 0.90, 2.10), (0.12, 0.98, 2.13)], 0.008, galv, _M_STEEL, seg=5)
+    sc.box((0.0, 0.885, 2.02), (0.045, 0.006, 0.14), yellow_strap, _M_VINYL, rx=0.1)
+    # Tie-down over the stern platform
+    y_d = JETSKI_KEEL_Y + 0.40
+    strap = [(-0.47, 0.32), (-0.55, 0.62), (-0.555, y_d - 0.02), (-0.50, y_d + 0.025), (0.0, y_d + 0.012), (0.50, y_d + 0.025), (0.555, y_d - 0.02), (0.55, 0.62), (0.47, 0.32)]
+    sc.loft([[(x, y, -0.96 - q) for q in (0.0, 0.05)] + [(x * 0.985, y - 0.008, -0.96 - q) for q in (0.05, 0.0)] for x, y in strap], yellow_strap, _M_VINYL, smooth=False)
+    # Rescue sled: flat foam mat with rope handles, its front on the ski's stern platform
+    rings = []
+    zs = [-2.36, -2.33, -2.26, -2.05, -1.75, -1.45, -1.20, -1.10, -1.04, -1.01]
+    for z in zs:
+        t = (z - zs[0]) / (zs[-1] - zs[0])
+        w = 0.40 * (1.0 - 0.55 * max(0.0, (0.10 - t) / 0.10) ** 2 - 0.45 * max(0.0, (t - 0.88) / 0.12) ** 2)
+        y = 0.80 + 0.05 * max(0.0, (0.15 - t) / 0.15) ** 2
+        rings.append([(w, y - 0.015, z), (w * 0.98, y + 0.03, z), (w * 0.62, y + 0.042, z), (w * 0.12, y + 0.042, z), (-w * 0.12, y + 0.042, z), (-w * 0.62, y + 0.042, z), (-w * 0.98, y + 0.03, z), (-w, y - 0.015, z), (-w * 0.9, y - 0.035, z), (w * 0.9, y - 0.035, z)])
+    sc.loft(rings, lambda i, j: (0.10, 0.10, 0.11) if j in (7, 8, 9, 0, 6) else (0.93, 0.30, 0.06) if j == 3 else yellow_strap, _M_VINYL)
+    for sg in (-1, 1):
+        for z in (-2.10, -1.72, -1.34):
+            sc.tube([(sg * 0.33, 0.835, z - 0.09), (sg * 0.36, 0.885, z - 0.05), (sg * 0.36, 0.885, z + 0.05), (sg * 0.33, 0.835, z + 0.09)], 0.011, black, _M_RUBBER, seg=5)
+        # Stand that carries the sled behind the ski
+        sc.tube([(sg * 0.30, 0.30, -2.18), (sg * 0.30, 0.775, -2.10)], 0.018, galv, _M_STEEL, seg=6)
+    sc.tube([(-0.34, 0.775, -2.10), (0.34, 0.775, -2.10)], 0.018, galv, _M_STEEL, seg=6)
+    return sc
+
+
+yellow_strap = (0.95, 0.70, 0.08)
 
 
 def _add_detailed_wheel(bm, wx, wy, wz, tire_mat_idx, rim_mat_idx, side_sign):
@@ -2026,7 +2423,7 @@ def _apply_vehicle_livery_uvs(veh_bm, uv_l, col_l, tint_rgba, z_min=-2.40, z_max
 def build_surf_vans_and_ramp_carpentry(mats):
     """
     mats: [0:wood, 1:dark_timber, 2:steel, 3:van_cream, 4:glass, 5:tire_trim, 6:chrome,
-           7:board_yellow, 8:board_red, 9:board_teal, 10:van_body_0, 11:van_body_1, 12:van_body_2,
+           7:board_paint, 8:vinyl, 9:board_paint, 10:van_body_0, 11:van_body_1, 12:van_body_2,
            13:headlight, 14:amber_light, 15:taillight_red, 16:plate_white, 17:bumper_grey]
     """
     bm = bmesh.new()
@@ -2266,38 +2663,24 @@ def build_surf_vans_and_ramp_carpentry(mats):
         for rz in (-1.35, -0.15, 1.05):
             _add_box(van_bm, (0.0, rack_y, rz), (1.64, 0.035, 0.045), mat_idx=5)
 
-        # 2 sleek pointed big-wave gun surfboards strapped side-by-side on the rack!
-        _add_big_wave_surfboard(
-            van_bm,
-            cx=-0.34,
-            cy=rack_y + 0.055,
-            cz=0.05,
-            length=2.85,
-            max_width=0.52,
-            thickness=0.075,
-            board_mat_idx=7,
-            stringer_mat_idx=1,
-            fin_mat_idx=5,
-        )
-        _add_big_wave_surfboard(
-            van_bm,
-            cx=0.34,
-            cy=rack_y + 0.055,
-            cz=-0.12,
-            length=2.65,
-            max_width=0.50,
-            thickness=0.072,
-            board_mat_idx=8 + (idx % 2),
-            stringer_mat_idx=1,
-            fin_mat_idx=5,
-        )
         # Black surf-rack tie-down straps wrapping over the boards at front & rear crossbars
         for rz in (-0.85, 0.65):
             for bx in (-0.34, 0.34):
-                _add_box(van_bm, (bx, rack_y + 0.085, rz), (0.50, 0.022, 0.04), mat_idx=5)
+                _add_box(van_bm, (bx, rack_y + 0.098, rz), (0.56, 0.008, 0.035), mat_idx=5)
 
         # Apply crisp automotive livery UVs & vertex tint in local coordinates BEFORE world transform!
         _apply_vehicle_livery_uvs(van_bm, van_uv, van_col, spec["van_color"], z_min=-2.40, z_max=2.45, y_min=0.32, y_max=2.04)
+
+        # Surfboards: two strapped deck-down on the roof rack (fins up), a quiver leaning on the road side
+        for bx, z0, b_spec in ((-0.34, -1.42, ROOF_BOARDS[idx][0]), (0.34, -1.20, ROOF_BOARDS[idx][1])):
+            r_sc = _board_mesh(*b_spec)
+            y_lift = rack_y + 0.018 + max(p[1] for p in r_sc.v if 0.25 < p[2] / b_spec[1] < 0.75)
+            r_sc.emit(van_bm, lambda p, bx=bx, z0=z0, y_lift=y_lift: (bx - p[0], y_lift - p[1], z0 + p[2]))
+        side_in = -spec["side"]
+        van_pitch = math.atan2(float(evaluate_road_base_y(vz - 1.5)) - float(evaluate_road_base_y(vz + 1.5)), 3.0)
+        for kind, b_l, b_w, b_t, b_c, b_a, b_d, pad, deck_out, z_foot, roll in QUIVER_SPECS[idx]:
+            q_sc = _board_mesh(kind, b_l, b_w, b_t, b_c, b_a, b_d, pad)
+            _lean_board_on_van(van_bm, q_sc, side_in, z_foot, 0.20, roll - 0.45 * van_pitch, deck_out)
 
         # Exact local road downhill slope at van's Z so all 4 tires sit 100% flush on the concrete!
         # In Blender coords (by = -tz, bz = ty), positive X-rotation pitches the +tz (-by) front nose DOWNHILL!
@@ -2499,8 +2882,6 @@ def build_surf_vans_and_ramp_carpentry(mats):
         _add_box(tr_bm, (side_s * (tr_hw + 0.04), tr_bed_h + 0.24, -1.025), (0.09, 0.04, 3.32), mat_idx=2)
     # Open fold-down rear tailgate hinged horizontally at rear edge (local z: -2.65 .. -3.10)
     _add_box(tr_bm, (0.0, tr_bed_h - 0.08, -2.86), (tr_hw * 2.0, 0.08, 0.44), rot_euler=(-0.18, 0.0, 0.0), mat_idx=18)
-    # Yellow big-wave surfboard strapped cleanly to the OUTSIDE right side rail of the flatbed (100% clear of the ramp planks!)
-    _add_big_wave_surfboard(tr_bm, tr_hw + 0.18, tr_bed_h + 0.06, -1.05, 2.45, 0.14, 0.42, 7, 1, 5)
 
     # 4. 4 Detailed Multi-Piece Wheels tucked cleanly inside dark recessed wheel wells + front fender flares!
     for side_s in (-1, 1):
@@ -2509,6 +2890,13 @@ def build_surf_vans_and_ramp_carpentry(mats):
             _add_detailed_wheel(tr_bm, side_s * 0.94, 0.37, wz, tire_mat_idx=5, rim_mat_idx=6, side_sign=side_s)
 
     _apply_vehicle_livery_uvs(tr_bm, tr_uv, tr_col, (0.18, 0.38, 0.54, 1.0), z_min=-2.70, z_max=2.75, y_min=0.40, y_max=2.04)
+
+    # Big-wave gun strapped on edge to the outside of the right side rail, deck to the rail, fins outwards
+    gun = _board_mesh("gun", 2.45, 0.52, 0.066, (0.96, 0.74, 0.18), (0.78, 0.14, 0.10), "stripe")
+    x_rail = tr_hw + 0.092 + max(p[1] for p in gun.v if 0.2 < p[2] / 2.45 < 0.72)
+    gun.emit(tr_bm, lambda p: (x_rail - p[1], tr_bed_h + 0.07 + p[0], -2.35 + p[2]))
+    for sz in (-1.75, -0.45):
+        _add_box(tr_bm, (tr_hw + 0.172, tr_bed_h + 0.07, sz), (0.008, 0.56, 0.04), mat_idx=5)
 
     tr_xform = (
         Matrix.Translation(Vector(_to_blender(tr_x, tr_y, tr_z)))
@@ -2594,21 +2982,6 @@ def build_surf_vans_and_ramp_carpentry(mats):
     for v_idx, spec in enumerate(PULLOUT_SPECS):
         vx, vz, vyaw = spec["van_x"], spec["van_z"], spec["van_yaw"]
         _add_contact_shadow(vx, vz, 0.96, 2.22, yaw=vyaw)
-        # Surfboard Quiver: 2-3 colorful big-wave gun surfboards leaning casually against the roadside flank of each van!
-        side_in = -spec["side"]  # face toward road
-        vy_ground = float(evaluate_road_base_y(vz))
-        quiver_mats = [7, 8, 9]
-        for q_i in range(3 if v_idx == 0 else 2):
-            qz = vz - 0.55 + q_i * 0.52
-            qy_g = float(evaluate_road_base_y(qz))
-            qx = vx + side_in * (1.02 + 0.06 * q_i)
-            bh = 2.55 + 0.18 * (q_i % 2)
-            # Leaning ~16 deg inward against the van body!
-            lean_z = -side_in * 0.27
-            _add_box(bm, (qx, qy_g + bh * 0.47, qz), (0.065, bh, 0.44), rot_euler=(0.04 * (q_i - 1), vyaw + 0.10 * q_i, lean_z), mat_idx=quiver_mats[(v_idx + q_i) % 3])
-            # Center stringer fin detail
-            _add_box(bm, (qx + side_in * 0.04, qy_g + 0.35, qz), (0.14, 0.20, 0.02), rot_euler=(0.0, vyaw, lean_z), mat_idx=17)
-
     # Contact shadow under Road-Parked Surf Pickup Truck
     _add_contact_shadow(tr_x, tr_z, 0.98, 2.55, yaw=0.0)
 
@@ -2665,35 +3038,19 @@ def build_surf_vans_and_ramp_carpentry(mats):
     _build_planar_wedge(jx_c, jh_w, jt0, 0.0, jt1, jth)
     _build_planar_wedge(jx_c, jh_w, jl0, jlh, jl1, 0.0)
 
-    # Detailed 2-Wheel Galvanized Boat Trailer + Rescue Orange/Yellow Big-Wave Jet-Ski + Rescue Sled!
+    # Two-wheel boat trailer with the rescue jet ski, built as one rigid group on the slope
     jy_g = float(evaluate_road_base_y(jtz))
     j_pitch = math.atan2(float(evaluate_road_base_y(jtz - 2.0)) - float(evaluate_road_base_y(jtz + 2.0)), 4.0)
-    _add_contact_shadow(jx_c, jtz, 0.95, 2.25, yaw=0.0)
-    # Trailer galvanized steel frame rails, axle, A-frame tongue & winch post
-    _add_box(bm, (jx_c, jy_g + 0.34, jtz), (1.42, 0.07, 0.08), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
-    for side_t in (-1, 1):
-        _add_box(bm, (jx_c + side_t * 0.56, jy_g + 0.38, jtz - 0.10), (0.07, 0.08, 3.60), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
-        # Trailer wheels (rubber tire + galvanized dish rim + mudguard fender)
-        wx_t = jx_c + side_t * 0.80
-        _add_cylinder(bm, (wx_t, jy_g + 0.29, jtz - 0.15), 0.29, 0.29, 0.18, segments=16, rot_euler=(0.0, 0.0, math.pi * 0.5), mat_idx=5)
-        _add_cylinder(bm, (wx_t + side_t * 0.03, jy_g + 0.29, jtz - 0.15), 0.16, 0.16, 0.15, segments=12, rot_euler=(0.0, 0.0, math.pi * 0.5), mat_idx=6)
-        _add_box(bm, (wx_t, jy_g + 0.62, jtz - 0.15), (0.22, 0.04, 0.66), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
-    # Trailer tongue + hitch coupler + bow winch post
-    _add_box(bm, (jx_c, jy_g + 0.36, jtz + 2.10), (0.10, 0.08, 1.35), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=2)
-    _add_box(bm, (jx_c, jy_g + 0.66, jtz + 1.55), (0.08, 0.65, 0.08), rot_euler=(j_pitch - 0.25, 0.0, 0.0), mat_idx=2)
-    # Rescue Jet-Ski lower hull (dark matte charcoal) & upper rescue-orange/yellow deck
-    _add_box(bm, (jx_c, jy_g + 0.58, jtz + 0.25), (1.06, 0.30, 2.75), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=17)
-    _add_box(bm, (jx_c, jy_g + 0.78, jtz + 0.35), (1.00, 0.24, 2.55), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=20)
-    # Tapered bow nose cone (rescue orange + bright rescue yellow hood stripe!)
-    _add_box(bm, (jx_c, jy_g + 0.74, jtz + 1.65), (0.72, 0.22, 0.58), rot_euler=(j_pitch + 0.12, 0.0, 0.0), mat_idx=20)
-    _add_box(bm, (jx_c, jy_g + 0.92, jtz + 0.85), (0.48, 0.14, 1.05), rot_euler=(j_pitch + 0.16, 0.0, 0.0), mat_idx=7)
-    # Padded dark saddle seat + steering column + handlebars
-    _add_box(bm, (jx_c, jy_g + 0.96, jtz - 0.15), (0.40, 0.20, 1.12), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=5)
-    _add_box(bm, (jx_c, jy_g + 1.08, jtz + 0.65), (0.14, 0.30, 0.14), rot_euler=(j_pitch - 0.30, 0.0, 0.0), mat_idx=17)
-    _add_box(bm, (jx_c, jy_g + 1.18, jtz + 0.60), (0.76, 0.05, 0.05), rot_euler=(0.0, 0.0, 0.0), mat_idx=5)
-    # Rear Big-Wave Rescue Sled strapped cleanly to the stern (black base + bright rescue-yellow foam pad!)
-    _add_box(bm, (jx_c, jy_g + 0.56, jtz - 1.65), (0.94, 0.10, 1.45), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=5)
-    _add_box(bm, (jx_c, jy_g + 0.63, jtz - 1.65), (0.82, 0.06, 1.32), rot_euler=(j_pitch, 0.0, 0.0), mat_idx=7)
+    _add_contact_shadow(jx_c, jtz, 0.80, 1.95, yaw=0.0)
+    cp, sp = math.cos(j_pitch), math.sin(j_pitch)
+
+    def _on_trailer(p):  # rigid group -> road coordinates, nose down the hill
+        return (jx_c + p[0], jy_g + p[1] * cp - p[2] * sp, jtz + p[2] * cp + p[1] * sp)
+
+    trailer = _boat_trailer()
+    trailer.emit(bm, _on_trailer)
+    ski = _jet_ski()
+    ski.emit(bm, lambda p: _on_trailer((p[0], p[1] + JETSKI_KEEL_Y, p[2] + JETSKI_STERN_Z)))
 
     # ------------------------------------------------------------------
     # Wave 2 (#139): Cliffside Sky-Deck High-Line ("SKYLINE TRANSFER!")
@@ -3104,794 +3461,662 @@ def build_forte_sao_miguel(mats):
 #    Automatic Slope (Normal.Z) + Height (Position.Z) Poly Haven PBR Blending,
 #    Triplanar UVs & Praia do Norte Beach
 # ---------------------------------------------------------------------------
-def _apply_triplanar_and_slope_blend(bm, uv_layer, col_layer, beach_fn=None, path_fn=None, rock_uv_scale=0.16, grass_uv_scale=0.18):
+# ---------------------------------------------------------------------------
+# 4. The headland: limestone cliffs, outcrops, rock arch, sea stacks, boulders, soil and coastal plants
+#
+#    Every surface is modelled finely, shaped by one rock function (strata, joints, weathering) and then reduced
+#    with a Decimate modifier, so the vertices end up on the edges. All of it - and the rock walls of the riding
+#    terrain - shares Nazare_Cliff_Mat: ImGefildeScene.ts projects stone and soil textures from world space, so
+#    there are no UVs, and parts that overlap look like one surface. Vertex colours carry the look:
+#      rgb = colour of the ground (stone, ochre soil or green), alpha = 0 stone .. 1 soil / plants
+# ---------------------------------------------------------------------------
+HEADLAND_MESHES = ("Nazare_Cliffs_And_Beach", "Nazare_Cliff_Outcrops", "Nazare_Scattered_Boulders", "Nazare_Plant_Points")
+
+
+def _hash3(ix, iy, iz, seed):
+    n = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1442695041) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+
+def _noise3(p, seed=0):
+    i = np.floor(p).astype(np.int64)
+    f = p - i
+    u = f * f * (3.0 - 2.0 * f)
+    out = 0.0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                w = (u[..., 0] if dx else 1 - u[..., 0]) * (u[..., 1] if dy else 1 - u[..., 1]) * (u[..., 2] if dz else 1 - u[..., 2])
+                out = out + w * _hash3(i[..., 0] + dx, i[..., 1] + dy, i[..., 2] + dz, seed)
+    return out
+
+
+def _fbm3(p, octaves=4, seed=0):
+    """Fractal noise around 0.5."""
+    val, amp, norm = 0.0, 1.0, 0.0
+    for o in range(octaves):
+        val = val + amp * _noise3(p * 2.03**o + 17.3 * o, seed + 31 * o)
+        norm += amp
+        amp *= 0.5
+    return val / norm
+
+
+def _cells3(p, seed=0):
+    """Voronoi cells: distance to the cell border (F2 - F1), distance to the centre, random value per cell."""
+    i = np.floor(p).astype(np.int64)
+    f = p - i
+    d1, d2, rnd = np.full(p.shape[:-1], 9.0), np.full(p.shape[:-1], 9.0), np.zeros(p.shape[:-1])
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                c = (i[..., 0] + dx, i[..., 1] + dy, i[..., 2] + dz)
+                dist = np.sqrt(
+                    (dx + 0.1 + 0.8 * _hash3(*c, seed) - f[..., 0]) ** 2
+                    + (dy + 0.1 + 0.8 * _hash3(*c, seed + 7) - f[..., 1]) ** 2
+                    + (dz + 0.1 + 0.8 * _hash3(*c, seed + 13) - f[..., 2]) ** 2
+                )
+                near = dist < d1
+                d2 = np.where(near, d1, np.minimum(d2, dist))
+                rnd = np.where(near, _hash3(*c, seed + 29), rnd)
+                d1 = np.where(near, dist, d1)
+    return d2 - d1, d1, rnd
+
+
+def _mesh_normals(p, quads):
+    """Smooth vertex normals of a quad / triangle array."""
+    n = np.zeros_like(p)
+    a, b, c = p[quads[:, 0]], p[quads[:, 1]], p[quads[:, 2]]
+    fn = np.cross(b - a, (p[quads[:, 3]] if quads.shape[1] == 4 else c) - a)
+    for k in range(quads.shape[1]):
+        np.add.at(n, quads[:, k], fn)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def _grid_normal_y(yy, xs, zs):
+    gz, gx = np.gradient(yy, zs, xs)
+    return 1.0 / np.sqrt(1.0 + gx * gx + gz * gz)
+
+
+def shape_rock(p, n, amount=1.0):
     """
-    True Step-2 automatic Slope (Normal.Z) + Height (Position.Z) material blending & triplanar UVs:
-      - mat 0: Craggy stratified limestone rock (Poly Haven `cliff_side` PBR) on steep faces (Normal.Z < 0.74)
-      - mat 1: Portuguese coastal grass/moss & red-ochre soil (Poly Haven `sparse_grass` PBR) on flatter ledges (Normal.Z >= 0.74 & Position.Z > -3.2)
-      - mat 2: Praia do Norte beach sand (optional, when beach_fn returns True)
-    Triplanar/box-projected UVs guarantee ZERO texture stretching on vertical cliff walls!
+    Weather a stone surface: horizontal beds of different hardness, vertical joints, broken blocks and pitting.
+    p, n = positions and normals (N, 3), Three.js axes. Returns the new positions and how deep in a crack each is.
     """
-    bm.normal_update()
-    for f in bm.faces:
-        nrm = f.normal
-        # Average world-space position in Three.js coordinates: tx = bx, ty = bz, tz = -by
-        n_v = float(len(f.verts))
-        cx = sum(v.co.x for v in f.verts) / n_v
-        cy_b = sum(v.co.y for v in f.verts) / n_v
-        cz_b = sum(v.co.z for v in f.verts) / n_v  # Three.js Y (elevation)
-        tz = -cy_b
-
-        is_sand = bool(beach_fn(cx, cz_b, tz)) if beach_fn is not None else False
-        if is_sand:
-            f.material_index = 2
-            for loop in f.loops:
-                co = loop.vert.co
-                loop[uv_layer].uv = (co.x * 0.08, co.y * 0.08)
-                loop[col_layer] = (0.94, 0.90, 0.82, 1.0)
-            continue
-
-        # Organic jagged transition threshold so rock-to-grass line looks 100% natural
-        org = (
-            math.sin(cx * 0.23 + tz * 0.19) * 0.5
-            + math.cos(cx * 0.51 - tz * 0.43 + cz_b * 0.35) * 0.5
-        )
-        nz = float(nrm.z)  # Blender Z-up normal component (1.0 = flat, 0.0 = vertical cliff)
-        height_ok = cz_b > (-3.2 + 1.4 * org)
-        slope_thresh = 0.73 + 0.055 * org
-        is_grass = height_ok and (nz >= slope_thresh)
-
-        pm = float(path_fn(cx, tz)) if path_fn is not None else 0.0
-
-        if is_grass:
-            f.material_index = 1
-            # Smooth transition tint right near rock boundary + warm Portuguese ochre soil on footpaths
-            edge_t = max(0.0, min(1.0, (nz - slope_thresh) / 0.14))
-            for loop in f.loops:
-                co = loop.vert.co
-                # Top-down planar UVs on flatter ledges -> crisp zero-stretch coastal grass & soil!
-                loop[uv_layer].uv = (co.x * grass_uv_scale, co.y * grass_uv_scale)
-                # Blend dusty coastal ochre at rock lip -> rich dark-olive coastal grass on upper ledges
-                r_c = (0.86 + 0.10 * edge_t) * (1.0 - 0.35 * pm) + 1.05 * (0.35 * pm)
-                g_c = (0.84 + 0.14 * edge_t) * (1.0 - 0.35 * pm) + 0.86 * (0.35 * pm)
-                b_c = (0.76 + 0.08 * edge_t) * (1.0 - 0.35 * pm) + 0.64 * (0.35 * pm)
-                loop[col_layer] = (min(1.0, r_c), min(1.0, g_c), min(1.0, b_c), 1.0)
-        else:
-            f.material_index = 0
-            # Crevice darkening + subtle mossy-ochre weathering right below the grass transition
-            moss_edge = max(0.0, min(1.0, (nz - 0.58) / 0.16)) if height_ok else 0.0
-            ao = 0.76 + 0.24 * max(0.0, min(1.0, nz * 0.65 + 0.42))
-            for loop in f.loops:
-                co = loop.vert.co
-                # True Triplanar / Box-Projected UVs: steep vertical rock faces align strata horizontally (co.z)!
-                if abs(nrm.z) > 0.72:
-                    loop[uv_layer].uv = (co.x * rock_uv_scale, co.y * rock_uv_scale)
-                elif abs(nrm.x) > abs(nrm.y):
-                    loop[uv_layer].uv = (co.y * rock_uv_scale, co.z * (rock_uv_scale * 1.15))
-                else:
-                    loop[uv_layer].uv = (co.x * rock_uv_scale, co.z * (rock_uv_scale * 1.15))
-
-                r_c = ao * (1.00 - 0.18 * moss_edge)
-                g_c = ao * (0.98 - 0.08 * moss_edge)
-                b_c = ao * (0.94 - 0.22 * moss_edge)
-                loop[col_layer] = (r_c, g_c, b_c, 1.0)
+    amount = np.broadcast_to(np.asarray(amount, dtype=np.float64), p.shape[:1])
+    warp = (_fbm3(p * 0.11, 2, 5) - 0.5) * 2.6
+    bed = (p[:, 1] + warp) / 0.95
+    k = np.floor(bed).astype(np.int64)
+    f = bed - k
+    lay0, lay1 = _hash3(k, k * 0, k * 0, 3), _hash3(k + 1, k * 0, k * 0, 3)
+    hard = _lerp(lay0, lay1, smooth3((f - 0.78) / 0.22))
+    groove = np.exp(-(((f - 0.88) / 0.075) ** 2)) * _hash3(k, k * 0 + 1, k * 0, 9)
+    q = p * np.array([0.46, 0.62, 0.46]) + (_fbm3(p * 0.6, 2, 23)[:, None] - 0.5) * 0.7
+    border, _, block = _cells3(q, 41)
+    joint = np.exp(-border / 0.055)
+    flat = n * np.array([1.0, 0.15, 1.0])  # beds stick out sideways
+    side = np.linalg.norm(flat, axis=1)
+    big = _fbm3(p * 0.33, 3, 61) - 0.5
+    fine = _fbm3(p * 1.7, 2, 71) - 0.5
+    out = (hard - 0.5) * 0.75 * side - groove * 0.20 * side + (block - 0.5) * 0.42 - joint * 0.26 + big * 1.1 + fine * 0.22
+    return p + flat * (amount * out)[:, None], np.clip(joint * 0.75 + groove * 0.8, 0.0, 1.0)
 
 
-def build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat):
-    """
-    Build heavily subdivided, genuinely 3D-displaced craggy Nazaré promontory cliffs
-    (multi-octave ridged multifractal + Voronoi cellular fractures + stepped limestone strata
-    + horizontal overhang displacement on steep faces) plunging down to Praia do Norte beach.
-    Strictly flush/clear of the skateable LiDAR corridor!
-    """
-    # Non-uniform high-density grid covering the extended 160m steeper Estrada do Farol corridor (-175..+125)
+# Places that must stay free of raised plant cover: (side, s0, s1, d0, d1)
+def _open_ground(d, s):
+    """1 where plants may grow, 0 on pavements, behind vans and ramps, around the house and the boats."""
+    ad, east = np.abs(d), d > 0
+    keep = np.ones_like(d, dtype=np.float64)
+
+    def block(mask_side, s0, s1, d0, d1, soft=0.9):
+        nonlocal keep
+        out = np.maximum(np.maximum(s0 - s, s - s1), np.maximum(d0 - ad, ad - d1))
+        keep = keep * np.where(mask_side, np.clip(out / soft, 0.0, 1.0), 1.0)
+
+    for sp in PULLOUT_SPECS:
+        block(east == (sp["side"] > 0), sp["z_center"] - 5.0, sp["z_center"] + 5.0, 0.0, 13.7)
+    for qp in QUARTERPIPE_SPECS:
+        block(east == (qp["side"] > 0), qp["z_center"] - 0.5 * qp["length"], qp["z_center"] + 0.5 * qp["length"], 0.0, 10.7, 0.5)
+    block(~east, -113.5, -92.5, 0.0, 18.4)
+    block(east, 5.2, 11.4, 12.6, 16.6)  # fishing boat
+    block(~east, -200.0, 26.0, 0.0, 11.0, 0.5)  # parapet and sky-deck
+    return keep
+
+
+def _trail(d, s):
+    """Worn footpaths: one along the road, one winding up the hill."""
+    p1 = np.abs(d - (15.0 + 1.3 * np.sin(s * 0.085 + 0.7) + 0.6 * np.sin(s * 0.23)))
+    p2 = np.abs(np.sin(s * 0.055 + np.cos(d * 0.04) * 1.6) * 9.0 + (d - 27.0))
+    return np.maximum(np.exp(-((p1 / 0.55) ** 2)), np.exp(-((p2 / 0.7) ** 2)))
+
+
+def plant_cover(d, s):
+    """0 bare soil .. 1 closed carpet of plants."""
+    big = _fbm_2d(d * 0.10 + 31.0, s * 0.10 + 7.0, 3, 811) / 0.875
+    small = _fbm_2d(d * 0.52 + 3.0, s * 0.52 + 71.0, 3, 823) / 0.875
+    edge = np.maximum(np.abs(d) - 10.4, 0.0)
+    v = 0.62 * big + 0.38 * small + 0.16 - 0.16 * np.exp(-edge / 1.6)
+    return smooth3((v - 0.45) / 0.11) * (1.0 - 0.95 * _trail(d, s))
+
+
+def _srgb(*c):
+    return np.array(c, dtype=np.float64)
+
+
+def headland_paint(p, ny, crack=None):
+    """Vertex colour (sRGB, alpha = soil / plant share) from position (road coordinates) and steepness."""
+    d, y, s = p[..., 0], p[..., 1], p[..., 2]
+    ny = np.asarray(ny)
+    mix = lambda a, b, t: a + (b - a) * np.clip(t, 0.0, 1.0)[..., None]
+    n1 = _fbm_2d(d * 0.06 + 5.0, s * 0.06 + 1.0, 3, 901) / 0.875
+    n2 = _fbm_2d(d * 0.21 + y * 0.13, s * 0.21 - 4.0, 3, 907) / 0.875
+    n3 = _fbm_2d(d * 0.75, s * 0.75 + y * 0.4, 2, 911) / 0.75
+    # Stone: warm ochre to grey limestone in beds, lichen on ledges, wet and dark at the sea
+    bed = _fbm_2d(y * 0.55 + n1 * 2.0, d * 0.012 + s * 0.012, 3, 919) / 0.875
+    stone = mix(_srgb(0.66, 0.58, 0.47), _srgb(0.66, 0.49, 0.33), (bed - 0.44) * 5.0)
+    stone = mix(stone, _srgb(0.55, 0.54, 0.51), (n2 - 0.50) * 4.5)
+    stone = mix(stone, _srgb(0.62, 0.57, 0.36), (ny - 0.45) * 1.2 * np.clip((n3 - 0.46) * 5.0, 0.0, 1.0))
+    wet = smooth3((OCEAN_Y + 5.5 + 2.5 * n2 - y) / 3.0)
+    stone = stone * (1.0 - 0.55 * wet)[..., None]
+    if crack is not None:
+        stone = stone * (1.0 - 0.62 * crack)[..., None]
+    # Soil and plants
+    cover = plant_cover(d, s)
+    soil = mix(_srgb(0.63, 0.48, 0.34), _srgb(0.57, 0.39, 0.26), (n2 - 0.40) * 4.0)
+    green = mix(_srgb(0.36, 0.39, 0.19), _srgb(0.43, 0.39, 0.22), (n1 - 0.44) * 6.0)
+    green = mix(green, _srgb(0.28, 0.32, 0.16), (n3 - 0.50) * 4.0)
+    green = mix(green, _srgb(0.42, 0.33, 0.19), (n2 - 0.56) * 6.0)
+    ground = mix(soil, _srgb(0.58, 0.51, 0.31), cover * 2.2)
+    ground = mix(ground, green, (cover - 0.40) * 2.4)
+    # Beach
+    beach = smooth3((-44.0 - d) / 14.0) * (1.0 - smooth3((s - 55.0) / 35.0)) * smooth3((OCEAN_Y + 4.2 - y) / 1.2)
+    ground = mix(ground, _srgb(0.80, 0.72, 0.58), beach)
+    # Stone where it is steep, with a ragged border
+    share = smooth3((ny + 0.16 * (n3 - 0.5) + 0.10 * (n2 - 0.5) - 0.63) / 0.13) * smooth3((y - OCEAN_Y - 9.0 - 4.0 * n1) / 3.0)
+    share = np.maximum(share, beach)
+    if crack is not None:
+        share = share * (1.0 - 0.3 * crack)
+    return np.concatenate([np.clip(mix(stone * 1.12, ground, share), 0.0, 1.0), share[..., None]], axis=-1)
+
+
+def _headland_part(p, faces, crack=None, keep=None):
+    """Fine Blender mesh with painted vertices; keep = per vertex resistance against the reduction (0..1)."""
+    n = _mesh_normals(p, faces)
+    me = bpy.data.meshes.new("part")
+    me.from_pydata(np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1).tolist(), [], faces.tolist())
+    col = headland_paint(p, n[:, 1], crack)
+    ca = me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="POINT")
+    lin = np.concatenate([np.where(col[:, :3] > 0.04045, ((col[:, :3] + 0.055) / 1.055) ** 2.4, col[:, :3] / 12.92), col[:, 3:]], axis=1)
+    ca.data.foreach_set("color", lin.astype(np.float32).ravel())
+    ob = bpy.data.objects.new("part", me)
+    bpy.context.collection.objects.link(ob)
+    if keep is not None:
+        vg = ob.vertex_groups.new(name="keep")
+        lv = np.rint(np.clip(keep, 0.0, 1.0) * 10).astype(int)
+        for w in range(11):
+            idx = np.nonzero(lv == w)[0]
+            if len(idx):
+                vg.add(idx.tolist(), w / 10.0, "REPLACE")
+    return ob
+
+
+def _reduce(ob, tris):
+    """Decimate to about this many triangles, keeping the vertices on the edges of the rock."""
+    have = sum(len(f.vertices) - 2 for f in ob.data.polygons)
+    if have > tris:
+        mod = ob.modifiers.new("dec", "DECIMATE")
+        mod.ratio = tris / have
+        mod.use_collapse_triangulate = True
+        if ob.vertex_groups:
+            mod.vertex_group, mod.invert_vertex_group, mod.vertex_group_factor = "keep", True, 1.0
+        me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        old = ob.data
+        ob.modifiers.clear()
+        ob.vertex_groups.clear()
+        ob.data = me
+        bpy.data.meshes.remove(old)
+    return ob
+
+
+def _join_parts(parts, name, mat):
+    """Merge parts into one smooth-shaded object; only real breaks stay sharp."""
+    bm = bmesh.new()
+    for ob in parts:
+        bm.from_mesh(ob.data)
+        me = ob.data
+        bpy.data.objects.remove(ob, do_unlink=True)
+        bpy.data.meshes.remove(me)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.validate()
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    me.set_sharp_from_angle(angle=math.radians(58.0))
+    return _create_obj(name, me, [mat])
+
+
+def _ico(subdiv):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=1.0)
+    v = np.array([(q.co.x, q.co.z, -q.co.y) for q in bm.verts])
+    f = np.array([[q.index for q in fc.verts] for fc in bm.faces])
+    bm.free()
+    return v, f
+
+
+def _headland_grid():
+    """Cliffs, hill, beach and the raised plant cover beside the road as one displaced height grid."""
     xs = np.concatenate([
-        np.linspace(-145.0, -56.0, 12, endpoint=False),
-        np.linspace(-56.0, 66.0, 68, endpoint=False),
-        np.linspace(66.0, 145.0, 12),
+        np.linspace(-145.0, -62.0, 14, endpoint=False), np.linspace(-62.0, -44.0, 24, endpoint=False),
+        np.linspace(-44.0, -10.5, 84, endpoint=False), np.linspace(-10.5, 10.5, 12, endpoint=False),
+        np.linspace(10.5, 34.0, 59, endpoint=False), np.linspace(34.0, 66.0, 44, endpoint=False), np.linspace(66.0, 145.0, 16),
     ])
     zs = np.concatenate([
-        np.linspace(-175.0, -122.0, 12, endpoint=False),
-        np.linspace(-122.0, 96.0, 104, endpoint=False),
-        np.linspace(96.0, 125.0, 8),
+        np.linspace(-175.0, -124.0, 26, endpoint=False), np.linspace(-124.0, 58.0, 440, endpoint=False),
+        np.linspace(58.0, 98.0, 60, endpoint=False), np.linspace(98.0, 125.0, 10),
     ])
-    # Grid lines exactly on the edge of the skateable terrain (and just inside it), so no slit opens there
-    xs = np.unique(np.concatenate([xs, [LIDAR_MIN_X, LIDAR_MIN_X + 0.4, LIDAR_MAX_X - 0.4, LIDAR_MAX_X]]))
-    zs = np.unique(np.concatenate([zs, [LIDAR_MIN_Z, LIDAR_MIN_Z + 0.4]]))
+    xs = np.unique(np.concatenate([xs, [LIDAR_MIN_X, LIDAR_MAX_X]]))
+    zs = np.unique(np.concatenate([zs, [LIDAR_MIN_Z]]))
     nx, nz = len(xs), len(zs)
     XX, ZZ = np.meshgrid(xs, zs)
+    aX = np.abs(XX)
 
-    dx_out = np.maximum(np.maximum(LIDAR_MIN_X - XX, XX - LIDAR_MAX_X), 0.0)
+    dx_out = np.maximum(aX - LIDAR_MAX_X, 0.0)
     dz_out = np.maximum(np.maximum(LIDAR_MIN_Z - ZZ, ZZ - LIDAR_MAX_Z), 0.0)
     d_out = np.hypot(dx_out, dz_out)
-
-    cx = np.clip(XX, LIDAR_MIN_X, LIDAR_MAX_X)
-    cz = np.clip(ZZ, LIDAR_MIN_Z, LIDAR_MAX_Z)
-    edge_y = evaluate_surface_height(cx, cz)
+    _, det = evaluate_surface_details(np.clip(XX, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(ZZ, LIDAR_MIN_Z, LIDAR_MAX_Z))
+    edge_y = det["y_base_terrain"]
 
     west_drop = smoothstep5((-18.0 - XX) / 22.0)
     fort_support = 1.0 - smoothstep5((np.hypot(XX * 0.9, ZZ - 66.0) - 16.0) / 14.0)
     south_drop = smoothstep5((ZZ - 48.0) / 20.0) * (1.0 - 0.85 * fort_support)
     cliff_drop = np.maximum(west_drop, south_drop)
-
     east_hill = smoothstep5((XX - 18.0) / 48.0) * (1.0 - smoothstep5((ZZ - 34.0) / 34.0))
     north_hill = smoothstep5((-114.0 - ZZ) / 46.0) * (1.0 - west_drop)
-
     beach_mask = smoothstep5((-44.0 - XX) / 14.0) * (1.0 - smoothstep5((ZZ - 55.0) / 35.0))
     beach_y = OCEAN_Y + 2.6 * (1.0 - smoothstep5((-48.0 - XX) / 55.0)) - 1.2 * smoothstep5((-95.0 - XX) / 25.0)
 
-    # Base macro headland silhouette
-    base_y = (
-        edge_y * (1.0 - cliff_drop)
-        + (OCEAN_Y - 2.2) * cliff_drop
-        + 21.5 * east_hill
-        + 13.5 * north_hill
-    )
+    y = edge_y * (1.0 - cliff_drop) + (OCEAN_Y - 2.2) * cliff_drop + 21.5 * east_hill + 13.5 * north_hill
 
-    # Multi-octave craggy 3D rock displacement (ZERO inside/at LiDAR seam, zero on beach!)
-    rock_disp_mask = smoothstep5(d_out / 3.8) * (1.0 - beach_mask)
-    ridged_macro = _ridged_fbm_2d(XX * 0.036 + 7.2, ZZ * 0.036 + 4.1, octaves=4, seed=71)
-    ridged_detail = _ridged_fbm_2d(XX * 0.125 + 19.3, ZZ * 0.125 - 8.4, octaves=3, seed=137)
-    vor_edge, vor_cell = _voronoi_fracture_2d(XX * 0.085 + 3.1, ZZ * 0.085 - 2.7, seed=211)
-    # Sharp fracture crevices where vor_edge is small, angular lifted blocks inside cells
-    crag_y = (
-        (ridged_macro - 0.42) * 7.2
-        + (ridged_detail - 0.46) * 2.4
-        + (np.clip(vor_edge * 2.2, 0.0, 1.0) - 0.52) * 1.9
-    ) * rock_disp_mask
+    # Rounded, uneven slopes; craggier towards the sea
+    free = smoothstep5(d_out / 4.5) * (1.0 - beach_mask)
+    crag = np.clip(cliff_drop * 1.6, 0.0, 1.0)
+    swell = (_fbm_2d(XX * 0.045 + 7.2, ZZ * 0.045 + 4.1, 3, 71) - 0.44) * 9.0 + (_fbm_2d(XX * 0.17, ZZ * 0.17, 3, 73) - 0.44) * 2.2
+    ridge = (_ridged_fbm_2d(XX * 0.036 + 7.2, ZZ * 0.036 + 4.1, octaves=4, seed=71) - 0.42) * 7.2
+    y = y + free * (swell * (1.0 - 0.6 * crag) + ridge * crag)
 
-    cliff_y = base_y + crag_y
+    # Bands of bedrock breaking out of the slope: treads and risers instead of an even grade
+    exposed = np.maximum(crag, smooth3((_fbm_2d(XX * 0.035 + 2.0, ZZ * 0.055 + 9.0, 3, 79) / 0.875 - 0.56) / 0.10))
+    step = 3.3
+    yw = (y + (_fbm_2d(XX * 0.05 + 1.5, ZZ * 0.05 - 2.0, 2, 91) - 0.37) * 3.5) / step
+    fr = yw - np.floor(yw)
+    y = y + (smooth3((fr - 0.42) / 0.42) - fr) * step * 0.85 * exposed * free
+    y = y * (1.0 - beach_mask) + np.maximum(y, beach_y) * beach_mask
 
-    # Stratified sedimentary limestone terracing (crisp horizontal ledges & rock shelves!)
-    strata_warp = _fbm_2d(XX * 0.05 + 1.5, ZZ * 0.05 - 2.0, octaves=2, seed=91) * 1.8
-    strata_phase = (cliff_y + strata_warp) * 1.75
-    strata_step = (np.sin(strata_phase) + 0.35 * np.sin(strata_phase * 2.0)) * 0.42
-    cliff_y = cliff_y + strata_step * rock_disp_mask
+    # Beside the road the grid lies just under the riding terrain and only rises above it as a cushion of plants
+    cover = plant_cover(XX, ZZ) * _open_ground(XX, ZZ)
+    _, near, _ = _cells3(np.stack([XX * 0.95, ZZ * 0.0 + 0.5, ZZ * 0.95], axis=-1), 97)
+    hump = np.clip(1.0 - near * near * 1.5, 0.0, 1.0) * (0.55 + 0.9 * _fbm_2d(XX * 0.3, ZZ * 0.3, 2, 101))
+    far = smooth3((aX - 11.0) / 3.5)
+    carpet = -0.32 + smooth3((cover - 0.15) / 0.5) * (0.36 + 0.05 * hump + far * (0.05 + 0.26 * hump))
+    rim = np.where(ZZ < 19.0, 10.5, 16.4)
+    on_land = (ZZ > LIDAR_MIN_Z) & (aX < LIDAR_MAX_X) & (ZZ < 52.0)
+    seam = np.maximum(smooth3((aX - 16.4) / 1.3), smooth3((LIDAR_MIN_Z + 1.9 - ZZ) / 1.5))
+    lift = np.where(on_land, _lerp(np.where(aX > rim, carpet, -0.45), np.maximum(carpet, 0.03), seam), 0.0)
+    slope_free = _grid_normal_y(y, xs, zs)
+    y = y + np.where(on_land, lift, np.maximum(carpet, 0.03) * smooth3((slope_free - 0.72) / 0.12) * (1.0 - beach_mask) * np.where(ZZ < 52.0, 1.0, 0.4))
+    y = np.where((aX < 15.0) & (ZZ >= 49.0) & (ZZ <= 79.0), np.minimum(y, -2.8), y)  # below the courtyard pool
+    skip = ((aX < rim - 0.2) & (ZZ > LIDAR_MIN_Z + 2.4) & (ZZ < 50.0))
 
-    final_y = cliff_y * (1.0 - beach_mask) + np.maximum(cliff_y, beach_y) * beach_mask
-
-    # Horizontal 3D overhang displacement on steep cliff faces so vertical silhouettes are jagged!
-    gy_z, gx_x = np.gradient(final_y, zs, xs)
-    slope_mag = np.hypot(gx_x, gy_z)
-    steep_mask = smoothstep5((slope_mag - 0.45) / 0.65) * rock_disp_mask
-    inv_s = 1.0 / np.maximum(slope_mag, 0.25)
-    # Displace outward/inward along horizontal gradient using horizontal strata shelves + Voronoi blocks
-    ledge_out = (np.sin(final_y * 2.1 + strata_warp) * 0.65 + (vor_cell - 0.5) * 0.90) * 1.35 * steep_mask
-    XX_disp = np.nan_to_num(XX - (gx_x * inv_s) * ledge_out, nan=XX)
-    ZZ_disp = np.nan_to_num(ZZ - (gy_z * inv_s) * ledge_out, nan=ZZ)
-
-    inside_mask = (XX > LIDAR_MIN_X + 0.3) & (XX < LIDAR_MAX_X - 0.3) & (ZZ > LIDAR_MIN_Z + 0.3) & (ZZ < 50.0)
-    # Keep cliff terrain cleanly below the sunken Fort Courtyard Skate Pool (-1.65m -> -2.8m)!
-    in_fort_court = (np.abs(XX) < 15.0) & (ZZ >= 49.0) & (ZZ <= 79.0)
-    final_y = np.where(inside_mask, final_y - 0.45, final_y)
-    final_y = np.where(in_fort_court, np.minimum(final_y, -2.8), final_y)
-
-    bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    col_layer = bm.loops.layers.color.new("Col")
-    verts = []
-    for iz in range(nz):
-        row = []
-        for ix in range(nx):
-            row.append(bm.verts.new(_to_blender(XX_disp[iz, ix], final_y[iz, ix], ZZ_disp[iz, ix])))
-        verts.append(row)
-
-    for iz in range(nz - 1):
-        for ix in range(nx - 1):
-            if (
-                inside_mask[iz, ix]
-                and inside_mask[iz, ix + 1]
-                and inside_mask[iz + 1, ix + 1]
-                and inside_mask[iz + 1, ix]
-            ):
-                continue
-            f = bm.faces.new((verts[iz][ix], verts[iz + 1][ix], verts[iz + 1][ix + 1], verts[iz][ix + 1]))
-            # Flat/faceted shading on steep fractured rock for razor-sharp craggy cliff lighting,
-            # smooth shading on gentler grassy hills & sandy beach!
-            f.smooth = bool(slope_mag[iz, ix] < 0.75)
-
-    # Craggy 3D Voronoi/Ridged-displaced Atlantic sea-stack rocks (replacing smooth cones!)
-    sea_stacks = [
-        (-54.0, 74.0, 9.8, 12.2),
-        (-38.0, 92.0, 6.5, 8.4),
-        (-74.0, 42.0, 7.8, 8.8),
-        (26.0, 88.0, 8.4, 10.2),
-    ]
-    for s_idx, (sx, sz, sr, sh) in enumerate(sea_stacks):
-        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
-        for v in res["verts"]:
-            nx0, ny0, nz0 = v.co.x, v.co.y, v.co.z
-            ang = math.atan2(ny0, nx0)
-            strata = 0.85 + 0.22 * math.sin(nz0 * 7.5 + s_idx) + 0.14 * math.cos(ang * 4.0 + nz0 * 3.0)
-            jagged = 0.88 + 0.28 * (1.0 - abs(math.sin(nx0 * 5.2 + ny0 * 4.7 + s_idx * 1.9)))
-            taper = max(0.28, 1.0 - max(0.0, nz0) * 0.58)
-            wx = sx + nx0 * sr * taper * strata * jagged
-            wz = sz - ny0 * sr * taper * strata * jagged
-            wy = OCEAN_Y - 1.5 + (nz0 + 1.0) * 0.5 * sh * (0.90 + 0.18 * jagged)
-            v.co = Vector(_to_blender(wx, wy, wz))
-        vset = set(res["verts"])
-        for f in bm.faces:
-            if all(v in vset for v in f.verts):
-                f.smooth = False
-
-    def _is_beach(tx, ty, tz):
-        bm_val = float(smoothstep5((-44.0 - tx) / 14.0) * (1.0 - smoothstep5((tz - 55.0) / 35.0)))
-        return bm_val > 0.45 and ty < (OCEAN_Y + 3.2)
-
-    def _footpath(tx, tz):
-        p_dist = abs(math.sin(tz * 0.055 + math.cos(tx * 0.04) * 1.6) * 9.0 + (tx - 27.0))
-        return max(0.0, min(1.0, 1.0 - p_dist / 2.2))
-
-    _apply_triplanar_and_slope_blend(
-        bm,
-        uv_layer,
-        col_layer,
-        beach_fn=_is_beach,
-        path_fn=_footpath,
-        rock_uv_scale=0.14,
-        grass_uv_scale=0.16,
-    )
-
-    mesh = bpy.data.meshes.new("Nazare_Cliffs_And_Beach")
-    bm.to_mesh(mesh)
-    bm.free()
-    return _create_obj("Nazare_Cliffs_And_Beach", mesh, [cliff_mat, grass_mat, sand_mat])
+    p = np.stack([XX, y, ZZ], axis=-1).reshape(-1, 3)
+    idx = np.arange(nx * nz).reshape(nz, nx)
+    quads = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], axis=-1).reshape(-1, 4)
+    quads = quads[~skip.ravel()[quads].all(axis=1)]
+    n = _mesh_normals(p, quads)
+    steep = smooth3((0.80 - n[:, 1]) / 0.22) * free.ravel()
+    p2, crack = shape_rock(p, n, steep)
+    # Reduce little beside the road, a lot far away
+    dist = np.maximum(aX - 18.0, 0.0) + np.maximum(np.maximum(-124.0 - ZZ, ZZ - 60.0), 0.0)
+    keep = np.clip(1.0 - dist / 50.0, 0.0, 1.0).ravel() * 0.75
+    used = np.unique(quads)
+    lut = np.full(len(p2), -1)
+    lut[used] = np.arange(len(used))
+    return _reduce(_headland_part(p2[used], lut[quads], (crack * steep)[used], keep[used]), 78000)
 
 
-def _add_rock_arch(bm):
-    """Natural limestone arch over the road: a lumpy tube swept over a flat-topped arc, opening kept clear."""
+def _soft_limit(v, lo):
+    """v pushed above lo with a rounded shoulder instead of a flat cut."""
+    return np.where(v > lo + 1.0, v, lo + np.exp(np.minimum(v - lo - 1.0, 0.0)))
+
+
+# (d, s, half size d, height, half size s, yaw, foot below the ground)
+OUTCROP_SPECS = [
+    # Hill side
+    (24.0, -109.0, 4.6, 5.2, 6.4, 0.14, -0.40), (16.6, -87.0, 3.0, 3.6, 3.8, 0.12, -0.40),
+    (17.0, -68.0, 4.2, 4.6, 5.6, -0.12, -0.45), (15.6, -56.0, 3.4, 3.4, 4.6, 0.10, -0.35),
+    (24.5, -92.0, 6.0, 6.4, 7.6, 0.16, -0.60), (25.5, -65.0, 6.2, 6.8, 7.8, -0.14, -0.60),
+    (14.8, -45.5, 2.8, 2.4, 3.8, 0.12, -0.35), (18.8, -36.0, 4.0, 4.2, 5.6, -0.08, -0.45),
+    (20.5, -27.0, 7.6, 13.5, 8.2, 0.15, -0.60),  # headland the rock arch grows out of
+    (15.2, -17.0, 3.0, 3.0, 4.2, -0.10, -0.35), (24.0, -10.0, 5.6, 6.0, 7.0, -0.12, -0.60),
+    (22.5, 11.0, 4.6, 4.8, 5.6, 0.14, -0.55), (17.6, 22.5, 3.6, 3.0, 4.6, -0.18, -0.40), (22.0, 33.0, 4.6, 3.8, 5.6, -0.22, -0.45),
+    # Seaward side: low ledges, the ocean stays in view
+    (-15.8, -113.6, 3.2, 1.9, 3.0, -0.10, -0.50), (-18.4, -86.5, 3.6, 2.2, 5.0, 0.12, -0.70),
+    (-15.4, -72.5, 3.2, 1.9, 4.2, -0.14, -0.55), (-15.4, -57.0, 3.0, 1.7, 3.8, 0.10, -0.50),
+    (-15.2, -41.5, 2.8, 1.7, 3.6, -0.12, -0.45), (-15.0, -12.5, 2.8, 1.6, 3.8, 0.14, -0.45),
+    (-15.2, 5.0, 3.0, 1.8, 3.6, 0.09, -0.50), (-18.8, 17.0, 3.8, 2.2, 4.4, -0.14, -0.75), (-19.4, 28.0, 3.8, 2.4, 4.8, 0.22, -0.80),
+    # Promontory under the fort
+    (-17.5, 53.5, 5.6, 8.5, 6.8, 0.25, -5.2), (-19.5, 64.0, 6.4, 10.5, 7.8, -0.18, -6.5), (-14.0, 76.5, 6.8, 11.0, 7.2, 0.32, -7.2),
+    (17.5, 54.5, 5.8, 8.2, 6.6, -0.24, -5.0), (19.2, 66.0, 6.2, 9.8, 7.5, 0.20, -6.2), (11.5, 78.5, 6.5, 10.8, 7.0, -0.28, -7.0),
+    (0.5, 86.5, 7.4, 12.0, 6.5, 0.05, -7.8),
+]
+SEA_STACKS = [(-54.0, 74.0, 9.8, 12.2), (-38.0, 92.0, 6.5, 8.4), (-74.0, 42.0, 7.8, 8.8), (26.0, 88.0, 8.4, 10.2)]
+
+
+def _outcrop_parts():
+    parts = []
+    ball, faces = _ico(6)
+    for i, (ox, oz, rx, ry, rz, yaw, foot) in enumerate(OUTCROP_SPECS):
+        g = float(evaluate_surface_height(np.clip(ox, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(oz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
+        # Rounded block with an uneven outline and a sloping, flattened top
+        r = 0.80 + 0.75 * (_fbm3(ball * 1.25 + 11.0 * i, 3, 131) - 0.5)
+        up = ball[:, 1]
+        top = np.where(up > 0.35, 0.35 + (up - 0.35) * 0.55, up)
+        lx, lz = ball[:, 0] * rx * r, ball[:, 2] * rz * r
+        c, sn = math.cos(yaw), math.sin(yaw)
+        p = np.stack([ox + lx * c - lz * sn, g + foot + (top * (0.75 + 0.45 * r) + 0.35) * ry, oz + lx * sn + lz * c], axis=1)
+        p, crack = shape_rock(p, _mesh_normals(p, faces), min(1.0, 0.28 + ry / 7.0))
+        if abs(ox) < 26.0 and oz < 46.0:  # never into the skateable corridor
+            sg = 1.0 if ox > 0 else -1.0
+            p[:, 0] = sg * _soft_limit(sg * p[:, 0], 11.4 if oz < 22.0 else 15.6)
+        below = p[:, 1] < g - 2.5 if oz < 46.0 else p[:, 1] < OCEAN_Y - 1.0
+        keep_f = faces[~below[faces].all(axis=1)]
+        parts.append(_reduce(_headland_part(p, keep_f, crack), int(np.clip(84 * (rx * ry + rz * ry), 900, 3600))))
+    for i, (ox, oz, rad, h) in enumerate(SEA_STACKS):
+        r = 0.86 + 0.8 * (_fbm3(ball * 1.4 + 7.0 * i, 3, 149) - 0.5)
+        taper = 1.0 - 0.45 * np.clip(ball[:, 1], 0.0, 1.0)
+        p = np.stack([ox + ball[:, 0] * rad * r * taper, OCEAN_Y - 1.5 + (ball[:, 1] + 1.0) * 0.5 * h, oz + ball[:, 2] * rad * r * taper], axis=1)
+        p, crack = shape_rock(p, _mesh_normals(p, faces), 1.3)
+        parts.append(_reduce(_headland_part(p, faces, crack), 1300))
+    return parts
+
+
+def _arch_part():
+    """Natural limestone arch over the road: a tube swept over a flat-topped arc, the opening kept clear."""
     s0 = ARCH_SPEC["s"]
     y0 = float(evaluate_road_base_y(s0))
-    n_len, n_ring = 46, 16
-    rings = []
-    for i in range(n_len + 1):
-        a = math.pi * i / n_len  # 0 = east foot, pi = west foot
-        ca, sa = math.cos(a), math.sin(a)
-        px = ARCH_SPEC["half_span"] * math.copysign(abs(ca) ** 0.62, ca)
-        py = ARCH_SPEC["rise"] * abs(sa) ** 0.72 - 3.0 * (1.0 - sa) ** 4
-        top = smooth3(sa * 1.15)
-        r_in = ARCH_SPEC["r_leg"] * (1.0 - top) + ARCH_SPEC["r_top"] * top
-        r_s = r_in * (1.05 + 0.25 * (1.0 - top))
-        # outward normal of the arc in the (d, y) plane, pointing away from the opening
-        nx, ny = ca, max(0.0, sa) * 1.1
-        nl = math.hypot(nx, ny) or 1.0
-        nx, ny = nx / nl, ny / nl
-        ring = []
-        for j in range(n_ring):
-            b = math.tau * j / n_ring
-            cb, sb = math.cos(b), math.sin(b)
-            lump = (
-                0.86
-                + 0.20 * math.sin(i * 0.71 + j * 1.9)
-                + 0.13 * math.sin(i * 1.63 - j * 2.7 + 1.1)
-                + 0.10 * math.sin((py + cb * r_in) * 3.1)  # horizontal strata
-            )
-            wx = px + nx * cb * r_in * lump
-            wy = py + ny * cb * r_in * lump
-            wz = s0 + sb * r_s * lump + 0.9 * math.sin(i * 0.31)
-            # never inside the opening
-            q = math.hypot(wx / ARCH_SPEC["clear_w"], max(wy, 0.0) / ARCH_SPEC["clear_h"])
-            if q < 1.0:
-                k = 1.0 / max(q, 0.2)
-                wx, wy = wx * k, (wy * k if wy > 0.0 else wy)
-            ring.append(bm.verts.new(_to_blender(wx, y0 + wy, wz)))
-        rings.append(ring)
-    for r0, r1 in zip(rings[:-1], rings[1:]):
-        for j in range(n_ring):
-            jn = (j + 1) % n_ring
-            bm.faces.new((r0[j], r1[j], r1[jn], r0[jn])).smooth = False
-    new_faces = [f for f in bm.faces if any(v in set(rings[n_len // 2]) for v in f.verts)]
-    # outward winding: the highest crown face must look up
-    bm.normal_update()
-    crown = max(new_faces, key=lambda f: f.calc_center_median().z)
-    if crown.normal.z < 0.0:
-        ring_set = {v for r in rings for v in r}
-        bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if all(v in ring_set for v in f.verts)])
+    n_len, n_ring = 230, 88
+    a = np.pi * np.arange(n_len + 1)[:, None] / n_len  # 0 = hill foot, pi = seaward foot
+    b = math.tau * np.arange(n_ring)[None, :] / n_ring
+    ca, sa = np.cos(a), np.clip(np.sin(a), 0.0, 1.0)
+    px = ARCH_SPEC["half_span"] * np.copysign(np.abs(ca) ** 0.62, ca)
+    py = ARCH_SPEC["rise"] * sa**0.72 - 3.0 * (1.0 - sa) ** 4
+    top = smooth3(sa * 1.15)
+    r_in = ARCH_SPEC["r_leg"] * (1.0 - top) + ARCH_SPEC["r_top"] * top
+    r_s = r_in * (1.05 + 0.25 * (1.0 - top))
+    nl = np.hypot(ca, sa * 1.1)
+    ux, uy = ca / nl, sa * 1.1 / nl
+    ring = np.stack(np.broadcast_arrays(np.cos(b) * 1.1, np.sin(b) * 1.1, a * 5.2), axis=-1)
+    lump = 0.94 + 0.75 * (_fbm3(ring + 40.0, 3, 163) - 0.5)
+    wx = px + ux * np.cos(b) * r_in * lump
+    wy = py + uy * np.cos(b) * r_in * lump
+    wz = s0 + np.sin(b) * r_s * lump + 1.1 * np.sin(a * 2.1)
+    p = np.stack([wx, y0 + wy, wz], axis=-1).reshape(-1, 3)
+    i = np.arange(n_len)[:, None] * n_ring
+    j = np.arange(n_ring)[None, :]
+    jn = (j + 1) % n_ring
+    faces = np.stack([i + j, i + jn, i + n_ring + jn, i + n_ring + j], axis=-1).reshape(-1, 4)
+    n = _mesh_normals(p, faces)
+    if n[np.argmax(p[:, 1]), 1] < 0.0:
+        faces, n = faces[:, ::-1], -n
+    p, crack = shape_rock(p, n, 0.95)
+    # Never inside the opening (a little margin for the reduction)
+    y = p[:, 1] - y0
+    q = np.hypot(p[:, 0] / ARCH_SPEC["clear_w"], np.maximum(y, 0.0) / ARCH_SPEC["clear_h"]) / 1.025
+    k = np.where(q < 1.12, _soft_limit((q - 1.0) * 8.0, 0.0) / 8.0 + 1.0, q) / np.maximum(q, 0.2)
+    k = np.maximum(k, 1.0)
+    p[:, 0] *= k
+    p[:, 1] = y0 + np.where(y > 0.0, y * k, y)
+    return _reduce(_headland_part(p, faces, crack), 8000)
 
 
-def build_craggy_rock_outcrops(cliff_mat, grass_mat):
-    """
-    Step 1b: Sculpted 3D displaced craggy stratified limestone rim ledges & rocky outcrops
-    right outside the skateable rock-halfpipe lip (left/East hillside ridges, right/West cliffside
-    outcrops behind the seaward parapet/railings, and plunging promontory ledges under the Fort).
-    100% clear of the road, ramps, surf-van pullouts, and skateable halfpipes!
-    Casts crisp real-time oblique shadows onto the cliffs and halfpipe edges!
-    """
-    bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    col_layer = bm.loops.layers.color.new("Col")
-
-    # (tx, tz, rx, ry_height, rz, yaw_rad, y_offset)
-    # Carefully positioned strictly outside the skateable corridor & surf-van pullouts!
-    outcrop_specs = [
-        # Upper East (+X, screen-left downhill) stratified limestone cliff ledges along extended hill (-112..-50)
-        (24.0, -109.0, 4.6, 5.2, 6.4, 0.14, -0.40),
-        (15.2, -87.0, 3.6, 4.4, 3.8, 0.12, -0.40),
-        (15.8, -68.0, 4.8, 5.2, 6.2, -0.12, -0.45),
-        (14.6, -56.0, 4.0, 4.0, 5.2, 0.10, -0.35),
-        (23.5, -94.0, 6.5, 7.2, 8.2, 0.16, -0.60),
-        (24.5, -66.0, 6.8, 7.5, 8.5, -0.14, -0.60),
-        # Lower/Mid East (+X) stratified limestone cliff ledges & upper ridges
-        (13.6, -44.0, 3.8, 3.2, 5.2, 0.12, -0.35),
-        (17.8, -35.5, 4.4, 4.4, 5.8, -0.08, -0.45),  # behind MidEast van pullout (van at x=11.0, z=-36)
-        (20.5, -27.0, 7.6, 13.5, 8.2, 0.15, -0.60),  # headland the rock arch grows out of
-        (14.2, -16.5, 3.8, 3.8, 5.0, -0.10, -0.35),
-        (21.5, -7.5, 3.0, 5.2, 5.4, 0.08, -0.40),
-        (21.5, 5.0, 3.0, 4.8, 5.0, -0.14, -0.40),
-        (14.4, 13.5, 3.8, 3.6, 5.0, 0.10, -0.35),
-        (16.8, 22.5, 4.6, 4.0, 5.4, -0.18, -0.40),
-        (20.5, 33.0, 5.2, 4.5, 6.2, -0.22, -0.45),
-        (22.5, -28.0, 6.2, 6.8, 7.5, 0.18, -0.60),
-        (24.0, -10.0, 6.5, 7.2, 8.0, -0.12, -0.60),
-        (23.0, 12.0, 5.8, 6.0, 7.2, 0.14, -0.55),
-        # Upper West (-X, screen-right seaward cliffside) fractured limestone ledges along extended hill (-112..-50)
-        (-15.6, -113.0, 3.8, 3.4, 3.4, -0.10, -0.60),
-        (-16.0, -95.0, 3.4, 3.2, 3.8, -0.10, -0.60),
-        (-18.0, -86.0, 4.2, 3.6, 5.6, 0.12, -0.80),  # outside UpperWest van pullout (van at x=-11.0, z=-86)
-        (-15.2, -72.0, 3.8, 3.2, 5.0, -0.14, -0.65),
-        (-14.8, -58.0, 3.6, 3.1, 4.8, 0.10, -0.60),
-        # Lower/Mid West (-X) fractured limestone ledges behind parapet/railings
-        (-14.6, -42.5, 3.4, 2.8, 4.8, -0.12, -0.55),
-        (-15.0, -33.5, 3.6, 3.0, 4.6, 0.10, -0.65),
-        (-14.8, -23.5, 3.6, 3.0, 5.0, -0.08, -0.60),
-        (-14.4, -12.5, 3.4, 2.8, 4.8, 0.14, -0.55),
-        (-14.8, -2.5, 3.6, 3.1, 5.0, -0.11, -0.60),
-        (-14.6, 6.5, 3.5, 2.9, 4.6, 0.09, -0.60),
-        (-18.2, 16.0, 4.2, 3.4, 5.0, -0.14, -0.85),  # outside LowerWest van pullout (van at x=-11.4, z=15.5)
-        (-18.8, 27.5, 4.4, 3.6, 5.4, 0.22, -0.90),
-        # Plunging craggy promontory cliffs right under Forte de São Miguel Arcanjo!
-        (-17.5, 53.5, 5.6, 8.5, 6.8, 0.25, -5.2),
-        (-19.5, 64.0, 6.4, 10.5, 7.8, -0.18, -6.5),
-        (-14.0, 76.5, 6.8, 11.0, 7.2, 0.32, -7.2),
-        (17.5, 54.5, 5.8, 8.2, 6.6, -0.24, -5.0),
-        (19.2, 66.0, 6.2, 9.8, 7.5, 0.20, -6.2),
-        (11.5, 78.5, 6.5, 10.8, 7.0, -0.28, -7.0),
-        (0.5, 86.5, 7.4, 12.0, 6.5, 0.05, -7.8),
-    ]
-
-    for idx, (ox, oz, rx, ry_h, rz, yaw, y_off) in enumerate(outcrop_specs):
-        base_g = float(evaluate_surface_height(np.clip(ox, LIDAR_MIN_X, LIDAR_MAX_X), np.clip(oz, LIDAR_MIN_Z, LIDAR_MAX_Z)))
-        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
-        cos_y, sin_y = math.cos(yaw), math.sin(yaw)
-
-        for v in res["verts"]:
-            nx0, ny0, nz0 = v.co.x, v.co.y, v.co.z
-            # Ridged + stratified sedimentary limestone shelves (sharp horizontal ledges & angular planes!)
-            strata_step = math.sin(nz0 * 8.5 + nx0 * 1.8 + idx * 1.3) * 0.14 + math.sin(nz0 * 17.0 + idx) * 0.05
-            ridge = 1.0 - abs(math.sin(nx0 * 3.7 + ny0 * 2.9 + idx * 2.1))
-            fracture = 1.0 - abs(math.cos(nx0 * 5.8 - nz0 * 4.1 + ny0 * 3.3 + idx))
-            radial = 0.72 + 0.26 * ridge + 0.16 * fracture + strata_step
-
-            # Flatten top slightly into a natural coastal limestone terrace shelf, bury base deep into cliff
-            if nz0 > 0.45:
-                top_flatten = 0.45 + (nz0 - 0.45) * 0.42
-            elif nz0 < -0.15:
-                top_flatten = nz0 * 1.15
-            else:
-                top_flatten = nz0
-
-            lx = nx0 * rx * radial
-            lz = -ny0 * rz * radial
-            wx = ox + lx * cos_y - lz * sin_y
-            wz = oz + lx * sin_y + lz * cos_y
-
-            # Hard safety clamp so zero outcrop vertices ever intrude into the skateable corridor!
-            if abs(ox) < 22.0 and oz < 46.0:
-                corridor_min = 11.4 if oz < 22.0 else 15.6
-                if ox > 0.0 and wx < corridor_min:
-                    wx = corridor_min
-                elif ox < 0.0 and wx > -corridor_min:
-                    wx = -corridor_min
-
-            wy = base_g + y_off + (top_flatten + 0.35) * ry_h * (0.88 + 0.20 * ridge)
-            v.co = Vector(_to_blender(wx, wy, wz))
-
-        vset = set(res["verts"])
-        for f in bm.faces:
-            if all(v in vset for v in f.verts):
-                # Crisp faceted shading on fractured limestone blocks for dramatic raking shadows!
-                f.smooth = False
-
-    _add_rock_arch(bm)
-
-    _apply_triplanar_and_slope_blend(
-        bm,
-        uv_layer,
-        col_layer,
-        beach_fn=None,
-        path_fn=None,
-        rock_uv_scale=0.22,
-        grass_uv_scale=0.24,
-    )
-
-    mesh = bpy.data.meshes.new("Nazare_Cliff_Outcrops")
-    bm.to_mesh(mesh)
-    bm.free()
-    return _create_obj("Nazare_Cliff_Outcrops", mesh, [cliff_mat, grass_mat])
+def _tris(ob):
+    ob.data.calc_loop_triangles()
+    t = np.empty(len(ob.data.loop_triangles) * 3, dtype=np.int32)
+    ob.data.loop_triangles.foreach_get("vertices", t)
+    return t.reshape(-1, 3)
 
 
-# ---------------------------------------------------------------------------
-# 4b. Step 3: Blender Geometry Nodes (Poisson Disk Scatter) for 3D Coastal Scrub,
-#     Wind-Swept Grass Tufts & Voronoi-Fractured Jagged Limestone Boulders
-# ---------------------------------------------------------------------------
-def _build_scatter_asset_bush(name, foliage_mat, style="olive"):
-    """
-    Build a branching, crisp 3D Mediterranean coastal scrub/gorse bush (ZERO spheres!).
-    Composed of layered angled diamond/leaf-frond clusters radiating from a dark woody core
-    with rich vertex-color AO (dark interior -> sunlit olive/sage outer tips).
-    """
-    bm = bmesh.new()
-    col_layer = bm.loops.layers.color.new("Col")
-
-    if style == "olive":
-        n_fronds = 16
-        r_max, h_max = 0.56, 0.44
-        base_col = (0.12, 0.17, 0.08)
-        tip_col = (0.30, 0.39, 0.19)
-    else:
-        # Compact wind-sculpted coastal gorse/heather shrub with subtle dry-ochre tips
-        n_fronds = 14
-        r_max, h_max = 0.46, 0.35
-        base_col = (0.14, 0.17, 0.08)
-        tip_col = (0.37, 0.38, 0.18)
-
-    for i in range(n_fronds):
-        ang = (i / float(n_fronds)) * math.tau + (i % 3) * 0.31
-        tier = i % 3  # 0=low spread, 1=mid, 2=crown
-        reach = r_max * (0.95 if tier == 0 else (0.72 if tier == 1 else 0.44))
-        rise = h_max * (0.45 if tier == 0 else (0.76 if tier == 1 else 1.00))
-        w = 0.11 + 0.04 * (i % 2)
-
-        dx = math.cos(ang)
-        dy = math.sin(ang)
-        px = -dy
-        py = dx
-
-        # Root inside bush core -> mid flared leaf cluster -> tapered tip (3D folded diamond sprig)
-        v_root = bm.verts.new((dx * 0.05, dy * 0.05, 0.04 + tier * 0.07))
-        v_left = bm.verts.new((dx * reach * 0.56 + px * w, dy * reach * 0.56 + py * w, rise * 0.58 + 0.04))
-        v_right = bm.verts.new((dx * reach * 0.56 - px * w, dy * reach * 0.56 - py * w, rise * 0.58 - 0.02))
-        v_mid = bm.verts.new((dx * reach * 0.62, dy * reach * 0.62, rise * 0.72 + 0.06))
-        v_tip = bm.verts.new((dx * reach + 0.06, dy * reach, rise * (0.92 + 0.12 * ((i * 7) % 3) * 0.5)))
-
-        for tri in [(v_root, v_left, v_mid), (v_root, v_mid, v_right), (v_mid, v_left, v_tip), (v_mid, v_tip, v_right)]:
-            try:
-                f = bm.faces.new(tri)
-                f.material_index = 0
-                f.smooth = False
-                for loop in f.loops:
-                    # AO gradient by height & radial distance
-                    t_c = max(0.0, min(1.0, (loop.vert.co.z / max(h_max, 0.1)) * 0.75 + loop.vert.co.xy.length / max(r_max, 0.1) * 0.25))
-                    shade = 0.86 + 0.22 * ((i % 4) / 3.0)
-                    r = min(1.0, (base_col[0] * (1.0 - t_c) + tip_col[0] * t_c) * shade)
-                    g = min(1.0, (base_col[1] * (1.0 - t_c) + tip_col[1] * t_c) * shade)
-                    b = min(1.0, (base_col[2] * (1.0 - t_c) + tip_col[2] * t_c) * shade)
-                    loop[col_layer] = (r, g, b, 1.0)
-            except ValueError:
-                pass
-
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
-    obj = bpy.data.objects.new(name, mesh)
-    obj.data.materials.append(foliage_mat)
-    return obj
+def _coords(ob):
+    c = np.empty(len(ob.data.vertices) * 3, dtype=np.float32)
+    ob.data.vertices.foreach_get("co", c)
+    return c.reshape(-1, 3).astype(np.float64)
 
 
-def _build_scatter_asset_grass_tuft(name, foliage_mat):
-    """Wind-swept Atlantic coastal grass & dry heather tuft (12 curved tapered 3D blades)."""
-    bm = bmesh.new()
-    col_layer = bm.loops.layers.color.new("Col")
+def _bvh(objs):
+    from mathutils.bvhtree import BVHTree
 
-    n_blades = 8
-    for i in range(n_blades):
-        ang = (i / float(n_blades)) * math.tau + (i % 2) * 0.19
-        h = 0.28 + 0.18 * ((i * 5) % 4) / 3.0
-        r0 = 0.04 + 0.06 * (i % 3)
-        bw = 0.042
-        dx, dy = math.cos(ang), math.sin(ang)
-        px, py = -dy * bw, dx * bw
-        # Slight inland (+X) wind sweep
-        wind_x = 0.09 * (h / 0.40)
-
-        b0 = bm.verts.new((dx * r0 + px, dy * r0 + py, -0.02))
-        b1 = bm.verts.new((dx * r0 - px, dy * r0 - py, -0.02))
-        m0 = bm.verts.new((dx * (r0 + 0.11) + px * 0.65 + wind_x * 0.4, dy * (r0 + 0.11) + py * 0.65, h * 0.56))
-        m1 = bm.verts.new((dx * (r0 + 0.11) - px * 0.65 + wind_x * 0.4, dy * (r0 + 0.11) - py * 0.65, h * 0.56))
-        tip = bm.verts.new((dx * (r0 + 0.24) + wind_x, dy * (r0 + 0.24), h))
-
-        for verts_f in [(b0, b1, m1, m0), (m0, m1, tip)]:
-            try:
-                f = bm.faces.new(verts_f)
-                f.material_index = 0
-                f.smooth = False
-                for loop in f.loops:
-                    t_h = max(0.0, min(1.0, loop.vert.co.z / max(h, 0.1)))
-                    # Dark damp root -> olive-green stem -> golden-ochre wind-dried tip
-                    r = 0.14 * (1.0 - t_h) + 0.48 * t_h
-                    g = 0.17 * (1.0 - t_h) + 0.46 * t_h
-                    b = 0.08 * (1.0 - t_h) + 0.20 * t_h
-                    loop[col_layer] = (r, g, b, 1.0)
-            except ValueError:
-                pass
-
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
-    obj = bpy.data.objects.new(name, mesh)
-    obj.data.materials.append(foliage_mat)
-    return obj
+    vs, fs, off = [], [], 0
+    for ob in objs:
+        v = _coords(ob)
+        vs.append(v)
+        fs.append(_tris(ob) + off)
+        off += len(v)
+    return BVHTree.FromPolygons(np.concatenate(vs).tolist(), np.concatenate(fs).tolist())
 
 
-def _build_scatter_asset_boulder(name, cliff_mat, style="angular", seed=1):
-    """
-    Voronoi-fractured jagged angular limestone boulder or stratified scree slab
-    textured with real Poly Haven `cliff_side` PBR & box-projected UVs!
-    """
-    bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    col_layer = bm.loops.layers.color.new("Col")
-
-    res = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-    sx = 0.68 if style == "angular" else 0.85
-    sy = 0.56 if style == "angular" else 0.66
-    sz = 0.52 if style == "angular" else 0.34
-
-    # Planar angular rock cleavage planes for crisp fractured facets (zero round pebbles!)
-    planes = [
-        (Vector((0.72, 0.45, 0.52)).normalized(), 0.68),
-        (Vector((-0.64, 0.55, 0.54)).normalized(), 0.72),
-        (Vector((0.20, -0.82, 0.54)).normalized(), 0.70),
-        (Vector((-0.40, -0.45, -0.79)).normalized(), 0.55),
-        (Vector((0.12, 0.15, 0.98)).normalized(), 0.62 if style == "slab" else 0.78),
-    ]
-    for v in res["verts"]:
-        p = v.co.copy()
-        for pn, pd in planes:
-            d = p.dot(pn)
-            if d > pd:
-                p -= pn * (d - pd) * 0.78
-        # Micro jagged rock irregularity
-        j = 0.88 + 0.22 * (1.0 - abs(math.sin(p.x * 4.3 + p.y * 5.1 + p.z * 3.7 + seed * 2.3)))
-        v.co = Vector((p.x * sx * j, p.y * sy * j, (p.z * sz * j) + sz * 0.22))
-
-    bm.normal_update()
-    for f in bm.faces:
-        f.material_index = 0
-        f.smooth = False
-        nrm = f.normal
-        ao = 0.78 + 0.22 * max(0.0, min(1.0, nrm.z * 0.6 + 0.45))
-        for loop in f.loops:
-            co = loop.vert.co
-            if abs(nrm.z) > 0.70:
-                loop[uv_layer].uv = (co.x * 0.45, co.y * 0.45)
-            elif abs(nrm.x) > abs(nrm.y):
-                loop[uv_layer].uv = (co.y * 0.45, co.z * 0.50)
-            else:
-                loop[uv_layer].uv = (co.x * 0.45, co.z * 0.50)
-            loop[col_layer] = (ao, ao * 0.98, ao * 0.94, 1.0)
-
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
-    obj = bpy.data.objects.new(name, mesh)
-    obj.data.materials.append(cliff_mat)
-    return obj
+def _bake_occlusion(ob, tree, reach=5.0, rays=14):
+    """Darken folds, cracks and the foot of the rocks in the vertex colours."""
+    me = ob.data
+    co = _coords(ob)
+    nr = np.empty(len(co) * 3, dtype=np.float32)
+    me.vertices.foreach_get("normal", nr)
+    nr = nr.reshape(-1, 3)
+    rng = np.random.RandomState(5)
+    dirs = rng.normal(size=(rays, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    occ = np.zeros(len(co))
+    near = (co[:, 0] > -60.0) & (co[:, 0] < 62.0) & (co[:, 1] < 126.0)
+    for i in np.nonzero(near)[0]:
+        n = nr[i]
+        o = Vector(co[i] + n * 0.06)
+        for d in dirs:
+            v = d + n * 1.02  # cosine weighted
+            hit = tree.ray_cast(o, Vector(v), reach)[3]
+            if hit is not None:
+                occ[i] += 1.0 - 0.6 * hit / reach
+    ca = me.color_attributes["Col"]
+    col = np.empty(len(co) * 4, dtype=np.float32)
+    ca.data.foreach_get("color", col)
+    col = col.reshape(-1, 4)
+    col[:, :3] *= (1.0 - 0.66 * np.clip(occ / rays, 0.0, 1.0) ** 0.8)[:, None]
+    ca.data.foreach_set("color", col.ravel())
 
 
-def _run_geonodes_poisson_scatter(
-    name,
-    emitter_obj,
-    mask_attr_name,
-    asset_collection,
-    distance_min,
-    density_max,
-    scale_min,
-    scale_max,
-    tilt_rad,
-    seed,
-):
-    """
-    Build & execute a real Blender 5.2 Geometry Nodes graph:
-      Input -> DistributePointsOnFaces (POISSON, Selection = NamedAttribute)
-            -> InstanceOnPoints (CollectionInfo, Pick Instance, Random Rotation & Scale)
-            -> RealizeInstances -> Output
-    Then bake the evaluated mesh into a clean standalone Blender object for GLB export.
-    """
-    ng = bpy.data.node_groups.new(f"GN_{name}", "GeometryNodeTree")
-    ng.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    ng.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+def _build_boulders(tree, cliff_mat):
+    """Broken limestone blocks, about half sunk into the slopes and lying where they would come to rest."""
+    rng = np.random.RandomState(77)
+    ball, faces = _ico(5)
+    shapes = []
+    for k in range(6):
+        # Block: ball cut by a few worn planes, then weathered
+        p = ball * (1.0 + 0.5 * (_fbm3(ball * 1.1 + 9.0 * k, 2, 171)[:, None] - 0.5))
+        for _ in range(8):
+            v = rng.normal(size=3)
+            v /= np.linalg.norm(v)
+            h = p @ v - rng.uniform(0.52, 0.74)
+            p = p - v[None, :] * (np.log1p(np.exp(np.clip(h * 26.0, -40, 40))) / 26.0)[:, None]
+        p = p * np.array([1.15, rng.uniform(0.62, 0.88), 0.92])
+        q, crack = shape_rock(p * 2.4 + 50.0 * k, _mesh_normals(p, faces), 0.42)
+        p = (q - 50.0 * k) / 2.4
+        part = _reduce(_headland_part(p, faces, crack), 420)
+        shapes.append((_coords(part), _tris(part), np.array([tuple(c.color) for c in part.data.color_attributes["Col"].data])))
+        me = part.data
+        bpy.data.objects.remove(part, do_unlink=True)
+        bpy.data.meshes.remove(me)
 
-    n_in = ng.nodes.new("NodeGroupInput")
-    n_out = ng.nodes.new("NodeGroupOutput")
-
-    n_attr = ng.nodes.new("GeometryNodeInputNamedAttribute")
-    n_attr.data_type = "FLOAT"
-    n_attr.inputs["Name"].default_value = mask_attr_name
-
-    n_cmp = ng.nodes.new("FunctionNodeCompare")
-    n_cmp.data_type = "FLOAT"
-    n_cmp.operation = "GREATER_THAN"
-    n_cmp.inputs["B"].default_value = 0.5
-
-    n_dist = ng.nodes.new("GeometryNodeDistributePointsOnFaces")
-    n_dist.distribute_method = "POISSON"
-    n_dist.inputs["Distance Min"].default_value = float(distance_min)
-    n_dist.inputs["Density Max"].default_value = float(density_max)
-    n_dist.inputs["Seed"].default_value = int(seed)
-
-    n_coll = ng.nodes.new("GeometryNodeCollectionInfo")
-    n_coll.inputs["Collection"].default_value = asset_collection
-    n_coll.inputs["Separate Children"].default_value = True
-    n_coll.inputs["Reset Children"].default_value = True
-
-    n_rand_rot = ng.nodes.new("FunctionNodeRandomValue")
-    n_rand_rot.data_type = "FLOAT_VECTOR"
-    n_rand_rot.inputs["Min"].default_value = (-tilt_rad, -tilt_rad, 0.0)
-    n_rand_rot.inputs["Max"].default_value = (tilt_rad, tilt_rad, math.tau)
-    n_rand_rot.inputs["Seed"].default_value = int(seed + 17)
-
-    n_rand_scale = ng.nodes.new("FunctionNodeRandomValue")
-    n_rand_scale.data_type = "FLOAT_VECTOR"
-    n_rand_scale.inputs["Min"].default_value = (scale_min, scale_min, scale_min * 0.85)
-    n_rand_scale.inputs["Max"].default_value = (scale_max, scale_max, scale_max * 1.15)
-    n_rand_scale.inputs["Seed"].default_value = int(seed + 31)
-
-    n_inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
-    n_inst.inputs["Pick Instance"].default_value = True
-
-    n_real = ng.nodes.new("GeometryNodeRealizeInstances")
-
-    ng.links.new(n_attr.outputs["Attribute"], n_cmp.inputs["A"])
-    ng.links.new(n_in.outputs["Geometry"], n_dist.inputs["Mesh"])
-    ng.links.new(n_cmp.outputs["Result"], n_dist.inputs["Selection"])
-    ng.links.new(n_dist.outputs["Points"], n_inst.inputs["Points"])
-    ng.links.new(n_coll.outputs["Instances"], n_inst.inputs["Instance"])
-    ng.links.new(n_rand_rot.outputs["Value"], n_inst.inputs["Rotation"])
-    ng.links.new(n_rand_scale.outputs["Value"], n_inst.inputs["Scale"])
-    ng.links.new(n_inst.outputs["Instances"], n_real.inputs["Geometry"])
-    ng.links.new(n_real.outputs["Geometry"], n_out.inputs["Geometry"])
-
-    # Attach modifier to a fresh copy of the emitter object so both scatters run independently
-    work_obj = emitter_obj.copy()
-    work_obj.data = emitter_obj.data.copy()
-    bpy.context.collection.objects.link(work_obj)
-    mod = work_obj.modifiers.new(name=f"Mod_{name}", type="NODES")
-    mod.node_group = ng
-
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    eval_obj = work_obj.evaluated_get(depsgraph)
-    realized_mesh = bpy.data.meshes.new_from_object(eval_obj, depsgraph=depsgraph)
-    realized_mesh.name = name
-    out_obj = bpy.data.objects.new(name, realized_mesh)
-    bpy.context.collection.objects.link(out_obj)
-
-    # Clean up temporary working emitter & node group
-    bpy.data.objects.remove(work_obj, do_unlink=True)
-    bpy.data.node_groups.remove(ng)
-    return out_obj
-
-
-def build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat):
-    """
-    Step 3: Create 5 detailed low-poly botanical/rock scatter assets (2 coastal scrub bushes,
-    1 wind-swept grass tuft, 2 Voronoi-fractured jagged limestone boulders) and scatter them
-    via Blender Geometry Nodes (POISSON Disk) strictly onto non-skateable cliff tops & grassy ledges!
-    """
-    # 1. Build scatter asset collections (unlinked from main scene so only realized instances export)
-    veg_coll = bpy.data.collections.new("Nazare_Scatter_Veg_Templates")
-    rock_coll = bpy.data.collections.new("Nazare_Scatter_Rock_Templates")
-
-    bush_olive = _build_scatter_asset_bush("Scrub_Bush_Olive", foliage_mat, style="olive")
-    bush_gorse = _build_scatter_asset_bush("Scrub_Bush_Gorse", foliage_mat, style="gorse")
-    grass_tuft = _build_scatter_asset_grass_tuft("Grass_Tuft_Coastal", foliage_mat)
-    boulder_a = _build_scatter_asset_boulder("Boulder_Limestone_A", cliff_mat, style="angular", seed=1)
-    boulder_b = _build_scatter_asset_boulder("Boulder_Limestone_B", cliff_mat, style="slab", seed=2)
-
-    for obj in (bush_olive, bush_gorse, grass_tuft):
-        veg_coll.objects.link(obj)
-    for obj in (boulder_a, boulder_b):
-        rock_coll.objects.link(obj)
-
-    # 2. Build clean non-skateable emitter surface from cliffs + outcrops with per-face mask attributes
-    bm_emit = bmesh.new()
-    for src_obj in (cliff_obj, outcrop_obj):
-        bm_emit.from_mesh(src_obj.data)
-    bm_emit.normal_update()
-
-    emit_mesh = bpy.data.meshes.new("Nazare_Scatter_Emitter_Tmp")
-    bm_emit.to_mesh(emit_mesh)
-    bm_emit.free()
-
-    n_polys = len(emit_mesh.polygons)
-    veg_attr = emit_mesh.attributes.new(name="scatter_veg_mask", type="FLOAT", domain="FACE")
-    rock_attr = emit_mesh.attributes.new(name="scatter_rock_mask", type="FLOAT", domain="FACE")
-    veg_vals = np.zeros(n_polys, dtype=np.float32)
-    rock_vals = np.zeros(n_polys, dtype=np.float32)
-
-    for i, poly in enumerate(emit_mesh.polygons):
-        c = poly.center  # Blender coords: bx=tx, by=-tz, bz=ty
-        tx, ty, tz = c.x, c.z, -c.y
-        nz = poly.normal.z
-
-        # Keep scatter within visible headland corridor (extended up to z=-122!)
-        if tx < -46.0 or tx > 54.0 or tz < -122.0 or tz > 68.0:
+    vs, fs, cs, off, placed = [], [], [], 0, []
+    for _ in range(9000):
+        if len(placed) >= 150:
+            break
+        d = rng.uniform(11.8, 38.0) if rng.rand() < 0.62 else -rng.uniform(12.2, 27.0)
+        s = rng.uniform(-120.0, 48.0)
+        if _open_ground(np.array(d), np.array(s)) < 0.99 or (s > 19.0 and abs(d) < 18.6):
             continue
-        # Strictly exclude playable road, rock halfpipes, 7 Quarterpipes, 3 surf-van pullouts, plaza & Fort bastion!
-        if tz < 23.0 and abs(tx) < 12.2:
+        loc, nrm, _, _ = tree.ray_cast(Vector((d, -s, 60.0)), Vector((0, 0, -1)))
+        if loc is None or loc.z < -8.0 or not 0.62 < nrm.z < 0.97:
             continue
-        if any(
-            0.0 < tx * h_side < h_front + h_depth + 1.2 and abs(tz - h_s) < 0.5 * h_w + 1.2
-            for h_s, h_side, h_front, h_w, h_depth, *_ in HOUSE_SPECS
-        ):
+        size = 0.22 + 0.85 * rng.rand() ** 2.6
+        if any((d - a) ** 2 + (s - b) ** 2 < (1.4 * (size + c)) ** 2 for a, b, c in placed):
             continue
-        if 23.0 <= tz <= 50.0 and math.hypot(tx / 1.15, tz - PLAZA_CENTER_Z) < 16.0:
+        placed.append((d, s, size))
+        v, f, c = shapes[rng.randint(len(shapes))]
+        up = (Vector((0, 0, 1)) + nrm).normalized()
+        rot = np.array((up.to_track_quat("Z", "Y") @ Euler((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), rng.uniform(0, 6.28))).to_quaternion()).to_matrix())
+        w = (v * size * rng.uniform(0.85, 1.15, 3)) @ rot.T + np.array(loc) - np.array(up) * size * rng.uniform(0.02, 0.22)
+        p3 = np.stack([w[:, 0], w[:, 2], -w[:, 1]], axis=1)
+        n3 = _mesh_normals(p3, f)
+        col = headland_paint(p3, np.minimum(n3[:, 1], 0.55))  # bare stone
+        lin = col.copy()
+        lin[:, :3] = col[:, :3] ** 2.2 * (0.55 + 0.45 * np.clip((w[:, 2] - loc.z) / (0.35 * size), 0.0, 1.0))[:, None]
+        lin[:, :3] *= np.clip(c[:, :3].mean(axis=1) / max(1e-3, np.percentile(c[:, :3].mean(axis=1), 80)), 0.35, 1.1)[:, None]
+        # Soil creeps up at the foot
+        lin[:, 3] = np.clip(0.75 - (w[:, 2] - loc.z) / (0.22 * size + 0.05), 0.0, 0.75)
+        vs.append(w)
+        fs.append(f + off)
+        cs.append(lin)
+        off += len(w)
+    me = bpy.data.meshes.new("Nazare_Scattered_Boulders")
+    me.from_pydata(np.concatenate(vs).tolist(), [], np.concatenate(fs).tolist())
+    ca = me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="POINT")
+    ca.data.foreach_set("color", np.clip(np.concatenate(cs), 0.0, 1.0).astype(np.float32).ravel())
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    me.set_sharp_from_angle(angle=math.radians(50.0))
+    return _create_obj("Nazare_Scattered_Boulders", me, [cliff_mat]), placed
+
+
+# Plant kinds = cells of the leaf atlas painted in ImGefildeScene.ts
+P_ICEPLANT, P_ICEPLANT_FLOWER, P_SCRUB, P_HEATH, P_GRASS, P_DRY_GRASS = range(6)
+
+
+def _build_plant_points(tree, boulders, foliage_mat):
+    """
+    One small triangle per plant: corner 0 = foot, corner 1 = foot + up * height, corner 2 = foot + sideways * half width.
+    Colour = tint, alpha = kind. ImGefildeScene.ts turns them into instanced leaf clusters.
+    """
+    rng = np.random.RandomState(404)
+    step = 0.46
+    dd, ss = np.meshgrid(np.concatenate([np.arange(-30.0, -10.2, step), np.arange(10.2, 40.0, step)]), np.arange(-121.0, 62.0, step))
+    d = dd.ravel() + rng.uniform(-0.5, 0.5, dd.size) * step
+    s = ss.ravel() + rng.uniform(-0.5, 0.5, dd.size) * step
+    ad = np.abs(d)
+    cover = plant_cover(d, s)
+    ok = _open_ground(d, s)
+    dens = np.where(cover > 0.55, 0.95, 0.30 * smooth3(cover / 0.5) + 0.05) * ok
+    dens *= np.clip(1.15 - (ad - 14.0) / 24.0, 0.16, 1.0)
+    dens *= np.where((s > 19.0) & (ad < 17.4), 0.0, 1.0) * np.where((s > 50.0) & (ad < 16.0), 0.0, 1.0)
+    pick = rng.rand(len(d)) < dens
+    d, s, cover = d[pick], s[pick], cover[pick]
+    n1 = _fbm_2d(d * 0.13 + 50.0, s * 0.13, 2, 951) / 0.75
+    n2 = _fbm_2d(d * 0.30, s * 0.30 + 20.0, 2, 953) / 0.75
+    tint = headland_paint(np.stack([d, np.zeros_like(d), s], axis=-1), np.ones_like(d))[:, :3]
+    verts, cols = [], []
+    counts = [0] * 6
+
+    def add(pos, up, h, w, kind, col):
+        a = rng.uniform(0.0, math.tau)
+        side = Vector((math.cos(a), math.sin(a), 0.0))
+        side = (side - up * side.dot(up)).normalized()
+        verts.extend([tuple(pos), tuple(pos + up * h), tuple(pos + side * w)])
+        lin = [float(c) ** 2.2 for c in np.clip(col, 0.02, 1.0)]
+        cols.extend([(*lin, (kind + 0.5) / 8.0)] * 3)
+        counts[kind] += 1
+
+    for i in range(len(d)):
+        loc, nrm, _, _ = tree.ray_cast(Vector((d[i], -s[i], 60.0)), Vector((0, 0, -1)))
+        if loc is None or nrm.z < 0.66 or loc.z < -9.0:
             continue
-        if 49.0 <= tz <= 86.0 and abs(tx) < 17.5:
-            continue
-        # Exclude Praia do Norte sandy beach
-        if tx < -40.0 and ty < OCEAN_Y + 4.5:
-            continue
+        r = rng.rand()
+        edge = float(smooth3((abs(d[i]) - 10.8) / 2.6))  # ankle-low next to the riding surface
+        if cover[i] < 0.55:
+            kind = P_DRY_GRASS if r < 0.75 else P_GRASS
+            h, w = rng.uniform(0.16, 0.34), rng.uniform(0.16, 0.30)
+            col = _srgb(0.62, 0.55, 0.34) if kind == P_DRY_GRASS else _srgb(0.45, 0.47, 0.24)
+        elif n1[i] > 0.52:
+            flower = n2[i] > 0.56 and r < 0.55
+            kind = P_ICEPLANT_FLOWER if flower else P_ICEPLANT
+            h, w = rng.uniform(0.15, 0.26), rng.uniform(0.34, 0.58)
+            col = tint[i] * rng.uniform(1.0, 1.25) + _srgb(0.03, 0.05, 0.0)
+        elif r < 0.52:
+            kind = P_SCRUB
+            h, w = rng.uniform(0.24, 0.50), rng.uniform(0.34, 0.62)
+            col = tint[i] * rng.uniform(0.92, 1.2)
+        elif r < 0.85:
+            kind = P_HEATH
+            h, w = rng.uniform(0.20, 0.38), rng.uniform(0.30, 0.55)
+            col = tint[i] * rng.uniform(0.95, 1.2) + _srgb(0.05, 0.02, 0.01)
+        else:
+            kind = P_GRASS
+            h, w = rng.uniform(0.25, 0.45), rng.uniform(0.18, 0.32)
+            col = _srgb(0.50, 0.50, 0.27)
+        k = 0.45 + 0.55 * edge
+        up = (Vector((0, 0, 1)) * 1.5 + nrm).normalized()
+        add(loc - up * 0.03, up, h * k, w * (0.6 + 0.4 * edge), kind, col)
+    # Grass around the foot of the boulders and in the corners of the fort courtyard
+    for bd, bs, size in boulders:
+        for _ in range(int(3 + 6 * size)):
+            a = rng.uniform(0.0, math.tau)
+            q = Vector((bd + math.cos(a) * size * 1.05, -bs + math.sin(a) * size * 1.05, 60.0))
+            loc, nrm, _, _ = tree.ray_cast(q, Vector((0, 0, -1)))
+            if loc is not None and nrm.z > 0.6:
+                add(loc, Vector((0, 0, 1)), rng.uniform(0.18, 0.34), rng.uniform(0.16, 0.28), P_DRY_GRASS if rng.rand() < 0.5 else P_GRASS, _srgb(0.55, 0.51, 0.30))
+    for wx, wz in [(-11.4, 56.0), (-11.5, 59.5), (-11.3, 68.5), (-10.8, 73.6), (-7.2, 74.8), (11.4, 56.2), (11.5, 61.0), (11.3, 69.2), (10.6, 73.5), (6.8, 74.8)]:
+        for _ in range(3):
+            add(Vector((wx + rng.uniform(-0.2, 0.2), -wz + rng.uniform(-0.2, 0.2), 0.0)), Vector((0, 0, 1)), rng.uniform(0.18, 0.32), 0.2, P_GRASS, _srgb(0.42, 0.46, 0.24))
 
-        # Vegetation mask: grassy hillside ledges & cliff tops (Normal.Z > 0.72, above sea spray)
-        if nz > 0.72 and ty > -2.5:
-            veg_vals[i] = 1.0
-        # Boulder/scree mask: rocky cliff ledges, rims & talus slopes (0.44 < Normal.Z < 0.88)
-        if 0.44 < nz < 0.88 and ty > -9.0 and abs(tx) < 46.0 and -118.0 < tz < 64.0:
-            rock_vals[i] = 1.0
+    # Shuffled, so that drawing only the first part (Low quality) thins them out evenly
+    order = rng.permutation(len(verts) // 3)
+    idx = (order[:, None] * 3 + np.arange(3)).ravel()
+    me = bpy.data.meshes.new("Nazare_Plant_Points")
+    me.from_pydata(np.array(verts)[idx].tolist(), [], np.arange(len(idx)).reshape(-1, 3).tolist())
+    ca = me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="POINT")
+    ca.data.foreach_set("color", np.array(cols, dtype=np.float32)[idx].ravel())
+    _create_obj("Nazare_Plant_Points", me, [foliage_mat])
+    return counts
 
-    veg_attr.data.foreach_set("value", veg_vals)
-    rock_attr.data.foreach_set("value", rock_vals)
 
-    emit_obj = bpy.data.objects.new("Nazare_Scatter_Emitter_Tmp", emit_mesh)
-    bpy.context.collection.objects.link(emit_obj)
+def build_headland(cliff_mat, grass_mat, foliage_mat):
+    t0 = time.time()
+    cliffs = _join_parts([_headland_grid()], "Nazare_Cliffs_And_Beach", cliff_mat)
+    arch = _arch_part()
+    # The reduced arch must still leave the opening free
+    ac = _coords(arch)
+    ay = np.maximum(ac[:, 2] - float(evaluate_road_base_y(ARCH_SPEC["s"])), 0.0)
+    clear = float(np.hypot(ac[:, 0] / ARCH_SPEC["clear_w"], ay / ARCH_SPEC["clear_h"]).min())
+    assert clear >= 1.0, f"arch reaches into its opening ({clear:.3f})"
+    rocks = _join_parts(_outcrop_parts() + [arch], "Nazare_Cliff_Outcrops", cliff_mat)
+    for ob in (cliffs, rocks):
+        c = _coords(ob)
+        inside = (np.abs(c[:, 0]) < 10.31) & (c[:, 1] > -20.0) & (c[:, 1] < 111.0)
+        g = evaluate_surface_height(c[:, 0], np.clip(-c[:, 1], LIDAR_MIN_Z, LIDAR_MAX_Z))
+        over = (c[:, 2] - g)[inside]
+        assert not np.any((over > 0.0) & (over < 3.6)), f"{ob.name} reaches into the corridor"  # higher up is the arch
+    # Tiny carrier so that the ground textures travel in the GLB (buried under the fort)
+    me = bpy.data.meshes.new("Nazare_Ground_Textures")
+    me.from_pydata([(0, -66, -9), (0.1, -66, -9), (0, -66.1, -9)], [], [(0, 1, 2)])
+    me.uv_layers.new(name="UVMap")
+    _create_obj("Nazare_Ground_Textures", me, [grass_mat])
 
-    # 3. Execute Blender Geometry Nodes Poisson Disk scatters!
-    veg_obj = _run_geonodes_poisson_scatter(
-        name="Nazare_Scattered_Vegetation",
-        emitter_obj=emit_obj,
-        mask_attr_name="scatter_veg_mask",
-        asset_collection=veg_coll,
-        distance_min=2.75,
-        density_max=0.18,
-        scale_min=0.68,
-        scale_max=1.30,
-        tilt_rad=0.20,
-        seed=404,
-    )
-    rock_obj = _run_geonodes_poisson_scatter(
-        name="Nazare_Scattered_Boulders",
-        emitter_obj=emit_obj,
-        mask_attr_name="scatter_rock_mask",
-        asset_collection=rock_coll,
-        distance_min=3.45,
-        density_max=0.11,
-        scale_min=0.70,
-        scale_max=1.55,
-        tilt_rad=0.35,
-        seed=808,
-    )
-
-    veg_tris = sum(len(p.vertices) - 2 for p in veg_obj.data.polygons)
-    rock_tris = sum(len(p.vertices) - 2 for p in rock_obj.data.polygons)
+    terrain = bpy.data.objects["Nazare_Playable_Terrain"]
+    tree = _bvh([cliffs, rocks, terrain])
+    for ob in (cliffs, rocks):
+        _bake_occlusion(ob, tree)
+    stones, placed = _build_boulders(tree, cliff_mat)
+    counts = _build_plant_points(tree, placed, foliage_mat)
     print(
-        f"  Geometry Nodes Poisson Scatter realized: "
-        f"Vegetation={veg_tris:,} tris (~{veg_tris // 36} bushes/tufts), "
-        f"Boulders={rock_tris:,} tris (~{rock_tris // 20} jagged boulders)"
+        f"  Headland: cliffs {len(_tris(cliffs)):,} tris, outcrops + arch {len(_tris(rocks)):,}, {len(placed)} boulders {len(_tris(stones)):,}, "
+        f"arch clearance x{clear:.3f}, plants {sum(counts):,} (ice plant {counts[0]}, flowering {counts[1]}, scrub {counts[2]}, "
+        f"heath {counts[3]}, grass {counts[4]}, dry {counts[5]}) in {time.time() - t0:.1f}s"
     )
-
-    # 4. Clean up temporary emitter & template assets so only realized meshes export to GLB
-    bpy.data.objects.remove(emit_obj, do_unlink=True)
-    bpy.data.meshes.remove(emit_mesh)
-    for coll in (veg_coll, rock_coll):
-        for o in list(coll.objects):
-            m = o.data
-            bpy.data.objects.remove(o, do_unlink=True)
-            if m and m.users == 0:
-                bpy.data.meshes.remove(m)
-        bpy.data.collections.remove(coll)
-
-    return veg_obj, rock_obj
 
 
 # ---------------------------------------------------------------------------
@@ -4120,41 +4345,6 @@ def build_coastal_greenery_and_props(mats):
         # Subtle white ceramic border frame tiles around the cobalt plaque
         for bx_o, by_o, bsx, bsy in [(0.0, 0.23, 0.52, 0.06), (0.0, -0.23, 0.52, 0.06), (-0.23, 0.0, 0.06, 0.44), (0.23, 0.0, 0.06, 0.44)]:
             _add_box(bm, (px_f + bx_o * cs_a - sn_a * 0.012, ay + 0.68 + by_o, pz_f - bx_o * sn_a - cs_a * 0.012), (bsx, bsy, 0.02), rot_euler=(0.0, ayaw, 0.0), mat_idx=9)
-
-    # ------------------------------------------------------------------
-    # G. Wave 1 (#138): Coastal Grass/Weed Tufts in Fort Courtyard Corners + Overlapping Cliff-Seam Rock Slabs & Scrub!
-    # ------------------------------------------------------------------
-    def _add_weed_tuft(wx, wy, wz, scale=1.0, seed_i=0):
-        for b_i in range(4):
-            ang_b = (b_i / 4.0) * math.pi + seed_i * 0.41
-            bh = (0.24 + 0.12 * ((b_i + seed_i) % 3)) * scale
-            bw = 0.28 * scale
-            v_b = _add_box(bm, (wx, wy + bh * 0.42, wz), (bw, bh, 0.03), rot_euler=(0.18, ang_b, 0.15 * ((b_i % 2) * 2 - 1)), mat_idx=0)
-            vset = set(v_b)
-            for f_w in bm.faces:
-                if all(v in vset for v in f_w.verts):
-                    for lp in f_w.loops:
-                        lp[col_layer] = (0.24 + 0.06 * (b_i % 2), 0.34 + 0.06 * ((b_i + 1) % 2), 0.14, 1.0)
-
-    courtyard_weed_spots = [
-        (-11.4, 56.0), (-11.5, 59.5), (-11.3, 68.5), (-10.8, 73.6), (-7.2, 74.8),
-        (11.4, 56.2), (11.5, 61.0), (11.3, 69.2), (10.6, 73.5), (6.8, 74.8),
-    ]
-    for wi, (wx, wz) in enumerate(courtyard_weed_spots):
-        _add_weed_tuft(wx, 0.0, wz, scale=0.85 + 0.35 * (wi % 3) * 0.5, seed_i=wi)
-
-    # Irregular stratified rock slabs & low scrub clusters along cliff-to-road seam (outside all playable footprints!)
-    seam_spots = [
-        (6.8, -79.5), (6.7, -56.0), (6.8, -46.5), (6.7, -25.0), (6.8, -7.5),
-        (-6.7, -96.5), (-6.8, -70.8), (-6.7, -26.5), (-6.8, -11.5), (-6.9, 7.2),
-    ]
-    for si, (rx, rz) in enumerate(seam_spots):
-        ry = float(evaluate_surface_height(rx, rz))
-        sx_r = 1.15 + 0.55 * (si % 3) * 0.5
-        sy_r = 0.42 + 0.24 * ((si + 1) % 3) * 0.5
-        sz_r = 1.35 + 0.65 * ((si + 2) % 3) * 0.5
-        _add_box(bm, (rx + (0.65 if rx > 0 else -0.65), ry + sy_r * 0.32, rz), (sx_r, sy_r, sz_r), rot_euler=(0.08 * ((si % 2) * 2 - 1), 0.37 * si, 0.12 * (1 if rx > 0 else -1)), mat_idx=7)
-        _add_weed_tuft(rx + (0.25 if rx > 0 else -0.25), ry + 0.04, rz + 0.65, scale=1.15, seed_i=si + 17)
 
     # Box-project UVs for dark-stone parapet masonry, stratified seam rocks & limestone markers
     for f in bm.faces:
@@ -4431,7 +4621,7 @@ def build_village(mats):
     flag_cols = [C_BLUE, C_WHITE, C_RED, C_YELLOW, C_GREEN, (0.93, 0.45, 0.60)]
     for b_i, (sa, sb) in enumerate([(-111.0, -109.0), (-107.6, -101.0), (-98.0, -101.6), (-98.0, -94.6)]):
         a = Vector((-12.5, _ground(0.0, sa) + 5.6, sa))
-        b = Vector((12.6, _ground(0.0, sb) + 5.7, sb))
+        b = Vector((11.9, _ground(0.0, sb) + 5.7, sb))
         n = 34
         pts = []
         for i in range(n + 1):
@@ -4444,8 +4634,10 @@ def build_village(mats):
             m0, m1 = pts[i].lerp(pts[i + 1], 0.12), pts[i].lerp(pts[i + 1], 0.88)
             tip = 0.5 * (m0 + m1) + Vector((0.0, -0.48, 0.10 * math.sin(i * 1.7)))
             pm.both([m0, m1, tip], flag_cols[(i + b_i * 2) % len(flag_cols)])
-        # poles carrying the seaward end
-        pm.box((a.x, a.y - 2.9, a.z), (0.11, 6.4, 0.11), C_WHITE)
+        # poles carrying both ends
+        for e in (a, b):
+            foot = _ground(e.x, e.z) - 0.3
+            pm.box((e.x, 0.5 * (e.y + 0.3 + foot), e.z), (0.11, e.y + 0.3 - foot, 0.11), C_WHITE)
 
     # Laundry in front of the ocean, between the west house and a post
     l0, l1 = Vector((-13.6, 0, -106.8)), Vector((-13.6, 0, -111.6))
@@ -4466,7 +4658,7 @@ def build_village(mats):
         z -= w_c + 0.14
 
     # Low whitewashed garden walls with a blue cap
-    for side, d_w, s_a, s_b in [(-1, 11.6, -113.0, -107.4), (-1, 11.6, -99.8, -94.4), (1, 12.2, -84.6, -83.6), (1, 12.4, -76.9, -76.2), (1, 12.4, -2.6, -1.4), (1, 12.4, 4.6, 10.0)]:
+    for side, d_w, s_a, s_b in [(-1, 11.6, -113.0, -107.4), (-1, 11.6, -99.8, -94.4)]:
         n = max(1, int(round((s_b - s_a) / 1.2)))
         for k in range(n):
             za, zb = s_a + (s_b - s_a) * k / n, s_a + (s_b - s_a) * (k + 1) / n
@@ -4603,6 +4795,96 @@ def export_and_verify_lidar_json():
     assert max_playable_slope <= 1.45, f"Playable slope {max_playable_slope:.4f} exceeds 1.45!"
 
 
+def compact_glb(path):
+    """
+    Rewrite the vertex streams in place: float RGBA colours -> uint16, normals of matt meshes -> int8
+    (KHR_mesh_quantization, which GLTFLoader reads without a decoder). Positions stay exact floats.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    n_json = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20 : 20 + n_json])
+    blob = data[28 + n_json :]
+    views = [blob[v.get("byteOffset", 0) : v.get("byteOffset", 0) + v["byteLength"]] for v in gltf["bufferViews"]]
+
+    def floats(acc):
+        n = {"VEC3": 3, "VEC4": 4}[acc["type"]]
+        raw = views[acc["bufferView"]]
+        return np.frombuffer(raw, np.float32, acc["count"] * n, acc.get("byteOffset", 0)).reshape(-1, n)
+
+    # The exporter writes the projected material twice (meshes with and without UVs): keep one, without UVs
+    for m in gltf["materials"]:
+        if m["name"] in ALPHA_DATA_MATERIALS:
+            m.pop("alphaMode", None)
+    twins = [i for i, m in enumerate(gltf["materials"]) if m["name"] == "Nazare_Cliff_Mat"]
+    for tex in (gltf["materials"][twins[0]]["normalTexture"], gltf["materials"][twins[0]]["pbrMetallicRoughness"]["baseColorTexture"]):
+        tex.pop("texCoord", None)
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            if prim["material"] in twins:
+                prim["material"] = twins[0]
+                prim["attributes"].pop("TEXCOORD_0", None)
+
+    done = set()
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            att = prim["attributes"]
+            i_c, i_n = att.get("COLOR_0"), att.get("NORMAL")
+            for i_a, small in ((i_c, True), (i_n, mesh["name"] in HEADLAND_MESHES)):
+                if i_a is None or not small or i_a in done:
+                    continue
+                acc = gltf["accessors"][i_a]
+                view = gltf["bufferViews"][acc["bufferView"]]
+                if acc["componentType"] != 5126 or view.get("byteStride"):
+                    continue
+                v = floats(acc)
+                if i_a == i_c:
+                    if v.shape[1] == 3:
+                        v = np.concatenate([v, np.ones((len(v), 1), np.float32)], axis=1)
+                    raw, ctype = np.rint(np.clip(v, 0, 1) * 65535).astype("<u2").tobytes(), 5123
+                    acc["type"], view["byteStride"] = "VEC4", 8
+                else:
+                    q = np.zeros((len(v), 4), np.int8)
+                    q[:, :3] = np.rint(np.clip(v, -1, 1) * 127)
+                    raw, ctype = q.tobytes(), 5120
+                    view["byteStride"] = 4
+                views[acc["bufferView"]] = raw
+                acc.update(componentType=ctype, normalized=True)
+                acc.pop("byteOffset", None)
+                acc.pop("min", None)
+                acc.pop("max", None)
+                done.add(i_a)
+    # Drop accessors and buffer views nobody uses any more
+    prims = [p for m in gltf["meshes"] for p in m["primitives"]]
+    used = sorted({i for p in prims for i in (*p["attributes"].values(), p["indices"])})
+    for p in prims:
+        p["attributes"] = {k: used.index(i) for k, i in p["attributes"].items()}
+        p["indices"] = used.index(p["indices"])
+    gltf["accessors"] = [gltf["accessors"][i] for i in used]
+    owners = gltf["accessors"] + gltf["images"]
+    kept = sorted({o["bufferView"] for o in owners})
+    for o in owners:
+        o["bufferView"] = kept.index(o["bufferView"])
+    gltf["bufferViews"] = [gltf["bufferViews"][i] for i in kept]
+    views = [views[i] for i in kept]
+
+    out = bytearray()
+    for v, raw in zip(gltf["bufferViews"], views):
+        out += b"\0" * (-len(out) % 4)
+        v["byteOffset"], v["byteLength"] = len(out), len(raw)
+        out += raw
+    out += b"\0" * (-len(out) % 4)
+    gltf["buffers"][0]["byteLength"] = len(out)
+    for key in ("extensionsUsed", "extensionsRequired"):
+        gltf[key] = sorted(set(gltf.get(key, [])) | {"KHR_mesh_quantization"})
+    js = json.dumps(gltf, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    with open(path, "wb") as fh:
+        fh.write(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(out)))
+        fh.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
+        fh.write(struct.pack("<II", len(out), 0x004E4942) + out)
+
+
 def verify_glb_against_lidar():
     """Parse exported GLB binary directly and verify Nazare_Playable_Terrain vertices match analytical height < 1 mm."""
     with open(OUTPUT_GLB, "rb") as f:
@@ -4666,15 +4948,6 @@ def main():
         roughness_img=tex["asphalt"][2],
         use_vertex_color=True,
     )
-    rock_mat = make_pbr_mat(
-        "Nazare_Limestone_Mat",
-        albedo_img=tex["rock"][0],
-        normal_img=tex["rock"][1],
-        normal_strength=1.25,
-        roughness=0.88,
-        roughness_img=tex["rock"][2],
-        use_vertex_color=True,
-    )
     plaza_mat = make_pbr_mat(
         "Nazare_PlazaAsphalt_Mat",
         albedo_img=tex["plaza"][0],
@@ -4702,7 +4975,6 @@ def main():
     )
     steel_mat = make_pbr_mat("Nazare_Steel_Mat", base_color=(0.62, 0.65, 0.68, 1.0), roughness=0.38, metallic=0.82)
     contact_shadow_mat = make_pbr_mat("Nazare_ContactShadow_Mat", base_color=(0.03, 0.035, 0.04, 1.0), roughness=0.96)
-    rescue_orange_mat = make_pbr_mat("Nazare_RescueOrange_Mat", base_color=(0.94, 0.28, 0.04, 1.0), roughness=0.16, coat=0.85)
 
     # Realistic European surf campervan & pickup PBR materials (clearcoat paint contrast vs matte rust!)
     van_white = make_pbr_mat(
@@ -4718,9 +4990,9 @@ def main():
     van_glass = make_pbr_mat("Nazare_VanGlass_Mat", base_color=(0.03, 0.06, 0.10, 1.0), roughness=0.06, metallic=0.45, coat=1.0, coat_rough=0.03)
     van_tire = make_pbr_mat("Nazare_Tire_Mat", base_color=(0.05, 0.05, 0.06, 1.0), roughness=0.88)
     chrome_mat = make_pbr_mat("Nazare_Chrome_Mat", base_color=(0.86, 0.88, 0.90, 1.0), roughness=0.14, metallic=0.95)
-    board_yellow = make_pbr_mat("Nazare_SurfboardYellow_Mat", base_color=(0.93, 0.74, 0.16, 1.0), roughness=0.14, coat=0.90)
-    board_red = make_pbr_mat("Nazare_SurfboardRed_Mat", base_color=(0.80, 0.15, 0.13, 1.0), roughness=0.14, coat=0.90)
-    board_teal = make_pbr_mat("Nazare_SurfboardTeal_Mat", base_color=(0.12, 0.56, 0.62, 1.0), roughness=0.14, coat=0.90)
+    # Boards and jet ski: vertex-coloured gloss paint and matte foam / vinyl
+    board_paint = make_pbr_mat("Nazare_SurfboardPaint_Mat", roughness=0.20, coat=0.90, use_vertex_color=True)
+    vinyl_mat = make_pbr_mat("Nazare_Vinyl_Mat", roughness=0.62, use_vertex_color=True)
     # Hero Van #1 (UpperWest): Rusted, Sticker-Bombed Vintage Coastal Blue VW Camper!
     van_body_0 = make_pbr_mat(
         "Nazare_VanHeroRustedSticker_Mat",
@@ -4838,28 +5110,12 @@ def main():
         "Nazare_Cliff_Mat",
         albedo_img=tex["rock"][0],
         normal_img=tex["rock"][1],
-        normal_strength=1.45,
         roughness=0.90,
-        roughness_img=tex["rock"][2],
         use_vertex_color=True,
     )
-    grass_mat = make_pbr_mat(
-        "Nazare_CoastalGrass_Mat",
-        albedo_img=tex["grass"][0],
-        normal_img=tex["grass"][1],
-        normal_strength=1.30,
-        roughness=0.92,
-        roughness_img=tex["grass"][2],
-        use_vertex_color=True,
-    )
-    foliage_mat = make_pbr_mat(
-        "Nazare_CoastalFoliage_Mat",
-        base_color=(1.0, 1.0, 1.0, 1.0),
-        roughness=0.84,
-        use_vertex_color=True,
-        double_sided=True,
-    )
-    sand_mat = make_pbr_mat("Nazare_PraiaSand_Mat", base_color=(0.74, 0.66, 0.53, 1.0), roughness=0.94)
+    # Only carries the ground textures into the GLB: ImGefildeScene.ts blends them into Nazare_Cliff_Mat
+    grass_mat = make_pbr_mat("Nazare_CoastalGrass_Mat", albedo_img=tex["grass"][0], normal_img=tex["grass"][1], roughness=0.92, use_vertex_color=True)
+    foliage_mat = make_pbr_mat("Nazare_CoastalFoliage_Mat", roughness=0.84, use_vertex_color=True, double_sided=True)
     ocean_placeholder = make_pbr_mat("Nazare_Ocean_Mat", base_color=(0.08, 0.22, 0.28, 1.0), roughness=0.14)
     parapet_stone_mat = make_pbr_mat(
         "Nazare_ParapetStone_Mat",
@@ -4887,20 +5143,18 @@ def main():
     window_mat = make_pbr_mat("Nazare_VillageWindow_Mat", base_color=(0.05, 0.07, 0.10, 1.0), roughness=0.14, emission_color=(1.0, 0.72, 0.36, 1.0), emission_strength=1.0)
 
     print("2/4 Building 3D meshes (Estrada do Farol, 3D displaced craggy cliffs, Poly Haven slope-blended PBR, Geometry Nodes scatter, surf vans & Forte de São Miguel)...")
-    build_playable_terrain_mesh(asphalt_mat, rock_mat, plaza_mat, wood_mat)
+    build_playable_terrain_mesh(asphalt_mat, cliff_mat, plaza_mat, wood_mat)
     build_surf_vans_and_ramp_carpentry([
         wood_mat, dark_timber_mat, steel_mat, van_white, van_glass, van_tire, chrome_mat,
-        board_yellow, board_red, board_teal, van_body_0, van_body_1, van_body_2,
+        board_paint, vinyl_mat, board_paint, van_body_0, van_body_1, van_body_2,
         headlight_mat, amber_light_mat, taillight_red_mat, plate_white_mat, bumper_grey_mat, pickup_body_mat,
-        contact_shadow_mat, rescue_orange_mat,
+        contact_shadow_mat,
     ])
     build_forte_sao_miguel([
         fort_stone_mat, fort_parapet_mat, dark_embrasure_mat, farol_red_mat,
         farol_white_mat, lantern_glow_mat, iron_dark_mat, spectator_dark_mat, shutter_green_mat,
     ])
-    cliff_obj = build_cliffs_and_praia_do_norte(cliff_mat, grass_mat, sand_mat)
-    outcrop_obj = build_craggy_rock_outcrops(cliff_mat, grass_mat)
-    build_geometry_nodes_scatter(cliff_obj, outcrop_obj, cliff_mat, foliage_mat)
+    build_headland(cliff_mat, grass_mat, foliage_mat)
     build_ocean_mesh(ocean_placeholder)
     build_coastal_greenery_and_props([
         foliage_mat, weathered_timber_mat, concrete_curb_mat, pole_wood_mat, cable_black_mat, galv_metal_mat, parapet_stone_mat,
@@ -4924,6 +5178,7 @@ def main():
         export_jpeg_quality=62,
         export_all_vertex_colors=True,
     )
+    compact_glb(OUTPUT_GLB)
     glb_mb = os.path.getsize(OUTPUT_GLB) / (1024 * 1024)
     print(f"Exported GLB -> {OUTPUT_GLB} ({glb_mb:.2f} MB)")
     verify_glb_against_lidar()
