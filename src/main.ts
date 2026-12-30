@@ -33,6 +33,7 @@ import {
 } from './world/FarolDownhillRace';
 import { createFarolWaveBurst, FarolWaveBurstHandle } from './world/FarolWaveBurst';
 import { createFarolEventsAndQuest, FarolEventsHandle } from './world/FarolEventsAndQuest';
+import { FarolCoverShoot } from './world/FarolCoverShoot';
 import { ScooterRiderNPC } from './world/ScooterRiderNPC';
 import { HotSpotZone } from './world/HotSpotZone';
 import { CrewNpcId, CrewParkId, ParkCrewEncounters } from './world/ParkCrewEncounters';
@@ -91,6 +92,9 @@ class SurfskateMunichGame {
   public farolWaveWatchers: FarolWaveWatchersHandle | null = null;
   public farolAtmosphere: FarolAtmosphereHandle | null = null;
   public farolEvents: FarolEventsHandle | null = null;
+  public coverShoot!: FarolCoverShoot;
+  /** Total time the picture stood still behind a magazine cover; keeps timeSec continuous. */
+  private coverHoldMs = 0;
   public farolRace: FarolDownhillRaceHandle | null = null;
   public farolWaveBurst: FarolWaveBurstHandle | null = null;
   private farolSkyDeckCooldown = 0;
@@ -431,6 +435,39 @@ class SurfskateMunichGame {
     };
 
     this.applyEffectiveQuality();
+    this.coverShoot = new FarolCoverShoot({
+      renderer: this.renderer,
+      scene: this.scene,
+      rider: this.skaterVisuals,
+      liveCamera: this.surfCamera.camera,
+      controller: this.controller,
+      groundAt: (x, z) => this.parkSurface.evaluateHeight(x, z),
+      overlayParent: this.viewportContainer,
+      getFlashLight: () =>
+        (this.farolEvents?.group.getObjectByProperty('isPointLight', true) as THREE.PointLight) ?? null,
+      getMood: () => this.worldScene.mode,
+      getQuality: () => this.effectiveQuality,
+      getRiderName: () => this.landingPage.getSelectedSkaterName(),
+      isSwellRush: () => this.farolEvents?.getSwellState().phase === 'rush',
+      isBriefing: () => this.farolEvents?.getQuestSnapshot().isBriefingOpen ?? false,
+      isSessionOver: () => this.hud.sessionEnded,
+      canOpen: () => !this.landingPage.isVisible && this.isGameplayActive(),
+      onOpen: () => {
+        this.keys.clear();
+        this.hud.setDockOpen(false);
+        this.touchControls.setVisible(false);
+        this.audio.stopSurfskateAudio();
+        this.audio.pause();
+      },
+      onClose: () => {
+        this.keys.clear();
+        this.audio.resume();
+        this.touchControls.setVisible(true);
+        // Roll back in through a short slow motion instead of a cold start at full speed
+        this.slowMoTimer = Math.max(this.slowMoTimer, 0.4);
+        this.focusGameSurface(false);
+      },
+    });
     this.bindEvents();
     this.handleResize();
     this.syncHUDButtons();
@@ -688,6 +725,7 @@ class SurfskateMunichGame {
             Boolean(el?.isContentEditable)
           );
         };
+        if (this.coverShoot.handleKeyDown(e)) return;
         const activeEl = document.activeElement as HTMLElement | null;
         const targetEl = e.target as HTMLElement | null;
         if (isTextInput(activeEl) || isTextInput(targetEl)) {
@@ -1051,15 +1089,18 @@ class SurfskateMunichGame {
               this.hud.showTrickBanner('🌊 SWELL RUSH! 2× SCORE!', true, 'hype');
             }
           },
-          onQuestBriefingOpen: () => {
+          onQuestBriefingOpen: (challengeId) => {
+            this.coverShoot.prepare(challengeId);
             this.keys.clear();
             this.audio.playManeuverChime();
           },
-          onQuestStarted: (_challengeId, title) => {
+          onQuestStarted: (challengeId, title) => {
+            this.coverShoot.start(challengeId);
             this.audio.playManeuverChime();
             this.hud.showTrickBanner(`📸 COVER SHOT: ${title}`, false, 'hype');
           },
-          onQuestCompleted: (_challengeId, rewardPts, flowBoost) => {
+          onQuestCompleted: (challengeId, rewardPts, flowBoost) => {
+            this.coverShoot.complete(challengeId, rewardPts);
             this.hud.awardBonusPoints(
               rewardPts,
               `📸 COVER SHOT! +${formatNum(rewardPts)}`
@@ -1070,6 +1111,7 @@ class SurfskateMunichGame {
             this.audio.playTacoQuestComplete();
           },
           onQuestFailed: () => {
+            this.coverShoot.cancel();
             this.hud.showMissionToast('📸 LIGHT LOST — ROLL BY THE PHOTOGRAPHER TO TRY AGAIN!');
           },
           onShutterFlash: () => {
@@ -1323,6 +1365,7 @@ class SurfskateMunichGame {
   }
 
   public async switchPark(park: SkateparkLocation): Promise<void> {
+    this.coverShoot.reset();
     const token = ++this.parkSwitchToken;
     this.hud.setParkTheme(park.id);
     this.progression.setPark(park.id);
@@ -1428,6 +1471,7 @@ class SurfskateMunichGame {
     if (this.tutorial.isOpen()) {
       this.tutorial.abort();
     }
+    this.coverShoot.reset();
     this.firstRunDrill.hideForLanding();
     this.hud.firstRunDrillActive = false;
     document.body.classList.remove('tutorial-active', 'tutorial-focus-mode');
@@ -1524,6 +1568,7 @@ class SurfskateMunichGame {
   }
 
   public resetSession(): void {
+    this.coverShoot.reset();
     this.summaryShownForSession = false;
     const isZen = this.gameMode === 'zen';
     (this.controller as unknown as { endlessMode?: boolean }).endlessMode = isZen;
@@ -1608,6 +1653,7 @@ class SurfskateMunichGame {
 
   private showSessionSummaryModal(): void {
     if (this.summaryShownForSession || this.hud.endlessMode) return;
+    if (this.coverShoot.holdsSummary()) return; // animate() asks again once the cover is closed
     this.summaryShownForSession = true;
     this.keys.clear();
     // Raw park id: normalizing would file Dogtown and Farol results under Im Gefilde
@@ -1736,6 +1782,8 @@ class SurfskateMunichGame {
     if (this.landingPage) {
       this.landingPage.handleResize();
     }
+    // Resizing clears the canvas and no frame follows behind a cover
+    if (this.coverShoot?.isOpen()) this.postFX.render(this.scene, this.surfCamera.camera);
   }
 
   public buildInputState(timeSec: number): InputState {
@@ -1990,10 +2038,17 @@ class SurfskateMunichGame {
   }
 
   private animate(now: number): void {
+    if (this.coverShoot.isOpen()) {
+      // Everything stands still behind the magazine cover
+      this.coverHoldMs += Math.max(0, now - this.lastTime);
+      this.lastTime = now;
+      requestAnimationFrame((t) => this.animate(t));
+      return;
+    }
     // A frame timestamp can lie before lastTime, which is also set from performance.now()
     const realDt = THREE.MathUtils.clamp((now - this.lastTime) * 0.001, 0, 0.05);
     this.lastTime = now;
-    const timeSec = now * 0.001;
+    const timeSec = (now - this.coverHoldMs) * 0.001;
 
     if (this.landingPage.isVisible) {
       this.audio.stopSurfskateAudio();
@@ -2094,6 +2149,7 @@ class SurfskateMunichGame {
         this.tacoChefQuest.notifyManeuver(effectiveEv);
         this.dogtownNeighbor.notifyManeuver(effectiveEv);
         if (activeParkId === 'nazare_farol' && this.farolEvents) {
+          this.coverShoot.notifyManeuver(effectiveEv);
           this.farolEvents.notifyManeuver(effectiveEv, this.controller.position);
           const curZone =
             effectiveEv.zone ||
@@ -2772,6 +2828,7 @@ class SurfskateMunichGame {
 
     this.postFX.setLook(activeParkId, this.worldScene.mode);
     this.postFX.render(this.scene, this.surfCamera.camera);
+    this.coverShoot.update(realDt, dt);
     requestAnimationFrame((t) => this.animate(t));
   }
 }
