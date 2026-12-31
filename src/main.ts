@@ -880,6 +880,11 @@ class SurfskateMunichGame {
           this.dogtownNeighbor.isBriefingActive() ||
           Boolean(this.farolEvents?.isBriefingActive())
         ) {
+          // A key still held from riding must not flick through the missions
+          if (!e.repeat && this.farolEvents?.handleBriefingKey(code)) {
+            e.preventDefault();
+            return;
+          }
           if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape') {
             e.preventDefault();
             this.keys.delete(code);
@@ -1136,6 +1141,10 @@ class SurfskateMunichGame {
             this.coverShoot.prepare(challengeId);
             this.keys.clear();
             this.audio.playManeuverChime();
+          },
+          onQuestPicked: (challengeId) => {
+            this.coverShoot.prepare(challengeId);
+            this.audio.playTileClack(0.6);
           },
           onQuestStarted: (challengeId, title) => {
             this.goToCoverShotStart(challengeId);

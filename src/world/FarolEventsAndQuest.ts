@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FAROL_FEATURES, roadBankY, roadGradeY, roadToWorld, worldToRoad } from './FarolRoad';
 import type { ManeuverEvent } from '../physics/SurfskateController';
 import type { TacoQuestHUDState, TacoQuestPhase } from './PacificTacoChefQuest';
+import { formatNum, getLang, t, type TranslationKey } from '../i18n/i18n';
 
 export type FarolSwellPhase = 'calm' | 'incoming' | 'rush';
 
@@ -72,6 +73,8 @@ export interface FarolEventsOptions {
   /** Callbacks */
   onSwellStateChange?: (state: FarolSwellState) => void;
   onQuestBriefingOpen?: (challengeId: FarolCoverChallengeId, title: string, quote: string) => void;
+  /** The player looks at another mission while the briefing is open */
+  onQuestPicked?: (challengeId: FarolCoverChallengeId) => void;
   onQuestStarted?: (challengeId: FarolCoverChallengeId, title: string) => void;
   onQuestCompleted?: (challengeId: FarolCoverChallengeId, rewardPts: number, flowBoost: number) => void;
   onQuestFailed?: (challengeId: FarolCoverChallengeId) => void;
@@ -118,6 +121,8 @@ export interface FarolEventsHandle {
   isBriefingActive: () => boolean;
   acceptBriefing: () => boolean;
   dismissBriefing: () => void;
+  /** Arrow keys, A / D and 1 to 3 pick a mission while the briefing is open. True if the key was used. */
+  handleBriefingKey: (code: string) => boolean;
   getSwellIntensity: () => number;
   getScoreMultiplier: () => number;
   getSwellState: () => FarolSwellState;
@@ -141,6 +146,9 @@ interface CoverShotChallengeDef {
   briefingQuote: string;
   objectiveLabel: string;
   target: number;
+  /** Short name and task in the mission picker */
+  pickName: TranslationKey;
+  pickTask: TranslationKey;
 }
 
 const COVER_SHOT_CHALLENGES: readonly CoverShotChallengeDef[] = [
@@ -152,6 +160,8 @@ const COVER_SHOT_CHALLENGES: readonly CoverShotChallengeDef[] = [
       'Blast over the Pickup Cab Roof at 30+ km/h for the cover shot! (+2,500 PTS)',
     objectiveLabel: 'Blast over Pickup Cab Roof (30+ km/h)',
     target: 1,
+    pickName: 'coverPick.cab',
+    pickTask: 'coverPick.cabTask',
   },
   {
     id: 'FORT_POOL_TRICKS',
@@ -161,6 +171,8 @@ const COVER_SHOT_CHALLENGES: readonly CoverShotChallengeDef[] = [
       'Drop into the Fort Pool & land 3 tricks for my magazine spread! (+2,500 PTS)',
     objectiveLabel: 'Land 3 Tricks in Fort Pool',
     target: 3,
+    pickName: 'coverPick.pool',
+    pickTask: 'coverPick.poolTask',
   },
   {
     id: 'RESCUE_GAP',
@@ -170,6 +182,8 @@ const COVER_SHOT_CHALLENGES: readonly CoverShotChallengeDef[] = [
       'Launch clean over the Rescue Jet-Ski Gap! (+2,500 PTS)',
     objectiveLabel: 'Launch clean over Rescue Jet-Ski Gap',
     target: 1,
+    pickName: 'coverPick.gap',
+    pickTask: 'coverPick.gapTask',
   },
 ];
 
@@ -180,9 +194,29 @@ const RING_BRIEFING_EXIT_RADIUS = 1.55;
 const QUEST_DURATION_SEC = 30.0;
 const QUEST_REWARD_PTS = 2500;
 const QUEST_FLOW_BOOST = 35;
-const QUEST_COOLDOWN_SEC = 14.0;
+const QUEST_COOLDOWN_SEC = 3.0;
 const COMPLETE_HOLD_SEC = 3.4;
 const FAILED_HOLD_SEC = 2.4;
+
+const COVERS_DONE_KEY = 'surfsk8.farolCoversDone.v1';
+
+function loadCoversDone(): Set<FarolCoverChallengeId> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(COVERS_DONE_KEY) ?? '[]');
+    const ids = Array.isArray(raw) ? raw : [];
+    return new Set(COVER_SHOT_CHALLENGES.map((c) => c.id).filter((id) => ids.includes(id)));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCoversDone(done: ReadonlySet<FarolCoverChallengeId>): void {
+  try {
+    localStorage.setItem(COVERS_DONE_KEY, JSON.stringify([...done]));
+  } catch {
+    // Private mode or full storage: the ticks last until the page is closed
+  }
+}
 
 const DEFAULT_QUEST_ANCHOR = { x: 8.6, z: 45.2 };
 const DEFAULT_PHOTOGRAPHER_POS = { x: 9.2, z: 46.8 };
@@ -624,8 +658,11 @@ interface FarolBuiltInUI {
   styleEl: HTMLStyleElement;
   rootEl: HTMLDivElement;
   briefingEl: HTMLDivElement;
+  briefingSpeakerEl: HTMLDivElement;
   briefingBadgeEl: HTMLDivElement;
+  briefingPickEls: HTMLButtonElement[];
   briefingTextEl: HTMLDivElement;
+  briefingCloseBtn: HTMLButtonElement;
   briefingAcceptBtn: HTMLButtonElement;
   questCardEl: HTMLDivElement;
   questTimerEl: HTMLSpanElement;
@@ -650,14 +687,11 @@ interface FarolBuiltInUI {
 
 const FAROL_UI_STYLE_ID = 'farol-events-quest-styles';
 
-function highlightFarolQuote(quote: string): string {
-  return quote.replace(
-    /(Pickup Cab Roof|30\+ km\/h|Fort Pool|3 tricks|Rescue Jet-Ski Gap|\+2,500 PTS)/g,
-    '<strong>$1</strong>',
-  );
-}
-
-function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
+function mountFarolBuiltInUI(
+  onAcceptClick: () => void,
+  onCloseClick: () => void,
+  onPick: (index: number) => void,
+): FarolBuiltInUI | null {
   if (typeof document === 'undefined' || !document.body) return null;
 
   let styleEl = document.getElementById(FAROL_UI_STYLE_ID) as HTMLStyleElement | null;
@@ -686,8 +720,8 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
         left: 50%;
         top: 86px;
         transform: translateX(-50%) translateY(-12px) scale(0.96);
-        max-width: min(90vw, 490px);
-        width: max-content;
+        width: min(92vw, 490px);
+        box-sizing: border-box;
         background: #0b111e;
         border: 2px solid rgba(251, 191, 36, 0.96);
         border-radius: 18px;
@@ -768,12 +802,65 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
         justify-content: space-between;
         gap: 12px;
       }
-      .farol-briefing-timer-note {
-        font-size: 11.5px;
+      .farol-briefing-picks {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 7px;
+        margin-bottom: 10px;
+      }
+      .farol-briefing-pick {
+        position: relative;
+        min-height: 46px;
+        padding: 6px 8px;
+        border: 1.5px solid rgba(148, 163, 184, 0.45);
+        border-radius: 11px;
+        background: rgba(255, 255, 255, 0.05);
+        color: #e2e8f0;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        line-height: 1.15;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      .farol-briefing-pick:hover {
+        border-color: rgba(251, 191, 36, 0.75);
+      }
+      .farol-briefing-pick[aria-checked='true'] {
+        border-color: #fbbf24;
+        background: rgba(251, 191, 36, 0.2);
+        color: #ffffff;
+      }
+      .farol-briefing-pick.done::after {
+        content: '✓';
+        position: absolute;
+        top: -7px;
+        right: -6px;
+        width: 19px;
+        height: 19px;
+        border-radius: 50%;
+        background: #22c55e;
+        color: #052e16;
+        font-size: 13px;
+        font-weight: 900;
+        line-height: 19px;
+        text-align: center;
+      }
+      .farol-briefing-close {
+        padding: 7px 4px;
+        border: none;
+        background: none;
+        color: rgba(226, 232, 240, 0.85);
+        font-family: inherit;
+        font-size: 13px;
         font-weight: 700;
         letter-spacing: 0.05em;
-        color: rgba(226, 232, 240, 0.8);
         text-transform: uppercase;
+        cursor: pointer;
+      }
+      .farol-briefing-close:hover {
+        color: #ffffff;
       }
       .farol-briefing-btn {
         font-family: inherit;
@@ -796,6 +883,12 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
       }
       .farol-briefing-btn:active {
         transform: scale(0.97);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .farol-briefing-btn::after {
+          content: ' [Enter]';
+        }
       }
 
       /* Active Cover Shot Quest Tracker Card */
@@ -986,7 +1079,6 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
       @media (max-width: 768px), (pointer: coarse) {
         .farol-briefing-bubble {
           top: 66px;
-          max-width: 92vw;
           padding: 11px 14px 12px;
         }
         .farol-briefing-text {
@@ -1031,27 +1123,42 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
   briefingHeader.className = 'farol-briefing-header';
   const briefingSpeaker = document.createElement('div');
   briefingSpeaker.className = 'farol-briefing-speaker';
-  briefingSpeaker.textContent = '📸 FAROL MAGAZINE — COVER SHOT';
   const briefingBadgeEl = document.createElement('div');
   briefingBadgeEl.className = 'farol-briefing-badge';
   briefingHeader.append(briefingSpeaker, briefingBadgeEl);
+
+  const picksEl = document.createElement('div');
+  picksEl.className = 'farol-briefing-picks';
+  picksEl.setAttribute('role', 'radiogroup');
+  const briefingPickEls = COVER_SHOT_CHALLENGES.map((_, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'farol-briefing-pick';
+    btn.setAttribute('role', 'radio');
+    btn.addEventListener('click', () => {
+      onPick(i);
+      btn.blur(); // Space and Enter start the mission, they must not press this again
+    });
+    return btn;
+  });
+  picksEl.append(...briefingPickEls);
 
   const briefingTextEl = document.createElement('div');
   briefingTextEl.className = 'farol-briefing-text';
 
   const briefingFooter = document.createElement('div');
   briefingFooter.className = 'farol-briefing-footer';
-  const timerNote = document.createElement('span');
-  timerNote.className = 'farol-briefing-timer-note';
-  timerNote.textContent = `⏱ ${Math.round(QUEST_DURATION_SEC)}s TIMER PAUSED`;
+  const briefingCloseBtn = document.createElement('button');
+  briefingCloseBtn.type = 'button';
+  briefingCloseBtn.className = 'farol-briefing-close';
+  briefingCloseBtn.addEventListener('click', onCloseClick);
   const briefingAcceptBtn = document.createElement('button');
   briefingAcceptBtn.type = 'button';
   briefingAcceptBtn.className = 'farol-briefing-btn';
-  briefingAcceptBtn.textContent = "LET'S SHOOT! [SPACE / ENTER]";
   briefingAcceptBtn.addEventListener('click', onAcceptClick);
-  briefingFooter.append(timerNote, briefingAcceptBtn);
+  briefingFooter.append(briefingCloseBtn, briefingAcceptBtn);
 
-  briefingEl.append(briefingHeader, briefingTextEl, briefingFooter);
+  briefingEl.append(briefingHeader, picksEl, briefingTextEl, briefingFooter);
   rootEl.appendChild(briefingEl);
 
   // 3. Active Cover Shot Quest Tracker Card
@@ -1100,8 +1207,11 @@ function mountFarolBuiltInUI(onAcceptClick: () => void): FarolBuiltInUI | null {
     styleEl,
     rootEl,
     briefingEl,
+    briefingSpeakerEl: briefingSpeaker,
     briefingBadgeEl,
+    briefingPickEls,
     briefingTextEl,
+    briefingCloseBtn,
     briefingAcceptBtn,
     questCardEl,
     questTimerEl,
@@ -1151,6 +1261,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     mountBuiltInUI = true,
     onSwellStateChange,
     onQuestBriefingOpen,
+    onQuestPicked,
     onQuestStarted,
     onQuestCompleted,
     onQuestFailed,
@@ -1357,7 +1468,12 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
 
   // Cover Shot Quest state
   let questPhase: FarolQuestPhase = 'available';
-  let challengeIdx = 0;
+  const coversDone = loadCoversDone();
+  let challengeIdx = Math.max(0, COVER_SHOT_CHALLENGES.findIndex((c) => !coversDone.has(c.id)));
+  /** The current mission is done: suggest another one next time. */
+  let suggestNext = false;
+  /** Closed without starting: the briefing opens again only after the rider has left the ring. */
+  let mustLeaveRing = false;
   let questTimeRemaining = QUEST_DURATION_SEC;
   /** The rider starts from a standstill: the clock waits for the first push. */
   let questClockRunning = false;
@@ -1429,7 +1545,21 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     }
   };
 
-  const resetQuestInternal = (advanceChallenge: boolean): void => {
+  /** The next mission without a cover yet, or simply the next one. */
+  const suggestNextChallenge = (): void => {
+    const n = COVER_SHOT_CHALLENGES.length;
+    let next = (challengeIdx + 1) % n;
+    for (let i = 1; i < n; i++) {
+      const idx = (challengeIdx + i) % n;
+      if (!coversDone.has(COVER_SHOT_CHALLENGES[idx].id)) {
+        next = idx;
+        break;
+      }
+    }
+    challengeIdx = next;
+  };
+
+  const resetQuestInternal = (): void => {
     questPhase = 'available';
     questTimeRemaining = QUEST_DURATION_SEC;
     questPhaseTimer = 0;
@@ -1439,8 +1569,9 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     rescueGapAirTime = 0;
     confettiActive = false;
     confettiMesh.visible = false;
-    if (advanceChallenge) {
-      challengeIdx = (challengeIdx + 1) % COVER_SHOT_CHALLENGES.length;
+    if (suggestNext) {
+      suggestNext = false;
+      suggestNextChallenge();
     }
     beaconMat.map = beaconTexAvailable;
     beaconMat.needsUpdate = true;
@@ -1484,6 +1615,9 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     const def = getCurrentChallenge();
     questProgress = def.target;
     objectiveFlashTimer = 0.85;
+    suggestNext = true;
+    coversDone.add(def.id);
+    saveCoversDone(coversDone);
     questPhase = 'completed';
     questPhaseTimer = COMPLETE_HOLD_SEC;
     beaconMat.map = beaconTexComplete;
@@ -1505,14 +1639,33 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
 
   const dismissBriefing = (): void => {
     if (questPhase === 'briefing') {
-      resetQuestInternal(false);
+      mustLeaveRing = true;
+      resetQuestInternal();
+      syncBuiltInUI();
     }
   };
 
+  const pickChallenge = (index: number): void => {
+    if (!enabled || disposed || questPhase !== 'briefing' || index === challengeIdx) return;
+    if (!COVER_SHOT_CHALLENGES[index]) return;
+    challengeIdx = index;
+    onQuestPicked?.(getCurrentChallenge().id);
+    syncBuiltInUI();
+  };
+
+  const handleBriefingKey = (code: string): boolean => {
+    if (!enabled || disposed || questPhase !== 'briefing') return false;
+    const n = COVER_SHOT_CHALLENGES.length;
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+    if (digit && Number(digit[1]) <= n) pickChallenge(Number(digit[1]) - 1);
+    else if (code === 'ArrowRight' || code === 'KeyD') pickChallenge((challengeIdx + 1) % n);
+    else if (code === 'ArrowLeft' || code === 'KeyA') pickChallenge((challengeIdx + n - 1) % n);
+    else return false;
+    return true;
+  };
+
   if (mountBuiltInUI) {
-    ui = mountFarolBuiltInUI(() => {
-      acceptBriefing();
-    });
+    ui = mountFarolBuiltInUI(acceptBriefing, dismissBriefing, pickChallenge);
   }
 
   // Keyboard Space/Enter acceptance while Comic Speech Bubble is open
@@ -1593,14 +1746,28 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
 
     // 1. Comic Speech Bubble
     const isBriefingOpen = questPhase === 'briefing';
-    const briefKey = isBriefingOpen ? `open|${def.id}` : 'closed';
+    const briefKey = isBriefingOpen ? `open|${def.id}|${getLang()}` : 'closed';
     if (briefKey !== ui.lastBriefingKey) {
       ui.lastBriefingKey = briefKey;
       ui.briefingEl.classList.toggle('visible', isBriefingOpen);
       document.body.classList.toggle('farol-briefing-open', isBriefingOpen);
       if (isBriefingOpen) {
-        ui.briefingBadgeEl.textContent = def.badge;
-        ui.briefingTextEl.innerHTML = highlightFarolQuote(def.briefingQuote);
+        ui.briefingSpeakerEl.textContent = t('coverPick.title');
+        ui.briefingBadgeEl.textContent = t('coverPick.covers', {
+          done: coversDone.size,
+          total: COVER_SHOT_CHALLENGES.length,
+        });
+        ui.briefingPickEls.forEach((btn, i) => {
+          const c = COVER_SHOT_CHALLENGES[i];
+          const done = coversDone.has(c.id);
+          btn.textContent = t(c.pickName);
+          btn.setAttribute('aria-checked', String(c === def));
+          btn.setAttribute('aria-label', done ? `${t(c.pickName)}, ${t('coverPick.done')}` : t(c.pickName));
+          btn.classList.toggle('done', done);
+        });
+        ui.briefingTextEl.textContent = t(def.pickTask, { sec: QUEST_DURATION_SEC, pts: formatNum(QUEST_REWARD_PTS) });
+        ui.briefingCloseBtn.textContent = t('coverPick.close');
+        ui.briefingAcceptBtn.textContent = t('coverPick.start');
       }
     }
 
@@ -1784,13 +1951,14 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
       const distToRing = Math.hypot(skaterPos.x - questAnchor.x, skaterPos.z - questAnchor.z);
 
       if (questPhase === 'available') {
-        if (!isBailing && distToRing <= RING_INNER_TRIGGER_RADIUS) {
+        if (distToRing > RING_BRIEFING_EXIT_RADIUS) mustLeaveRing = false;
+        if (!isBailing && !mustLeaveRing && distToRing <= RING_INNER_TRIGGER_RADIUS) {
           openBriefing();
         }
       } else if (questPhase === 'briefing') {
         // Leave circle -> close speech bubble cleanly; stay inside -> countdown remains paused at 30.0s!
         if (distToRing > RING_BRIEFING_EXIT_RADIUS) {
-          resetQuestInternal(false);
+          resetQuestInternal();
         } else {
           questTimeRemaining = QUEST_DURATION_SEC;
         }
@@ -1853,7 +2021,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
       } else if (questPhase === 'cooldown') {
         questPhaseTimer -= dt;
         if (questPhaseTimer <= 0) {
-          resetQuestInternal(true);
+          resetQuestInternal();
         }
       }
     }
@@ -2066,7 +2234,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     group.visible = nextEnabled;
     if (!nextEnabled) {
       spraySystem.group.visible = false;
-      resetQuestInternal(false);
+      resetQuestInternal();
     } else {
       syncRingAndBeaconAnchors();
     }
@@ -2087,7 +2255,8 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     swellStateSnapshot.phaseRemainingSec = calmDurationSec;
     swellStateSnapshot.justChangedPhase = false;
     spraySystem.group.visible = false;
-    resetQuestInternal(false);
+    mustLeaveRing = false;
+    resetQuestInternal();
     syncBuiltInUI();
   };
 
@@ -2116,6 +2285,7 @@ export function createFarolEventsAndQuest(options: FarolEventsOptions): FarolEve
     isBriefingActive: () => enabled && !disposed && questPhase === 'briefing',
     acceptBriefing,
     dismissBriefing,
+    handleBriefingKey,
     getSwellIntensity: () => (enabled && !disposed ? swellIntensity : 0),
     getScoreMultiplier: () => (enabled && !disposed && swellPhase === 'rush' ? 2 : 1),
     getSwellState: () => ({ ...swellStateSnapshot }),
