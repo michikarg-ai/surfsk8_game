@@ -213,6 +213,17 @@ export class SkaterVisuals {
     const trailMat = this.trailMesh.material as THREE.MeshBasicMaterial;
     trailMat.opacity = 0.35;
     this.trailMesh.visible = false;
+
+    // Also clear any live spray/spark/overdrive particles so they never linger across park switches
+    this.particleLife.fill(0);
+    this.particleAlpha.fill(0);
+    this.hasActiveParticles = false;
+    this.prevSpray = 0;
+    if (this.particleMesh) {
+      const pAttrs = this.particleMesh.geometry.attributes;
+      if (pAttrs.aAlpha) pAttrs.aAlpha.needsUpdate = true;
+      this.particleMesh.visible = false;
+    }
   }
 
   constructor(scene: THREE.Scene) {

@@ -123,7 +123,8 @@ export class SunShadows {
     const isRigged = (mesh: THREE.Mesh): boolean => Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh);
     const kinds = new Map<string, THREE.Mesh>();
     for (const mesh of this.drawList) {
-      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
+      if (!material) continue;
       const kind = [
         isRigged(mesh),
         Boolean((mesh as THREE.InstancedMesh).isInstancedMesh),
@@ -225,12 +226,17 @@ export class SunShadows {
   /** Copies the kept depth into `rect` of the live map and limits drawing to it. */
   private restore(rect: THREE.Vector4): void {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (gl.isContextLost()) return;
     const { state, properties } = this.renderer as unknown as RendererInternals;
     const [x0, y0, x1, y1] = [rect.x, rect.y, rect.z, rect.w];
+    const keptBuffer = properties.get(this.kept!).__webglFramebuffer;
+    const liveBuffer = properties.get(this.live!).__webglFramebuffer;
+    if (!keptBuffer || !liveBuffer) {
+      this.clearMap(false, true, false);
+      return;
+    }
     state.setScissorTest(true);
     state.scissor(this.point.set(x0, y0, x1 - x0, y1 - y0));
-    const keptBuffer = properties.get(this.kept!).__webglFramebuffer!;
-    const liveBuffer = properties.get(this.live!).__webglFramebuffer!;
     state.bindFramebuffer(gl.READ_FRAMEBUFFER, keptBuffer);
     gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     state.bindFramebuffer(gl.READ_FRAMEBUFFER, liveBuffer);

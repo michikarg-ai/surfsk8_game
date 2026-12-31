@@ -93,7 +93,6 @@ export class ParkSurface {
             : url.includes('nazare')
               ? 'nazare_farol'
               : 'im_gefilde');
-    this.parkId = targetParkId;
     try {
       const resp = await fetch(resolveAssetUrl(url));
       if (token !== this.lidarLoadToken) return;
@@ -105,6 +104,7 @@ export class ParkSurface {
       }
     } catch (e) {
       if (token !== this.lidarLoadToken) return;
+      this.parkId = targetParkId;
       console.warn('Using analytical C2 surface fallback for ' + url, e);
     }
   }

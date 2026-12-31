@@ -475,6 +475,7 @@ export class SurfskateController {
     this.isSlidingNow = false;
 
     // Reset session timer, overtime, Surf-Zone & Perfect Pump state
+    this.flowMeter = 35;
     this.sessionTimer = 120.0;
     this.sessionOvertime = false;
     this.sessionFinished = false;
@@ -493,6 +494,15 @@ export class SurfskateController {
   }
 
   public update(dt: number, input: InputState, onManeuver: (ev: ManeuverEvent) => void): void {
+    if (
+      !Number.isFinite(this.position.x) ||
+      !Number.isFinite(this.position.y) ||
+      !Number.isFinite(this.position.z) ||
+      !Number.isFinite(this.speed) ||
+      !Number.isFinite(this.heading)
+    ) {
+      this.placeAtSpawn();
+    }
     const clampedDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.033)) : 0;
     // Translational simulation step (gameplay runs at TIME_SCALE of real time)
     const simDt = clampedDt * TIME_SCALE;

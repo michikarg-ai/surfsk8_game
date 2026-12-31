@@ -165,6 +165,13 @@ class SurfskateMunichGame {
   private lastPacificaPoolId: string | null = null;
   private lastPoolSeenTimer = 0;
   private parkSwitchToken = 0;
+  private loadedParkId: string | null = null;
+  private pendingParkId: string | null = null;
+  private isParkSwitching = false;
+  private isWaitingForParkLoad = false;
+  private activeParkSwitchPromise: Promise<void> | null = null;
+  private shadersWarmedForParkToken = -1;
+  private webglContextLost = false;
 
   // Exact LiDAR/DOP20 Waypoints around Skatepark "Im Gefilde" for Auto-Shred / Instagram Reel Filmer
   private readonly flowWaypoints = [
@@ -295,51 +302,7 @@ class SurfskateMunichGame {
     this.landingPage = new LandingPage(
       this.parkSurface,
       () => {
-        this.hud.setDockOpen(false);
-        if (TouchControls.isTouchDevice() && !this.isFullscreen()) {
-          this.toggleFullscreen();
-        }
-        this.gameMode = this.landingPage.getSelectedGameMode();
-        const selectedSkater = this.landingPage.getSelectedSkater();
-        this.controller.setSkaterStats(selectedSkater.stats);
-        const selectedBoard = this.landingPage.getSelectedUnlockedBoard();
-        this.controller.setBoardSpec(selectedBoard);
-        this.skaterVisuals.setBoardSpec(selectedBoard);
-        this.controller.setTruckPreset(this.landingPage.getSelectedTruckFeel());
-        void this.skaterVisuals.load(selectedSkater.modelUrl);
-        this.resetSession();
-        if (this.pendingLockedBoardToast) {
-          this.hud.showMissionToast(this.pendingLockedBoardToast);
-          this.pendingLockedBoardToast = null;
-        }
-        if (this.gameMode === 'flow_cup') {
-          (this.flowLine as unknown as { setTier?: (t: 0 | 1 | 2) => void }).setTier?.(0);
-          this.hud.showTrickBanner(t('hud.flowCupBanner'), true);
-        }
-        this.audio.resume();
-        this.lastTime = performance.now();
-        this.touchControls.setVisible(true);
-        this.syncHUDButtons();
-        this.focusGameSurface(true);
-        const isNewPlayer =
-          this.tutorial.shouldAutoOpenOnStart() &&
-          !this.firstRunDrill.isDone() &&
-          !this.progression.hasSavedProgress();
-        if (this.forceStartTutorialOnDropIn || isNewPlayer) {
-          this.forceStartTutorialOnDropIn = false;
-          this.firstRunDrill.hideForLanding();
-          this.tutorial.open();
-        } else if (this.firstRunDrill.shouldAutoStart()) {
-          this.firstRunDrill.start(false);
-          this.syncSessionTimerPause();
-        }
-        try {
-          track('game_start', {
-            skater: this.landingPage.getSelectedSkaterName(),
-            board: selectedBoard.id,
-            mode: this.gameMode,
-          });
-        } catch {}
+        void this.startGameplayWhenReady();
       },
       (modelUrl, skater) => {
         void this.skaterVisuals.load(modelUrl);
@@ -566,12 +529,115 @@ class SurfskateMunichGame {
     this.syncHUDButtons();
   }
 
-  private async initAssets(): Promise<void> {
+  private setLoadingOverlayVisible(visible: boolean): void {
     const loadingEl = document.getElementById('loading-overlay');
+    if (loadingEl) {
+      loadingEl.classList.toggle('hidden', !visible);
+    }
+  }
+
+  private async startGameplayWhenReady(): Promise<void> {
+    this.hud.setDockOpen(false);
+    if (TouchControls.isTouchDevice() && !this.isFullscreen()) {
+      this.toggleFullscreen();
+    }
+    const selectedPark = this.landingPage.getSelectedPark();
+    const needsLoad =
+      !this.assetsInitialized ||
+      this.isParkSwitching ||
+      this.loadedParkId !== selectedPark.id;
+
+    if (needsLoad) {
+      this.isWaitingForParkLoad = true;
+      this.touchControls.setVisible(false);
+      this.setLoadingOverlayVisible(true);
+      this.keys.clear();
+
+      if (!this.activeParkSwitchPromise || this.pendingParkId !== selectedPark.id) {
+        void this.switchPark(selectedPark);
+      }
+      while (this.activeParkSwitchPromise) {
+        const currentPromise = this.activeParkSwitchPromise;
+        try {
+          await currentPromise;
+        } catch (err) {
+          console.error('Error waiting for park load:', err);
+          break;
+        }
+        if (this.landingPage.isVisible) {
+          this.isWaitingForParkLoad = false;
+          this.setLoadingOverlayVisible(false);
+          return;
+        }
+        const latestPark = this.landingPage.getSelectedPark();
+        if (this.loadedParkId === latestPark.id && !this.isParkSwitching) {
+          break;
+        }
+      }
+      this.isWaitingForParkLoad = false;
+      if (this.landingPage.isVisible) {
+        this.setLoadingOverlayVisible(false);
+        return;
+      }
+      this.beginGameplaySession();
+      this.setLoadingOverlayVisible(false);
+      return;
+    }
+
+    this.beginGameplaySession();
+  }
+
+  private beginGameplaySession(): void {
+    this.gameMode = this.landingPage.getSelectedGameMode();
+    const selectedSkater = this.landingPage.getSelectedSkater();
+    this.controller.setSkaterStats(selectedSkater.stats);
+    const selectedBoard = this.landingPage.getSelectedUnlockedBoard();
+    this.controller.setBoardSpec(selectedBoard);
+    this.skaterVisuals.setBoardSpec(selectedBoard);
+    this.controller.setTruckPreset(this.landingPage.getSelectedTruckFeel());
+    void this.skaterVisuals.load(selectedSkater.modelUrl);
+    this.resetSession();
+    if (this.pendingLockedBoardToast) {
+      this.hud.showMissionToast(this.pendingLockedBoardToast);
+      this.pendingLockedBoardToast = null;
+    }
+    if (this.gameMode === 'flow_cup') {
+      (this.flowLine as unknown as { setTier?: (t: 0 | 1 | 2) => void }).setTier?.(0);
+      this.hud.showTrickBanner(t('hud.flowCupBanner'), true);
+    }
+    this.audio.resume();
+    this.lastTime = performance.now();
+    this.touchControls.setVisible(true);
+    this.syncHUDButtons();
+    this.focusGameSurface(true);
+    const isNewPlayer =
+      this.tutorial.shouldAutoOpenOnStart() &&
+      !this.firstRunDrill.isDone() &&
+      !this.progression.hasSavedProgress();
+    if (this.forceStartTutorialOnDropIn || isNewPlayer) {
+      this.forceStartTutorialOnDropIn = false;
+      this.firstRunDrill.hideForLanding();
+      this.tutorial.open();
+    } else if (this.firstRunDrill.shouldAutoStart()) {
+      this.firstRunDrill.start(false);
+      this.syncSessionTimerPause();
+    }
+    try {
+      track('game_start', {
+        skater: this.landingPage.getSelectedSkaterName(),
+        board: selectedBoard.id,
+        mode: this.gameMode,
+      });
+    } catch {}
+  }
+
+  private async initAssets(): Promise<void> {
     const token = ++this.parkSwitchToken;
+    const initialPark = this.landingPage.getSelectedPark();
+    this.pendingParkId = initialPark.id;
+    this.isParkSwitching = true;
     try {
       const initialSkater = this.landingPage.getSelectedSkater();
-      const initialPark = this.landingPage.getSelectedPark();
       const [, worldLoaded] = await Promise.all([
         this.parkSurface.loadLidarGrid(
           initialPark.lidarUrl || 'models/airport_skatepark_lidar.json?v=2',
@@ -583,6 +649,7 @@ class SurfskateMunichGame {
       ]);
       if (token === this.parkSwitchToken && worldLoaded) {
         this.applyLoadedParkState(initialPark.id);
+        this.loadedParkId = initialPark.id;
       }
     } catch (err) {
       console.error('Error loading GLB/LiDAR assets:', err);
@@ -591,12 +658,19 @@ class SurfskateMunichGame {
         this.skaterVisuals.resetTrail();
         this.surfCamera.reset(this.controller);
       }
+    } finally {
+      if (token === this.parkSwitchToken) {
+        this.isParkSwitching = false;
+      }
     }
     await loadersIdle(LATE_MODELS_MS);
     this.assetsInitialized = true;
-    this.warmUpShaders();
-    if (loadingEl) {
-      loadingEl.classList.add('hidden');
+    if (token === this.parkSwitchToken) {
+      this.warmUpShaders();
+      this.shadersWarmedForParkToken = token;
+    }
+    if (!this.isWaitingForParkLoad) {
+      this.setLoadingOverlayVisible(false);
     }
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.animate(t));
@@ -647,6 +721,18 @@ class SurfskateMunichGame {
     const focusCanvasOnPointer = () => this.focusGameSurface(true);
     this.renderer.domElement.addEventListener('pointerdown', focusCanvasOnPointer, { passive: true });
     this.renderer.domElement.addEventListener('mousedown', focusCanvasOnPointer, { passive: true });
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.webglContextLost = true;
+      console.warn('[SRFSK8] WebGL context lost — pausing render until restored.');
+    });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.webglContextLost = false;
+      console.info('[SRFSK8] WebGL context restored — reinitializing shadows & shaders.');
+      this.worldScene.sunShadows.invalidate(true);
+      this.applyEffectiveQuality();
+      this.warmUpShaders();
+    });
 
     const focusViewportOnPointer = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -1417,33 +1503,63 @@ class SurfskateMunichGame {
     this.syncHUDButtons();
   }
 
-  public async switchPark(park: SkateparkLocation): Promise<void> {
+  public switchPark(park: SkateparkLocation): Promise<void> {
     this.coverShoot.reset();
     const token = ++this.parkSwitchToken;
+    this.pendingParkId = park.id;
+    this.isParkSwitching = true;
+    const directInGameSwitch = !this.landingPage.isVisible && !this.isWaitingForParkLoad;
+    if (directInGameSwitch) {
+      this.isWaitingForParkLoad = true;
+      this.touchControls.setVisible(false);
+      this.setLoadingOverlayVisible(true);
+    }
     this.hud.setParkTheme(park.id);
     this.progression.setPark(park.id);
     this.syncProgressionUI();
-    // Free it before the next park loads; it also borrows the outgoing park's sand textures
-    this.pacificaDressing.setEnabled(false);
-    try {
-      const [worldLoaded] = await Promise.all([
-        this.worldScene.load(park.id),
-        this.parkSurface.loadLidarGrid(park.lidarUrl || 'models/im_gefilde_lidar.json', park.id),
-      ]);
-      if (token !== this.parkSwitchToken || !worldLoaded) return;
-      this.applyLoadedParkState(park.id);
-      this.warmUpShaders();
-      void loadersIdle(LATE_MODELS_MS).then(() => {
-        if (token === this.parkSwitchToken) this.warmUpShaders();
-      });
-      this.scooterRider.reset();
-      this.jetwashCooldown = 0;
-      this.jetwashSlowMoTimer = 0;
-      this.resetPacificaStuntState();
-    } catch (e) {
-      if (token !== this.parkSwitchToken) return;
-      console.error('Error switching skatepark:', e);
-    }
+
+    const run = (async () => {
+      // Dispose outgoing park-specific modules & GPU buffers BEFORE loading the next park
+      // so mobile phones stay well under WebGL/Jetsam memory limits.
+      this.pacificaDressing.setEnabled(false);
+      this.syncDogtownPlay('');
+      this.syncFarolPlazaLife('');
+      this.crowdDetail.rescan();
+      try {
+        const [worldLoaded] = await Promise.all([
+          this.worldScene.load(park.id),
+          this.parkSurface.loadLidarGrid(park.lidarUrl || 'models/im_gefilde_lidar.json', park.id),
+        ]);
+        if (token !== this.parkSwitchToken || !worldLoaded) return;
+        this.applyLoadedParkState(park.id);
+        this.loadedParkId = park.id;
+        this.scooterRider.reset();
+        this.jetwashCooldown = 0;
+        this.jetwashSlowMoTimer = 0;
+        this.resetPacificaStuntState();
+        // Wait briefly for late park props/NPC models so we only prewarm ONCE per park switch
+        await loadersIdle(1500);
+        if (token !== this.parkSwitchToken) return;
+        this.warmUpShaders();
+        this.shadersWarmedForParkToken = token;
+      } catch (e) {
+        if (token !== this.parkSwitchToken) return;
+        console.error('Error switching skatepark:', e);
+      } finally {
+        if (token === this.parkSwitchToken) {
+          this.isParkSwitching = false;
+          this.activeParkSwitchPromise = null;
+          if (directInGameSwitch && !this.landingPage.isVisible) {
+            this.isWaitingForParkLoad = false;
+            this.setLoadingOverlayVisible(false);
+            this.touchControls.setVisible(true);
+          }
+        }
+      }
+    })();
+
+    this.activeParkSwitchPromise = run;
+    return run;
   }
 
   public toggleControlMode(): void {
@@ -1614,7 +1730,10 @@ class SurfskateMunichGame {
   /** Nothing moves yet, so everything that takes a moment belongs here. */
   private startOfRide(): void {
     if (this.autoQuality.quietMoment()) this.followRung();
-    this.warmUpShaders();
+    if (this.shadersWarmedForParkToken !== this.parkSwitchToken) {
+      this.warmUpShaders();
+      this.shadersWarmedForParkToken = this.parkSwitchToken;
+    }
     this.autoQuality.reset();
   }
 
@@ -2148,17 +2267,29 @@ class SurfskateMunichGame {
   }
 
   private animate(now: number): void {
+    try {
+      this.animateFrame(now);
+    } catch (err) {
+      console.error('[SRFSK8] animate frame error:', err);
+    } finally {
+      requestAnimationFrame((t) => this.animate(t));
+    }
+  }
+
+  private animateFrame(now: number): void {
+    if (this.webglContextLost) {
+      this.lastTime = now;
+      return;
+    }
     if (this.coverShoot.isOpen()) {
       // Everything stands still behind the magazine cover
       this.coverHoldMs += Math.max(0, now - this.lastTime);
       this.lastTime = now;
-      requestAnimationFrame((t) => this.animate(t));
       return;
     }
     const frameMs = now - this.lastFrame;
     if (IS_PHONE && frameMs > 0 && frameMs < 10) {
       // 120 Hz display: a steady 60 is smoother than an unsteady 120, and the phone stays cool
-      requestAnimationFrame((t) => this.animate(t));
       return;
     }
     this.lastFrame = now;
@@ -2173,7 +2304,13 @@ class SurfskateMunichGame {
       this.audio.updateOceanAmbience(realDt, false, 0, 0);
       this.landingPage.update(timeSec, realDt);
       this.wasInGarage = true;
-      requestAnimationFrame((t) => this.animate(t));
+      return;
+    }
+    if (this.isWaitingForParkLoad || this.isParkSwitching) {
+      // Keep physics, session timer & 3D rendering paused while the loading overlay covers park switching
+      this.audio.stopSurfskateAudio();
+      this.audio.updateOceanAmbience(realDt, false, 0, 0);
+      this.wasInGarage = true;
       return;
     }
     if (this.wasInGarage) {
@@ -2953,7 +3090,6 @@ class SurfskateMunichGame {
     this.postFX.render(this.scene, this.surfCamera.camera);
     this.coverShoot.update(realDt, dt);
     this.perf?.end();
-    requestAnimationFrame((t) => this.animate(t));
   }
 }
 

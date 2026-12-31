@@ -1829,6 +1829,7 @@ export class ImGefildeScene {
     this.farolHeadland.clear();
     this.parkDetail.clear();
     this.dogtownYardLife.clear();
+    this.sunShadows.invalidate(true);
     this.activeParkMaterials = [];
     this.pacificaParkMaterials = [];
     this.pacificaRimSand = [];

@@ -46,6 +46,7 @@ export function prewarm(
   textures: readonly THREE.Texture[],
   sunShadows: SunShadows
 ): void {
+  if (renderer.getContext().isContextLost()) return;
   for (const texture of textures) renderer.initTexture(texture);
 
   const undo: Array<() => void> = [];
